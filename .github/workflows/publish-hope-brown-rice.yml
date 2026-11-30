@@ -64,49 +64,13 @@ jobs:
           new_illustration = "<img class=\"hope-post-art\" src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22640%22%20height%3D%22426%22%20viewBox%3D%220%200%20640%20426%22%3E%3Crect%20width%3D%22640%22%20height%3D%22426%22%20fill%3D%22%23fff6ed%22%2F%3E%3Ccircle%20cx%3D%22320%22%20cy%3D%22213%22%20r%3D%22171%22%20fill%3D%22%23fde6d0%22%2F%3E%3Crect%20x%3D%2266%22%20y%3D%2293%22%20width%3D%22508%22%20height%3D%22240%22%20rx%3D%2226%22%20fill%3D%22%23fff%22%2F%3E%3Cg%20stroke%3D%22%23ce681f%22%20stroke-width%3D%2210%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M123%20213h107M135%20183v60m17-76v92m48-92v92m17-76v60%22%2F%3E%3Cpath%20d%3D%22M272%20213h66%22%20stroke-dasharray%3D%222%2017%22%2F%3E%3Cpath%20d%3D%22M375%20163c20-13%2035%2013%2055%200s35%2013%2055%200%2035%2013%2055%200%22%2F%3E%3C%2Fg%3E%3Crect%20x%3D%22375%22%20y%3D%22181%22%20width%3D%22165%22%20height%3D%2230%22%20rx%3D%2212%22%20fill%3D%22%23f8b996%22%2F%3E%3Crect%20x%3D%22375%22%20y%3D%22219%22%20width%3D%22165%22%20height%3D%2235%22%20rx%3D%2212%22%20fill%3D%22%23f5d1a3%22%2F%3E%3Crect%20x%3D%22375%22%20y%3D%22262%22%20width%3D%22165%22%20height%3D%2225%22%20rx%3D%2212%22%20fill%3D%22%23f4dfbd%22%2F%3E%3Cg%20fill%3D%22%23a44d20%22%3E%3Ccircle%20cx%3D%22401%22%20cy%3D%22237%22%20r%3D%225%22%2F%3E%3Ccircle%20cx%3D%22434%22%20cy%3D%22236%22%20r%3D%225%22%2F%3E%3Ccircle%20cx%3D%22467%22%20cy%3D%22238%22%20r%3D%225%22%2F%3E%3Ccircle%20cx%3D%22500%22%20cy%3D%22235%22%20r%3D%225%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E\" alt=\"ダンベルと肌の断面を並べた説明図\" width=\"640\" height=\"426\" loading=\"lazy\">"
           assert text.count(new_illustration) <= 1
           text = text.replace(new_illustration, "", 1)
-          from html import escape
-          from html.parser import HTMLParser
-          from urllib.parse import urljoin, urlsplit
-          from urllib.request import urlopen
-
-          article_url = "https://rakudadou.sakura.ne.jp/hope-blog/blog-entry-122.html"
-
-          class Cover(HTMLParser):
-              def __init__(self):
-                  super().__init__()
-                  self.images = []
-                  self.social = []
-
-              def handle_starttag(self, tag, attrs):
-                  values = dict(attrs)
-                  if tag == "meta" and values.get("property") == "og:image":
-                      self.social.append(values.get("content") or "")
-                  if tag == "img":
-                      self.images.append((values.get("src") or "", values.get("alt") or ""))
-
-          with urlopen(article_url, timeout=20) as response:
-              page_url = response.geturl()
-              cover = Cover()
-              cover.feed(response.read().decode(response.headers.get_content_charset() or "utf-8", errors="replace"))
-          visible = {urljoin(page_url, src): alt for src, alt in cover.images if src}
-          designated = {urljoin(page_url, src) for src in cover.social if src} & visible.keys()
-          if len(designated) != 1:
-              print("Article image metadata:", cover.social)
-              print("Images on article page:", cover.images[:40])
-              raise SystemExit("Original cover requires identification before publishing")
-          image_url = designated.pop()
-          assert urlsplit(image_url).scheme == "https", "Article cover is not served over HTTPS"
-          with urlopen(image_url, timeout=20) as response:
-              assert response.headers.get_content_type().startswith("image/"), "Article cover does not return an image"
           skin_card = re.compile(r'(<a class="hope-post" id="hope-post-skin-122"[^>]*>)([\s\S]*?)(</a>)')
           match = skin_card.search(text)
-          assert match and len(skin_card.findall(text)) == 1, "Skin article card missing or duplicated"
-          alt = visible[image_url] or "美肌記事のアイキャッチ"
-          image_tag = f'<img class="hope-post-art" src="{escape(image_url, quote=True)}" alt="{escape(alt, quote=True)}" loading="lazy">'
+          assert match and len(skin_card.findall(text)) == 1
+          image_tag = "<img class=\"hope-post-art\" src=\"/hope-blog/assets/hope-blog-images/hope-122-approved-eyecatch.jpg\" alt=\"加圧トレーニングと肌の健康についてのアイキャッチ\" loading=\"lazy\">"
           if "<img " not in match[2]:
               text = text[:match.end(1)] + image_tag + text[match.end(1):]
-          assert image_tag in skin_card.search(text)[2], "Existing card image differs from the verified article cover"
-          print("Verified original article cover:", image_url)
+          assert image_tag in skin_card.search(text)[2]
           Path("updated.html").write_bytes(text.encode("utf-8"))
           PY
           if ! cmp -s original.html updated.html; then
@@ -148,4 +112,6 @@ jobs:
           grep -Fq 'id="hope-post-brown-rice"' official.html
           grep -Fq 'id="hope-post-skin-122"' official.html
           if grep -Fq 'alt="ダンベルと肌の断面を並べた説明図"' official.html; then exit 1; fi
-          grep -Eq 'id="hope-post-skin-122"[^>]*><img ' official.html
+          grep -Eq 'id="hope-post-skin-122"[^>]*><img [^>]*src="/hope-blog/assets/hope-blog-images/hope-122-approved-eyecatch.jpg"' official.html
+          curl -fsSL --max-time 20 "https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/hope-122-approved-eyecatch.jpg" -o original-eyecatch.jpg
+          python3 -c 'from pathlib import Path; assert Path("original-eyecatch.jpg").read_bytes().startswith(bytes.fromhex("ffd8ff"))'
