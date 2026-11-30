@@ -64,6 +64,7 @@ jobs:
           test -f "$f" && test ! -L "$f"
           test "$(sha256 -q "$f")" = "$1"
           REMOTE
+            python3 -c 'from pathlib import Path; data = Path("updated.html").read_bytes(); assert data.endswith(bytes([10])) and b"HOPE_HTML" not in data.splitlines()'
             {
               printf 'expected=%s\n' "$digest"
               cat <<'REMOTE_WRITE'
@@ -72,9 +73,9 @@ jobs:
           test -f "$f" && test ! -L "$f"
           tmp=$(mktemp "$f.brown-rice.XXXXXXXX")
           trap 'rm -f "$tmp"' EXIT
-          base64 -d > "$tmp" <<'HOPE_HTML'
+          cat > "$tmp" <<'HOPE_HTML'
           REMOTE_WRITE
-              base64 updated.html
+              cat updated.html
               cat <<'REMOTE_END'
           HOPE_HTML
           grep -Fq 'id="hope-item-brown-rice"' "$tmp"
@@ -88,4 +89,6 @@ jobs:
           fi
           curl -fsSL --max-time 30 "https://rakudadou.sakura.ne.jp/hope-mobile/?v=$GITHUB_RUN_ID" -o live.html
           cmp updated.html live.html
+          curl -fsSL --max-time 30 "https://www.rakudadou.jp/hope-mobile/?v=$GITHUB_RUN_ID" -o official.html
+          grep -Fq 'id="hope-item-brown-rice"' official.html
           echo "Live HOPE homepage matches the updated file."
