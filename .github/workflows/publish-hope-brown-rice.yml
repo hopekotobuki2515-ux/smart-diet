@@ -54,6 +54,13 @@ jobs:
               text = text[:offset] + link + "\n" + text[offset:]
           assert text.count(marker) == 1
           assert link in text and card in text
+          posts = "<a class=\"hope-post\" id=\"hope-post-brown-rice\" href=\"https://rakudadou.sakura.ne.jp/kurashi/%E7%8E%84%E7%B1%B3/%E3%81%8A%E3%81%84%E3%81%97%E3%81%84/%E3%81%BE%E3%81%9A%E3%81%84/%E3%83%AC%E3%83%B3%E3%82%B8/%E7%B0%A1%E5%8D%98/%E3%81%84%E3%81%A4%E3%81%A7%E3%82%82/%E3%81%94%E3%81%AF%E3%82%93/%E5%A5%BD%E3%81%8D/%E5%AB%8C%E3%81%84/%E3%81%8A%E3%81%99%E3%81%99%E3%82%81/\" target=\"_blank\" rel=\"noopener noreferrer\"><img class=\"hope-post-art\" src=\"https://cdn.askul.co.jp/img/product/3L1/AX77925_3L1.jpg\" alt=\"マルちゃん 玄米ごはんのパッケージ\" width=\"640\" height=\"426\" loading=\"lazy\"><p class=\"tag\">2026年11月30日</p><h3>玄米パックご飯おすすめランキング10選｜まずいと感じる理由とレンジでおいしく食べるコツ</h3></a>\n<a class=\"hope-post\" id=\"hope-post-skin-122\" href=\"https://rakudadou.sakura.ne.jp/hope-blog/blog-entry-122.html\" target=\"_blank\" rel=\"noopener noreferrer\"><p class=\"tag\">2026年11月28日</p><h3>加圧トレーニングと美肌｜運動と肌の関係を研究から考える</h3></a>"
+          news_ids = ('id="hope-post-brown-rice"', 'id="hope-post-skin-122"')
+          if not any(post_id in text for post_id in news_ids):
+              news = re.search(r'<section\b[^>]*\bid="hope-posts"[^>]*>[\s\S]*?<div class="hope-posts-grid"[^>]*>', text)
+              assert news, "The live homepage has no matching news grid"
+              text = text[:news.end()] + "\n" + posts + text[news.end():]
+          assert all(text.count(post_id) == 1 for post_id in news_ids)
           Path("updated.html").write_bytes(text.encode("utf-8"))
           PY
           if ! cmp -s original.html updated.html; then
@@ -92,3 +99,5 @@ jobs:
           curl -fsSL --max-time 30 "https://www.rakudadou.jp/hope-mobile/?v=$GITHUB_RUN_ID" -o official.html
           grep -Fq 'id="hope-item-brown-rice"' official.html
           echo "Live HOPE homepage matches the updated file."
+          grep -Fq 'id="hope-post-brown-rice"' official.html
+          grep -Fq 'id="hope-post-skin-122"' official.html
