@@ -33,13 +33,7 @@ jobs:
           }
           connect 'sh -s' > original.html <<'READ_BLOG'
           set -eu
-          candidates=$(find /home/rakudadou -maxdepth 5 -name home-page.php -type f -print 2>/dev/null)
-          if test "$(printf '%s\n' "$candidates" | grep -c .)" != 1; then
-            printf 'Candidate template paths:\n%s\n' "$candidates" >&2
-            grep -E 'define\([[:space:]]*.DATA.|const DATA[[:space:]]*=' /home/rakudadou/www/hope-blog/common.php >&2 || true
-            exit 1
-          fi
-          top="$candidates"
+          top=/home/rakudadou/hope-blog-private/data/home-page.php
           printf '%s\n' "$top"
           if ! test -f "$top" || test -L "$top"; then
             ls -ld /home/rakudadou/www/hope-blog >&2
@@ -100,7 +94,8 @@ jobs:
             cat <<'REMOTE_FINISH'
           BLOG_INDEX
           if command -v php >/dev/null 2>&1; then php -l "$new_index"; fi
-          chmod 644 "$new_article" "$new_index"
+          chmod 644 "$new_article"
+          chmod "$(stat -f %Lp "$top")" "$new_index"
           mkdir -p "$folder"
           if test -e "$folder/index.html" || test -L "$folder/index.html"; then
             test ! -L "$folder/index.html"
