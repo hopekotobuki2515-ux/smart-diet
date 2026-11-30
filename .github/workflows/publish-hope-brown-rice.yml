@@ -1,0 +1,66 @@
+name: Publish HOPE brown rice recommendation
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-brown-rice.yml']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: deploy-hope-mobile-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Patch and verify only the live HOPE homepage
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          connect 'f=/home/rakudadou/www/hope-mobile/index.html; test -f "$f" && test ! -L "$f" && cat "$f"' > original.html
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          original = Path("original.html").read_bytes()
+          text = original.decode("utf-8")
+          marker = 'id="hope-item-brown-rice"'
+          track = r'(<section\b[^>]*\bid="hope-items"[^>]*>[\s\S]*?<div class="hope-items-track"[^>]*>)'
+          link = "<p class=\"hope-note\"><a href=\"https://rakudadou.sakura.ne.jp/kurashi/%E7%8E%84%E7%B1%B3/%E3%81%8A%E3%81%84%E3%81%97%E3%81%84/%E3%81%BE%E3%81%9A%E3%81%84/%E3%83%AC%E3%83%B3%E3%82%B8/%E7%B0%A1%E5%8D%98/%E3%81%84%E3%81%A4%E3%81%A7%E3%82%82/%E3%81%94%E3%81%AF%E3%82%93/%E5%A5%BD%E3%81%8D/%E5%AB%8C%E3%81%84/%E3%81%8A%E3%81%99%E3%81%99%E3%82%81/\">玄米パックごはんランキング10選と村田の感想を読む ›</a></p>"
+          card = "   <a class=\"hope-item\" id=\"hope-item-brown-rice\" href=\"https://www.amazon.co.jp/dp/B007MWYG4U?tag=muratakensaku-22\" target=\"_blank\" rel=\"nofollow sponsored noopener noreferrer\">\n    <div class=\"hope-item-art hope-item-photo\"><img src=\"https://cdn.askul.co.jp/img/product/3L1/AX77925_3L1.jpg\" alt=\"マルちゃん 玄米ごはん 160gのパッケージ\" width=\"640\" height=\"426\" loading=\"lazy\"></div>\n    <h3>ランキング第1位 マルちゃん 玄米ごはん 160g</h3>\n    <p class=\"hope-item-description\">施設でよく炊いていた玄米。好きなのですが、洗う時間や8時間ほどの浸水が負担で、いつの間にか炊かなくなりました。レンジで一膳を用意できるこのパックなら、普段の食事にも取り入れやすいと思います。</p>\n    <span class=\"hope-item-cta\">Amazonでセット内容を見る ›</span>\n   </a>"
+          if marker not in text:
+              match = re.search(track, text)
+              assert match and len(re.findall(track, text)) == 1
+              offset = text.index('<div class="hope-items-track"', match.start(), match.end())
+              text = text[:match.end()] + "\n" + card + text[match.end():]
+              text = text[:offset] + link + "\n" + text[offset:]
+          assert text.count(marker) == 1
+          assert link in text and card in text
+          Path("updated.html").write_bytes(text.encode("utf-8"))
+          PY
+          if ! cmp -s original.html updated.html; then
+            digest=$(sha256sum original.html | cut -d' ' -f1)
+            connect "sh -s -- '$digest'" <<'REMOTE'
+          set -eu
+          f=/home/rakudadou/www/hope-mobile/index.html
+          test -f "$f" && test ! -L "$f"
+          test "$(sha256 -q "$f")" = "$1"
+          REMOTE
+            connect "set -eu; f=/home/rakudadou/www/hope-mobile/index.html; test -f \"\$f\" && test ! -L \"\$f\"; tmp=\$(mktemp \"\$f.brown-rice.XXXXXXXX\"); trap 'rm -f \"\$tmp\"' EXIT; cat > \"\$tmp\"; grep -Fq 'id=\"hope-item-brown-rice\"' \"\$tmp\"; test \"\$(sha256 -q \"\$f\")\" = '$digest'; backup=\$(mktemp /home/rakudadou/hope-index-backup.XXXXXXXX); cp -p \"\$f\" \"\$backup\"; chmod 644 \"\$tmp\"; mv -f \"\$tmp\" \"\$f\"" < updated.html
+          fi
+          curl -fsSL --max-time 30 "https://rakudadou.sakura.ne.jp/hope-mobile/?v=$GITHUB_RUN_ID" -o live.html
+          cmp updated.html live.html
+          echo "Live HOPE homepage matches the updated file."
