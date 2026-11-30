@@ -34,7 +34,11 @@ jobs:
           connect 'sh -s' > original.html <<'READ_BLOG'
           set -eu
           candidates=$(find /home/rakudadou -maxdepth 5 -name home-page.php -type f -print 2>/dev/null)
-          test "$(printf '%s\n' "$candidates" | grep -c .)" = 1
+          if test "$(printf '%s\n' "$candidates" | grep -c .)" != 1; then
+            printf 'Candidate template paths:\n%s\n' "$candidates" >&2
+            grep -E 'define\([[:space:]]*.DATA.|const DATA[[:space:]]*=' /home/rakudadou/www/hope-blog/common.php >&2 || true
+            exit 1
+          fi
           top="$candidates"
           printf '%s\n' "$top"
           if ! test -f "$top" || test -L "$top"; then
