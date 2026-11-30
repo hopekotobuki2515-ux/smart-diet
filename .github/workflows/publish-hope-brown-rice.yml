@@ -90,7 +90,10 @@ jobs:
               cover.feed(response.read().decode(response.headers.get_content_charset() or "utf-8", errors="replace"))
           visible = {urljoin(page_url, src): alt for src, alt in cover.images if src}
           designated = {urljoin(page_url, src) for src in cover.social if src} & visible.keys()
-          assert len(designated) == 1, "No unique article cover confirmed by both og:image and article markup"
+          if len(designated) != 1:
+              print("Article image metadata:", cover.social)
+              print("Images on article page:", cover.images[:40])
+              raise SystemExit("Original cover requires identification before publishing")
           image_url = designated.pop()
           assert urlsplit(image_url).scheme == "https", "Article cover is not served over HTTPS"
           with urlopen(image_url, timeout=20) as response:
