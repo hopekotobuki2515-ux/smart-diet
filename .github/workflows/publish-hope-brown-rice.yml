@@ -31,7 +31,12 @@ jobs:
           connect() {
             ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
           }
-          connect 'f=/home/rakudadou/www/hope-mobile/index.html; test -f "$f" && test ! -L "$f" && cat "$f"' > original.html
+          connect 'sh -s' > original.html <<'READ'
+          set -eu
+          f=/home/rakudadou/www/hope-mobile/index.html
+          test -f "$f" && test ! -L "$f"
+          cat "$f"
+          READ
           python3 - <<'PY'
           from pathlib import Path
           import re
@@ -59,7 +64,27 @@ jobs:
           test -f "$f" && test ! -L "$f"
           test "$(sha256 -q "$f")" = "$1"
           REMOTE
-            connect "set -eu; f=/home/rakudadou/www/hope-mobile/index.html; test -f \"\$f\" && test ! -L \"\$f\"; tmp=\$(mktemp \"\$f.brown-rice.XXXXXXXX\"); trap 'rm -f \"\$tmp\"' EXIT; cat > \"\$tmp\"; grep -Fq 'id=\"hope-item-brown-rice\"' \"\$tmp\"; test \"\$(sha256 -q \"\$f\")\" = '$digest'; backup=\$(mktemp /home/rakudadou/hope-index-backup.XXXXXXXX); cp -p \"\$f\" \"\$backup\"; chmod 644 \"\$tmp\"; mv -f \"\$tmp\" \"\$f\"" < updated.html
+            {
+              printf 'expected=%s\n' "$digest"
+              cat <<'REMOTE_WRITE'
+          set -eu
+          f=/home/rakudadou/www/hope-mobile/index.html
+          test -f "$f" && test ! -L "$f"
+          tmp=$(mktemp "$f.brown-rice.XXXXXXXX")
+          trap 'rm -f "$tmp"' EXIT
+          base64 -d > "$tmp" <<'HOPE_HTML'
+          REMOTE_WRITE
+              base64 updated.html
+              cat <<'REMOTE_END'
+          HOPE_HTML
+          grep -Fq 'id="hope-item-brown-rice"' "$tmp"
+          test "$(sha256 -q "$f")" = "$expected"
+          backup=$(mktemp /home/rakudadou/hope-index-backup.XXXXXXXX)
+          cp -p "$f" "$backup"
+          chmod 644 "$tmp"
+          mv -f "$tmp" "$f"
+          REMOTE_END
+            } | connect 'sh -s'
           fi
           curl -fsSL --max-time 30 "https://rakudadou.sakura.ne.jp/hope-mobile/?v=$GITHUB_RUN_ID" -o live.html
           cmp updated.html live.html
