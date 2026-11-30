@@ -34,7 +34,11 @@ jobs:
           connect 'sh -s' > original.html <<'READ_BLOG'
           set -eu
           top=/home/rakudadou/www/hope-blog/index.html
-          test -f "$top" && test ! -L "$top"
+          if ! test -f "$top" || test -L "$top"; then
+            ls -ld /home/rakudadou/www/hope-blog >&2
+            ls -a /home/rakudadou/www/hope-blog | grep -E '^index|^\.htaccess$|^blog-entry-122' >&2 || true
+            exit 1
+          fi
           cat "$top"
           READ_BLOG
           python3 - <<'PY'
