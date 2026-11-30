@@ -61,6 +61,11 @@ jobs:
               assert news, "The live homepage has no matching news grid"
               text = text[:news.end()] + "\n" + posts + text[news.end():]
           assert all(text.count(post_id) == 1 for post_id in news_ids)
+          skin = re.compile(r'(<a class="hope-post" id="hope-post-skin-122"[^>]*>)([\s\S]*?)(</a>)')
+          skin_image = "<img class=\"hope-post-art\" src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22640%22%20height%3D%22426%22%20viewBox%3D%220%200%20640%20426%22%3E%3Crect%20width%3D%22640%22%20height%3D%22426%22%20fill%3D%22%23fff6ed%22%2F%3E%3Ccircle%20cx%3D%22320%22%20cy%3D%22213%22%20r%3D%22171%22%20fill%3D%22%23fde6d0%22%2F%3E%3Crect%20x%3D%2266%22%20y%3D%2293%22%20width%3D%22508%22%20height%3D%22240%22%20rx%3D%2226%22%20fill%3D%22%23fff%22%2F%3E%3Cg%20stroke%3D%22%23ce681f%22%20stroke-width%3D%2210%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M123%20213h107M135%20183v60m17-76v92m48-92v92m17-76v60%22%2F%3E%3Cpath%20d%3D%22M272%20213h66%22%20stroke-dasharray%3D%222%2017%22%2F%3E%3Cpath%20d%3D%22M375%20163c20-13%2035%2013%2055%200s35%2013%2055%200%2035%2013%2055%200%22%2F%3E%3C%2Fg%3E%3Crect%20x%3D%22375%22%20y%3D%22181%22%20width%3D%22165%22%20height%3D%2230%22%20rx%3D%2212%22%20fill%3D%22%23f8b996%22%2F%3E%3Crect%20x%3D%22375%22%20y%3D%22219%22%20width%3D%22165%22%20height%3D%2235%22%20rx%3D%2212%22%20fill%3D%22%23f5d1a3%22%2F%3E%3Crect%20x%3D%22375%22%20y%3D%22262%22%20width%3D%22165%22%20height%3D%2225%22%20rx%3D%2212%22%20fill%3D%22%23f4dfbd%22%2F%3E%3Cg%20fill%3D%22%23a44d20%22%3E%3Ccircle%20cx%3D%22401%22%20cy%3D%22237%22%20r%3D%225%22%2F%3E%3Ccircle%20cx%3D%22434%22%20cy%3D%22236%22%20r%3D%225%22%2F%3E%3Ccircle%20cx%3D%22467%22%20cy%3D%22238%22%20r%3D%225%22%2F%3E%3Ccircle%20cx%3D%22500%22%20cy%3D%22235%22%20r%3D%225%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E\" alt=\"ダンベルと肌の断面を並べた説明図\" width=\"640\" height=\"426\" loading=\"lazy\">"
+          assert len(skin.findall(text)) == 1
+          text = skin.sub(lambda m: m[0] if '<img ' in m[2] else m[1] + skin_image + m[2] + m[3], text)
+          assert '<img ' in skin.search(text)[2]
           Path("updated.html").write_bytes(text.encode("utf-8"))
           PY
           if ! cmp -s original.html updated.html; then
@@ -101,3 +106,4 @@ jobs:
           echo "Live HOPE homepage matches the updated file."
           grep -Fq 'id="hope-post-brown-rice"' official.html
           grep -Fq 'id="hope-post-skin-122"' official.html
+          grep -Eq 'id="hope-post-skin-122"[^>]*><img ' official.html
