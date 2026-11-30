@@ -97,6 +97,18 @@ jobs:
           chmod 644 "$new_article"
           chmod "$(stat -f %Lp "$top")" "$new_index"
           mkdir -p "$folder"
+          dir="$folder"
+          while test "$dir" != "$root"; do
+            test -d "$dir" && test ! -L "$dir" || exit 1
+            chmod a+x "$dir"
+            dir=${dir%/*}
+          done
+          if ! test -e "$folder/index.php" && ! test -L "$folder/index.php"; then
+            cp "$new_article" "$folder/index.php"
+            chmod 644 "$folder/index.php"
+          fi
+          test ! -L "$folder/index.php"
+          cmp -s "$new_article" "$folder/index.php"
           if test -e "$folder/index.html" || test -L "$folder/index.html"; then
             test ! -L "$folder/index.html"
             cmp -s "$new_article" "$folder/index.html"
