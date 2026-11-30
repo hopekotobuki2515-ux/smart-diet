@@ -56,7 +56,11 @@ jobs:
               match = re.search(r'<main(?:\s[^>]*)?>', text, re.IGNORECASE)
               if not match:
                   match = re.search(r'</header\s*>', text, re.IGNORECASE)
-              assert match, "Could not identify the blog index content area"
+              if not match:
+                  print("PHP include targets:", re.findall(r'(?:require|include)(?:_once)?[^;]{0,180};', text)[:16])
+                  public = Path("current-blog.html").read_text(encoding="utf-8", errors="replace")
+                  print("Public listing structure:", re.findall(r'<(?:main|section|article|div|h[1-3])[^>]{0,140}>', public, re.I)[:30])
+                  raise SystemExit("Locate the existing blog listing template before writing")
               text = text[:match.end()] + "\n" + card + "\n" + text[match.end():]
           assert text.count(marker) == 1 and card in text
           assert all(line not in content.splitlines() for line in ("BLOG_ARTICLE", "BLOG_INDEX") for content in (text, page))
