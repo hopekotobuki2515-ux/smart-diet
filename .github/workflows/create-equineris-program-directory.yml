@@ -1,4 +1,4 @@
-name: Create separate EQUINERIS program directory
+name: Publish approved EQUINERIS program screens
 on:
   push:
     branches: [main]
@@ -32,22 +32,69 @@ jobs:
           }
           ssh-keyscan -T 10 -H "$SAKURA_HOST" >> ~/.ssh/known_hosts
           test -s ~/.ssh/known_hosts
-      - name: Create only new directory and initial index
+      - name: Generate four screens from existing source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,json
+          out=Path("program-preview");out.mkdir(exist_ok=True)
+          src=Path("equineris/index.html").read_text()
+          css=src.split("<style>",1)[1].split("</style>",1)[0].split("/* The following fixed-screen layout")[0]
+          head=src.split('<div class="actions">',1)[0].replace(src.split("<style>",1)[1].split("</style>",1)[0],css)
+          head=head.replace("</style>",".science-art{margin:25px 0 40px}.welcome{min-height:100svh}.actions a.start{text-decoration:none;text-align:center;padding-inline:12px}.actions{margin-top:24px}</style>")
+          (out/"index.html").write_text(head+'''<div class="actions">
+          <a class="start" href="./purpose.html">12週間プログラムを始める</a>
+          <a class="continue-program" id="resume" href="./weeks.html">前回の続き</a>
+          <button class="record-only" id="register" type="button">登録する</button>
+          <p class="record-caption">登録すると、学習の進捗を保存し、前回の続きから再開できます。</p>
+          <p class="continue-note">登録は任意です。進捗はこのブラウザに保存されます。</p>
+          <p class="footer-note">健康な毎日を、一緒につくりましょう。</p>
+          </div></section></main><script>
+          const key="equineris-program:registration:v1",pos="equineris-program:position:v1";
+          document.getElementById("register").onclick=()=>{try{localStorage.setItem(key,"1");alert("このブラウザで進捗を保存できるようになりました。");}catch(e){alert("ブラウザの保存設定を確認してください。");}};
+          document.getElementById("resume").onclick=function(){try{const p=JSON.parse(localStorage.getItem(pos)||"null");if(localStorage.getItem(key)&&p&&Number.isInteger(p.week)&&p.week>=1&&p.week<=12&&Number.isInteger(p.card)&&p.card>=0)this.href="week.html?week="+p.week+"&card="+p.card;}catch(e){}};
+          </script></body></html>''')
+          style="""*{box-sizing:border-box}html,body{margin:0;max-width:100%;overflow-x:hidden}body{font-family:-apple-system,BlinkMacSystemFont,'Hiragino Kaku Gothic ProN','Yu Gothic',Meiryo,sans-serif;background:#e8eee8;color:#183e38}main{max-width:510px;margin:auto;min-height:100svh;background:linear-gradient(155deg,#fefdf8,#f0f5ef);padding:20px;display:flex;flex-direction:column;gap:14px}header{text-align:center;border-bottom:1px solid #d7c5a3;padding-bottom:10px}header strong{font:500 32px Georgia,serif;letter-spacing:2px}header small{display:block;font-size:10px;letter-spacing:1.4px;color:#54665f;margin-top:5px}h1{font-size:21px;line-height:1.5;text-align:center;margin:8px 0}p{line-height:1.85;overflow-wrap:break-word}a,button{font:inherit;touch-action:manipulation}a.btn,button.btn{display:block;border:1px solid #9db8a5;border-radius:12px;background:#eaf3e8;color:#183e38;text-align:center;padding:12px;text-decoration:none;font-weight:650;cursor:pointer}a.primary{background:#20503e;color:white}a.back{color:#31564d;text-align:center;padding:8px;text-decoration:none}a:focus-visible,button:focus-visible{outline:3px solid #a6844e}article{background:white;border:1px solid #d7e3d6;border-radius:14px;padding:16px;min-width:0}article h2{font-size:19px;line-height:1.5;margin:0 0 14px}article p{white-space:pre-line;font-size:15px;margin:0 0 14px}nav.controls{display:flex;justify-content:space-between;align-items:center;gap:8px}nav.controls button{border:0;color:#31564d;background:transparent;padding:10px;cursor:pointer}button:disabled{opacity:.35}#track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none;align-items:flex-start}#track::-webkit-scrollbar{display:none}#track article{flex:0 0 100%;scroll-snap-align:start;scroll-snap-stop:always}#track article a{margin-top:8px}#weekgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:min(100%,calc((100svh - 168px)*.75));margin:auto}#weekgrid a{aspect-ratio:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px;font-size:clamp(10px,3vw,13px)}#weekgrid b{font:500 clamp(20px,7vw,32px) Georgia,serif}main.weeks{height:100svh;min-height:0;gap:6px;padding:10px 16px}main.weeks h1{margin:0;font-size:18px}main.weeks p{margin:0;text-align:center;font-size:12px}main.weeks header{padding-bottom:5px}main.weeks header strong{font-size:27px}iframe{border:0;width:100%;height:70svh;background:white}#reference[hidden]{display:none}#study[hidden]{display:none}"""
+          def page(title,body,script="",cls=""):
+           return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>'+title+' | EQUINERIS</title><style>'+style+'</style></head><body><main class="'+cls+'"><header><strong>EQUINERIS</strong><small>12-WEEK NUTRITION PROGRAM</small></header>'+body+'</main>'+script+'</body></html>'
+          (out/"purpose.html").write_text(page("サイトの趣旨",'''<h1>あなたの歩幅で、あなたと共に。</h1><p>エクイネリスは、食事について学びながら、自分に合った食習慣を身につけるための12週間プログラムです。</p><p>ただ体重を減らすことだけを目的とせず、何を、どのくらい、どのように食べるのかを学び、日々の生活の中で実践していきます。</p><p>12週間を通して、自分自身で食事を選び、健康的な食習慣を続けられるようになることを目指します。</p><a class="btn primary" href="weeks.html">12週間のプログラム一覧へ ›</a><a class="back" href="index.html">‹ トップページに戻る</a>'''))
+          (out/"weeks.html").write_text(page("12週間プログラム一覧",'<h1>12週間プログラム</h1><p>学習する週を選んでください。</p><nav id="weekgrid">'+''.join('<a class="btn" href="week.html?week='+str(i)+'"><span>WEEK</span><b>'+str(i).zfill(2)+'</b><span>第'+str(i)+'週</span></a>' for i in range(1,13))+'</nav><a class="back" href="purpose.html">‹ 前のページに戻る</a>',cls="weeks"))
+          raw=Path("equineris/learning-data.js").read_text(); data=json.loads(raw[raw.index("["):raw.rindex("]")+1]); assert len(data)==12
+          raw=Path("equineris/textbook-data.js").read_text(); books=json.loads(raw[raw.index("["):raw.rindex("]")+1]); refs={c["id"]:c["title"] for b in books for c in b["cards"]}
+          raw=Path("equineris/learning.html").read_text()
+          match=re.search(r"const relatedTextbookByWeek=(\[.*?\]);",raw); assert match
+          mapping=json.loads(match.group(1)); assert len(mapping)==12
+          for w in data:
+           w["sections"]=[s for s in w["sections"] if not s["title"].startswith("今週のお話") and s["title"] not in ["アプリに反映する際の方針","アプリでの見せ方"]]
+           assert w["sections"]
+           w["refs"]=[{"id":i,"title":refs[i]} for i,t in mapping[w["week"]-1] if i in refs]
+          (out/"lessons.js").write_text("window.LESSONS="+json.dumps(data,ensure_ascii=False)+";")
+          js="""<script src="lessons.js"></script><script>
+          'use strict';const p=new URLSearchParams(location.search),w=Number(p.get('week'))||1,lesson=LESSONS.find(x=>x.week===w)||LESSONS[0],track=document.getElementById('track'),key='equineris-program:position:v1',reg='equineris-program:registration:v1';let current=0;
+          document.getElementById('heading').textContent='第'+lesson.week+'週 '+lesson.title;
+          function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
+          function openRef(url){const y=scrollY;document.getElementById('study').hidden=true;const r=document.getElementById('reference');r.hidden=false;document.getElementById('frame').src=url;document.getElementById('return').onclick=()=>{r.hidden=true;document.getElementById('frame').src='about:blank';document.getElementById('study').hidden=false;go(current);window.scrollTo(0,y);};}
+          function link(parent,title,url){const a=el('a',title+' ›');a.className='btn';a.href=url;a.onclick=e=>{e.preventDefault();openRef(url)};parent.append(a)}
+          lesson.sections.forEach((s,i)=>{const a=document.createElement('article');a.append(el('h2',s.title),el('p',s.text));a.append(el('strong','関連教材・資料'));lesson.refs.forEach(r=>link(a,r.title,'../equineris/textbook.html#'+r.id));if(lesson.week===3||lesson.week===7)link(a,'4つの食品群','../equineris/food-groups.html');if(lesson.week>=3&&lesson.week<=7)link(a,'食品マスター','../food-search.html');if(lesson.week===12)link(a,'体重維持のためのエネルギー構成','../equineris/maintenance-energy.html');track.append(a)});
+          function update(){document.getElementById('count').textContent=(current+1)+' / '+lesson.sections.length;document.getElementById('prev').disabled=current===0;document.getElementById('next').disabled=current===lesson.sections.length-1;try{if(localStorage.getItem(reg))localStorage.setItem(key,JSON.stringify({week:lesson.week,card:current}));}catch(e){}}
+          function go(i){current=Math.max(0,Math.min(lesson.sections.length-1,i));track.scrollLeft=track.clientWidth*current;update()}
+          track.addEventListener('scroll',()=>{if(track.clientWidth){current=Math.max(0,Math.min(lesson.sections.length-1,Math.round(track.scrollLeft/track.clientWidth)));update()}},{passive:true});
+          document.getElementById('prev').onclick=()=>go(current-1);document.getElementById('next').onclick=()=>go(current+1);document.getElementById('record').onclick=e=>{e.preventDefault();openRef('../equineris/record.html?stage=1&mode=record-only')};requestAnimationFrame(()=>go(Number(p.get('card'))||0));
+          </script>"""
+          (out/"week.html").write_text(page("各週のプログラム",'''<section id="study"><h1 id="heading"></h1><div id="track"></div><nav class="controls"><button id="prev">‹ 前へ</button><span id="count"></span><button id="next">次へ ›</button></nav><p style="text-align:center;font-size:12px">左右にスワイプ</p><a class="btn primary" id="record" href="../equineris/record.html?stage=1">食事を記録する</a><a class="back" style="display:block" href="weeks.html">‹ 12週間プログラム一覧に戻る</a></section><section id="reference" hidden><button class="btn" id="return" style="width:100%">‹ 元の学習ページに戻る</button><iframe id="frame" title="関連資料・食事記録"></iframe></section>''',js))
+          assert (out/"weeks.html").read_text().count('class="btn" href="week.html?week=')==12
+          assert "準備中" not in (out/"index.html").read_text()
+          print("FOUR SCREENS GENERATED",len(data),sum(len(w["sections"]) for w in data))
+          PY
+      - name: Publish only the separate program directory
         env:
           SAKURA_HOST: ${{ vars.SAKURA_HOST }}
           SAKURA_USER: ${{ vars.SAKURA_USER }}
         run: |
-          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST" 'sh -s' <<'REMOTE'
-          set -eu
-          cd /home/rakudadou/www/smart-diet
-          test -s equineris/index.html
-          test ! -L equineris-program
-          mkdir -p equineris-program
-          test ! -e equineris-program/index.html
-          test ! -L equineris-program/index.html
-          (set -C; printf '%s\n' '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>EQUINERIS | 12週間プログラム</title></head><body style="background:#fefdf8;color:#183e38;text-align:center;font-family:sans-serif"><h1>EQUINERIS</h1><p>12週間プログラム</p><p>準備中</p></body></html>' > equineris-program/index.html)
-          test -s equineris-program/index.html
-          echo NEW_INDEX_CREATED
-          REMOTE
-          curl -fsS --max-time 20 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/index.html" | grep -F '準備中'
-          echo PUBLIC_URL_VERIFIED
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST" 'test -d /home/rakudadou/www/smart-diet/equineris-program && test ! -L /home/rakudadou/www/smart-diet/equineris-program'
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes program-preview/index.html program-preview/purpose.html program-preview/weeks.html program-preview/week.html program-preview/lessons.js "$SAKURA_USER@$SAKURA_HOST:/home/rakudadou/www/smart-diet/equineris-program/"
+          for file in index.html purpose.html weeks.html week.html lessons.js; do
+            curl -fsS --max-time 20 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/$file?verify=$GITHUB_SHA" -o "/tmp/$file"
+            cmp "program-preview/$file" "/tmp/$file"
+          done
+          echo FOUR_SCREENS_LIVE_VERIFIED
