@@ -1,0 +1,53 @@
+name: Create separate EQUINERIS program directory
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/create-equineris-program-directory.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify SSH configuration
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          test -n "$SSH_KEY" || { echo "SAKURA_SSH_KEY missing"; exit 1; }
+          test -n "$SAKURA_HOST" || { echo "SAKURA_HOST missing"; exit 1; }
+          test -n "$SAKURA_USER" || { echo "SAKURA_USER missing"; exit 1; }
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          chmod 600 ~/.ssh/id_sakura
+          ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null 2>&1 || {
+            echo "::error::SAKURA_SSH_KEY is not a valid private key"
+            exit 1
+          }
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" >> ~/.ssh/known_hosts
+          test -s ~/.ssh/known_hosts
+      - name: Create only new directory and initial index
+        env:
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST" 'sh -s' <<'REMOTE'
+          set -eu
+          cd /home/rakudadou/www/smart-diet
+          test -s equineris/index.html
+          test ! -L equineris-program
+          mkdir -p equineris-program
+          test ! -e equineris-program/index.html
+          test ! -L equineris-program/index.html
+          (set -C; printf '%s\n' '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>EQUINERIS | 12週間プログラム</title></head><body style="background:#fefdf8;color:#183e38;text-align:center;font-family:sans-serif"><h1>EQUINERIS</h1><p>12週間プログラム</p><p>準備中</p></body></html>' > equineris-program/index.html)
+          test -s equineris-program/index.html
+          echo NEW_INDEX_CREATED
+          REMOTE
+          curl -fsS --max-time 20 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/index.html" | grep -F '準備中'
+          echo PUBLIC_URL_VERIFIED
