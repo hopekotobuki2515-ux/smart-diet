@@ -118,13 +118,13 @@ jobs:
             table.style.visibility='hidden';
             const height=Math.ceil(table.getBoundingClientRect().height);
             table.style.removeProperty('display');table.style.removeProperty('visibility');
-            if(height>0)card.style.height=height+'px';
+            if(height>0)card.style.setProperty('--entry-height',Math.max(84,height)+'px');
            }
           }
           fitDirectEntryCards();
           window.addEventListener('resize',()=>{fitDirectEntryCards();fitActiveSlideHeight();});
           """,1)
-          diary=diary.replace('</head>','<style>.meal-slide>.direct-entry-card{width:100%;min-width:0;margin:0;display:flex;flex-direction:column;gap:5px;padding:10px;border:1px solid #cbd7cd;border-radius:10px;background:#fff;box-sizing:border-box}.direct-entry-card .memo-label{margin:0;flex:none}.direct-entry-card .meal-memo{flex:1;min-height:0;height:100%;resize:none}.direct-entry-card .sample-memo{align-items:flex-start}</style></head>',1)
+          diary=diary.replace('</head>','<style>.meal-slide>.direct-entry-card{position:relative;width:100%;min-width:0;margin:0;padding:0;border:0;background:#fff;box-sizing:border-box}.direct-entry-card .memo-label{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.direct-entry-card .meal-memo{display:block;width:100%;min-height:var(--entry-height,84px);height:var(--entry-height,84px);resize:vertical;box-sizing:border-box}.direct-entry-card .sample-memo{display:block;resize:none}</style></head>',1)
           (out/"diary-step1.html").write_text(diary)
           assert (out/"weeks.html").read_text().count('class="btn" href="week.html?week=')==12
           assert "準備中" not in (out/"index.html").read_text()
@@ -150,18 +150,21 @@ jobs:
           const { chromium } = require('/tmp/program-test/node_modules/playwright');
           (async()=>{
             const browser=await chromium.launch({headless:true});
-            const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+            const views=[{width:390,height:844},{width:1280,height:800}];
+            for(const viewport of views){const page=await browser.newPage({viewport,isMobile:viewport.width===390,hasTouch:viewport.width===390});
             try {
               await page.goto('https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/diary-step1.html?v='+process.env.GITHUB_SHA);
               await page.locator('#meal-breakfast').waitFor({state:'visible'});
-              const sizes=await page.evaluate(()=>Array.from(document.querySelectorAll('.meal-slide')).filter(s=>s.querySelector('.direct-entry-card')).map(slide=>{const table=slide.querySelector('.diary-table.food-groups'),card=slide.querySelector('.direct-entry-card');table.style.setProperty('display','table','important');table.style.visibility='hidden';const original=table.getBoundingClientRect();const expected={width:original.width,height:original.height};table.style.removeProperty('display');table.style.removeProperty('visibility');const actual=card.getBoundingClientRect();return {expected,actual:{width:actual.width,height:actual.height},visible:getComputedStyle(table).display==='none',position:card.nextElementSibling===table};}));
-              if(sizes.length!==5||sizes.some(x=>Math.abs(x.expected.width-x.actual.width)>1||Math.abs(x.expected.height-x.actual.height)>1||!x.visible||!x.position))throw Error('Card dimensions or placement mismatch '+JSON.stringify(sizes));
+              const sizes=await page.evaluate(()=>Array.from(document.querySelectorAll('.meal-slide')).filter(s=>s.querySelector('.direct-entry-card')).map(slide=>{const table=slide.querySelector('.diary-table.food-groups'),card=slide.querySelector('.direct-entry-card');table.style.setProperty('display','table','important');table.style.visibility='hidden';const original=table.getBoundingClientRect();const expected={width:original.width,height:original.height};table.style.removeProperty('display');table.style.removeProperty('visibility');const input=card.querySelector('.meal-memo'),actual=input.getBoundingClientRect();return {expected,actual:{width:actual.width,height:actual.height},visible:getComputedStyle(table).display==='none',position:card.nextElementSibling===table,resize:input.tagName==='TEXTAREA'?getComputedStyle(input).resize:'sample'};}));
+              if(sizes.length!==5||sizes.some(x=>Math.abs(x.expected.width-x.actual.width)>1||Math.abs(Math.max(84,x.expected.height)-x.actual.height)>1||!x.visible||!x.position||!['vertical','sample'].includes(x.resize)))throw Error('Card dimensions or placement mismatch '+JSON.stringify(sizes));
               if(await page.locator('textarea[data-diary-key]').count()!==4)throw Error('Duplicate or missing memo input');
+              if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error('Horizontal page overflow');
               await page.locator('#meal-breakfast').fill('直接入力テスト');
               await page.reload();
               if(await page.locator('#meal-breakfast').inputValue()!=='直接入力テスト')throw Error('Memo persistence failed');
               await page.locator('#meal-breakfast').fill('');
-              console.log('DIRECT_ENTRY_CARD_SIZE_AND_SAVE_PASSED',JSON.stringify(sizes));
-            } finally {await browser.close();}
+              console.log('DIRECT_ENTRY_CARD_SIZE_AND_SAVE_PASSED',viewport.width,JSON.stringify(sizes));
+            } finally {await page.close();}}
+            await browser.close();
           })().catch(e=>{console.error(e);process.exit(1)});
           JS
