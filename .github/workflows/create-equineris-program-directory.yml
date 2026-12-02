@@ -79,7 +79,7 @@ jobs:
            const form=document.createElement('form');form.id='weekMeasurement';form.style.cssText='display:grid;gap:12px';
            const field=(id,title,type,min,max)=>{const label=el('label',title),input=document.createElement('input');input.id=id;input.type=type;input.style.cssText='display:block;width:100%;min-width:0;margin-top:6px;padding:10px;border:1px solid #9db8a5;border-radius:10px;background:#fff;font:inherit;color:inherit';if(type==='number'){input.min=min;input.max=max;input.step='0.1';input.inputMode='decimal';}else{input.required=true;}label.append(input);form.append(label);return input;};
            const day=field('weekMetricDate','記録日','date'),weight=field('weekMetricWeight','体重（kg）','number',10,500),waist=field('weekMetricWaist','ウエスト（cm）','number',20,300);
-           const save=el('button','測定記録を保存する');save.type='submit';save.className='btn';const status=el('p','');status.id='weekMetricStatus';status.setAttribute('aria-live','polite');status.style.margin='0';form.append(save,status);parent.append(form);
+           const save=el('button','測定記録を保存する');save.type='submit';save.className='btn';const status=el('p','');status.id='weekMetricStatus';status.setAttribute('aria-live','polite');status.style.margin='0';form.append(save,status);const screen=document.createElement('section');screen.id='measurementScreen';screen.hidden=true;const back=el('button','‹ 元の学習ページに戻る');back.type='button';back.className='btn';back.style.cssText='width:100%;margin-bottom:14px';const card=document.createElement('article');card.append(el('h2','体重・ウエストの記録'),form);const next=el('button','次に進む ›');next.type='button';next.className='btn';next.style.cssText='width:100%;background:#20503e;color:white;margin-top:14px';const home=el('a','ホームに戻る');home.href='index.html';home.className='btn';home.style.marginTop='10px';screen.append(back,card,next,home);const study=document.getElementById('study');study.after(screen);const open=el('button','体重・ウエストを記録する ›');open.type='button';open.className='btn';open.style.cssText='width:100%;margin-top:8px';parent.append(open);let originCard=3,originY=0;open.onclick=()=>{originCard=current;originY=scrollY;study.hidden=true;screen.hidden=false;window.scrollTo(0,0);};function close(advance){screen.hidden=true;study.hidden=false;go(originCard+(advance?1:0));window.scrollTo(0,advance?0:originY);}back.onclick=()=>close(false);next.onclick=()=>close(true);
            const key='equineris:body-measurements:v1',now=new Date();day.value=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
            function read(){const raw=localStorage.getItem(key),all=raw===null?{}:JSON.parse(raw);if(!all||typeof all!=='object'||Array.isArray(all))throw Error('Invalid records');return all;}
            function load(){try{const row=read()[day.value]||{};weight.value=Number.isFinite(row.weight)?row.weight:'';waist.value=Number.isFinite(row.waist)?row.waist:'';status.textContent='';}catch(e){status.textContent='保存済みデータを読み込めませんでした。既存の記録は変更していません。';}}
@@ -180,13 +180,23 @@ jobs:
               await page.goto('https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html?week=1&card=3&v='+process.env.GITHUB_SHA);
               await page.waitForFunction(()=>document.getElementById('count').textContent==='4 / 7');
               const metric=page.locator('#track article').nth(3);
-              if(await metric.locator('#weekMeasurement').count()!==1||!((await metric.innerText()).includes('おへその高さで巻尺を水平に回します。')))throw Error('Measurement card or source explanation missing');
+              if(await metric.locator('#weekMeasurement').count()!==0||await page.locator('#measurementScreen').isVisible()||!((await metric.innerText()).includes('おへその高さで巻尺を水平に回します。')))throw Error('Separate measurement screen or source explanation mismatch');
+              await metric.getByRole('button',{name:'体重・ウエストを記録する ›',exact:true}).click();
+              await page.locator('#weekMeasurement').waitFor({state:'visible'});
+              if(await page.locator('#study').isVisible())throw Error('Study not hidden');
               await page.evaluate(()=>localStorage.setItem('equineris:body-measurements:v1',JSON.stringify({'2000-01-01':{weight:60,waist:75}})));
               await page.locator('#weekMetricDate').fill('2026-12-02');
               await page.locator('#weekMetricWeight').fill('65.2');
               await page.locator('#weekMetricWaist').fill('82.3');
               await page.locator('#weekMeasurement button').click();
               await page.waitForFunction(()=>document.getElementById('weekMetricStatus').textContent==='記録を保存しました。');
+              await page.locator('#measurementScreen').getByRole('button',{name:'‹ 元の学習ページに戻る',exact:true}).click();
+              await page.waitForFunction(()=>!document.getElementById('study').hidden&&document.getElementById('count').textContent==='4 / 7'&&document.getElementById('measurementScreen').hidden);
+              await metric.getByRole('button',{name:'体重・ウエストを記録する ›',exact:true}).click();
+              if(await page.locator('#weekMetricWeight').inputValue()!=='65.2')throw Error('Measurement input lost');
+              await page.locator('#measurementScreen').getByRole('button',{name:'次に進む ›',exact:true}).click();
+              await page.waitForFunction(()=>!document.getElementById('study').hidden&&document.getElementById('count').textContent==='5 / 7');
+              console.log('SEPARATE_MEASUREMENT_SCREEN_PASSED',viewport.width);
               await page.goto('https://rakudadou.sakura.ne.jp/smart-diet/equineris/measurements.html');
               await page.locator('#recordDate').fill('2026-12-02');
               await page.locator('#recordDate').dispatchEvent('change');
