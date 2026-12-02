@@ -79,9 +79,16 @@ jobs:
           function fitCard(){const active=track.children[current];if(active&&track.clientWidth){track.style.height=Math.ceil(active.getBoundingClientRect().height)+'px';}}function update(){fitCard();document.getElementById('record').style.display=lesson.week===1&&!(lesson.sections[current].title.includes('3日間の食事記録'))?'none':'';document.getElementById('count').textContent=(current+1)+' / '+lesson.sections.length;document.getElementById('prev').disabled=current===0;document.getElementById('next').disabled=current===lesson.sections.length-1;try{if(localStorage.getItem(reg))localStorage.setItem(key,JSON.stringify({week:lesson.week,card:current}));}catch(e){}}
           function go(i){current=Math.max(0,Math.min(lesson.sections.length-1,i));track.scrollLeft=track.clientWidth*current;update()}
           track.addEventListener('scroll',()=>{if(track.clientWidth){current=Math.max(0,Math.min(lesson.sections.length-1,Math.round(track.scrollLeft/track.clientWidth)));update()}},{passive:true});
-          if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(()=>fitCard());Array.from(track.children).forEach(a=>observer.observe(a));}window.addEventListener('resize',()=>go(current));document.getElementById('prev').onclick=()=>{go(current-1);window.scrollTo(0,0);};document.getElementById('next').onclick=()=>{go(current+1);window.scrollTo(0,0);};document.getElementById('record').onclick=e=>{e.preventDefault();openRef('../equineris/record.html?stage=1&mode=record-only')};requestAnimationFrame(()=>go(Number(p.get('card'))||0));
+          if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(()=>fitCard());Array.from(track.children).forEach(a=>observer.observe(a));}window.addEventListener('resize',()=>go(current));document.getElementById('prev').onclick=()=>{go(current-1);window.scrollTo(0,0);};document.getElementById('next').onclick=()=>{go(current+1);window.scrollTo(0,0);};document.getElementById('record').onclick=e=>{e.preventDefault();if(lesson.week===1){location.assign('./diary-step1.html?card='+current);}else{openRef('../equineris/record.html?stage=1&mode=record-only');}};requestAnimationFrame(()=>go(Number(p.get('card'))||0));
           </script>"""
           (out/"week.html").write_text(page("各週のプログラム",'''<section id="study"><h1 id="heading"></h1><div id="track"></div><nav class="controls"><button id="prev">‹ 前へ</button><span id="count"></span><button id="next" class="btn" style="background:#20503e;color:white;border-radius:10px;padding:12px 18px">次に進む ›</button></nav><p style="text-align:center;font-size:12px">左右にスワイプ</p><a class="btn primary" id="record" href="../equineris/record.html?stage=1">食事を記録する</a><a class="back" style="display:block" href="weeks.html">‹ 12週間プログラム一覧に戻る</a><a class="btn" style="margin-top:10px" href="index.html">ホームに戻る</a></section><section id="reference" hidden><button class="btn" id="return" style="width:100%">‹ 元の学習ページに戻る</button><iframe id="frame" title="関連資料・食事記録"></iframe><button class="btn" id="referenceNext" style="width:100%;background:#20503e;color:white;margin-top:10px">次に進む ›</button><a class="btn" style="margin-top:10px" href="index.html">ホームに戻る</a></section>''',js))
+          diary=Path("equineris/diary-step1.html").read_text()
+          assert diary.count('<head>')==1 and diary.count('href="./textbook.html#s4-c1"')==1
+          diary=diary.replace('<head>','<head><base href="/smart-diet/equineris/">',1)
+          diary=diary.replace('href="./textbook.html#s4-c1">〈 参考テキストへ','id="programBack" href="/smart-diet/equineris-program/week.html?week=1&amp;card=2">〈 学習ページに戻る',1)
+          diary=diary.replace('</head>','<style>body{background:#ecf1eb}.page{max-width:560px;margin:auto}.measurement-link,#diaryStep2Link{display:none!important}.program-navigation{display:grid;gap:10px;margin:16px 0}.program-navigation a{display:block;text-align:center;border:1px solid #cbd7cd;border-radius:11px;padding:13px;color:#285d4a;text-decoration:none;font-weight:750}.program-navigation a.primary{background:#285d4a;color:white}</style></head>',1)
+          diary=diary.replace('</body>','<nav class="program-navigation" style="max-width:544px;margin:16px auto;padding:0 8px"><a id="programNext" class="primary" href="/smart-diet/equineris-program/week.html?week=1&amp;card=3">次に進む ›</a><a href="/smart-diet/equineris-program/index.html">ホームに戻る</a></nav><script>const programParams=new URLSearchParams(location.search),programCard=Number(programParams.get("card"));const originCard=programParams.has("card")&&Number.isInteger(programCard)&&programCard>=0&&programCard<7?programCard:2;document.getElementById("programBack").href="/smart-diet/equineris-program/week.html?week=1&card="+originCard;document.getElementById("programNext").href="/smart-diet/equineris-program/week.html?week=1&card="+Math.min(6,originCard+1);</script></body>',1)
+          (out/"diary-step1.html").write_text(diary)
           assert (out/"weeks.html").read_text().count('class="btn" href="week.html?week=')==12
           assert "準備中" not in (out/"index.html").read_text()
           print("FOUR SCREENS GENERATED",len(data),sum(len(w["sections"]) for w in data))
@@ -92,12 +99,12 @@ jobs:
           SAKURA_USER: ${{ vars.SAKURA_USER }}
         run: |
           ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST" 'test -d /home/rakudadou/www/smart-diet/equineris-program && test ! -L /home/rakudadou/www/smart-diet/equineris-program'
-          scp -i ~/.ssh/id_sakura -o BatchMode=yes program-preview/week.html "$SAKURA_USER@$SAKURA_HOST:/home/rakudadou/www/smart-diet/equineris-program/"
-          for file in week.html; do
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes program-preview/week.html program-preview/diary-step1.html "$SAKURA_USER@$SAKURA_HOST:/home/rakudadou/www/smart-diet/equineris-program/"
+          for file in week.html diary-step1.html; do
             curl -fsS --max-time 20 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/$file?verify=$GITHUB_SHA" -o "/tmp/$file"
             cmp "program-preview/$file" "/tmp/$file"
           done
-          echo WEEK_ONE_SEVEN_CARDS_LIVE_VERIFIED
+          echo STEP_ONE_STANDALONE_LIVE_VERIFIED
       - name: Verify live mobile navigation in Chromium
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
@@ -125,6 +132,24 @@ jobs:
               await page.locator('#study').getByRole('link',{name:'ホームに戻る'}).click();
               await page.waitForURL('**/equineris-program/index.html');
               console.log('MOBILE_CHECKLIST_NAVIGATION_PASSED');
+              await page.goto('https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html?week=1&card=2&v='+process.env.GITHUB_SHA);
+              await page.waitForFunction(()=>document.getElementById('count').textContent.startsWith('3 /'));
+              await page.locator('#record').click();
+              await page.waitForURL('**/equineris-program/diary-step1.html?card=2');
+              await page.locator('#meal-breakfast').waitFor({state:'visible'});
+              if(await page.locator('#quickWeightSection').count())throw Error('Unexpected weight form');
+              if(await page.locator('#diaryStep2Link').isVisible())throw Error('Unexpected STEP2 link');
+              if(await page.locator('a[href="./measurements.html"]').isVisible())throw Error('Unexpected measurement link');
+              const date=await page.locator('#diary-date').inputValue();
+              if(!date)throw Error('Missing date');
+              await page.locator('#meal-breakfast').fill('自動テスト');
+              await page.reload();
+              if(await page.locator('#meal-breakfast').inputValue()!=='自動テスト')throw Error('STEP1 memo persistence failed');
+              await page.locator('#meal-breakfast').fill('');
+              await page.locator('#programBack').click();
+              await page.waitForURL('**/week.html?week=1&card=2');
+              await page.waitForFunction(()=>document.getElementById('count').textContent.startsWith('3 /'));
+              console.log('STANDALONE_STEP1_MEMO_AND_RETURN_PASSED');
             } finally {await browser.close();}
           })().catch(e=>{console.error(e);process.exit(1)});
           JS
