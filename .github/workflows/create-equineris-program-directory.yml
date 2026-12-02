@@ -88,6 +88,19 @@ jobs:
           diary=diary.replace('href="./textbook.html#s4-c1">〈 参考テキストへ','id="programBack" href="/smart-diet/equineris-program/week.html?week=1&amp;card=2">〈 学習ページに戻る',1)
           diary=diary.replace('</head>','<style>body{background:#ecf1eb}.page{max-width:560px;margin:auto}.measurement-link,#diaryStep2Link{display:none!important}.program-navigation{display:grid;gap:10px;margin:16px 0}.program-navigation a{display:block;text-align:center;border:1px solid #cbd7cd;border-radius:11px;padding:13px;color:#285d4a;text-decoration:none;font-weight:750}.program-navigation a.primary{background:#285d4a;color:white}</style></head>',1)
           diary=diary.replace('</body>','<nav class="program-navigation" style="max-width:544px;margin:16px auto;padding:0 8px"><a id="programNext" class="primary" href="/smart-diet/equineris-program/week.html?week=1&amp;card=3">次に進む ›</a><a href="/smart-diet/equineris-program/index.html">ホームに戻る</a></nav><script>const programParams=new URLSearchParams(location.search),programCard=Number(programParams.get("card"));const originCard=programParams.has("card")&&Number.isInteger(programCard)&&programCard>=0&&programCard<7?programCard:2;document.getElementById("programBack").href="/smart-diet/equineris-program/week.html?week=1&card="+originCard;document.getElementById("programNext").href="/smart-diet/equineris-program/week.html?week=1&card="+Math.min(6,originCard+1);</script></body>',1)
+          # Week one is photo and free text only; keep the original diary and all stored values intact.
+          diary=diary.replace('写真、メモと四群チェックを','写真とメモを',1)
+          diary=diary.replace('.measurement-link,#diaryStep2Link{display:none!important}', '.measurement-link,#diaryStep2Link,.diary-table.food-groups,#trainerReviewEntry{display:none!important}')
+          assert diary.count("const fields=[...document.querySelectorAll('[data-diary-key]')];")==1
+          diary=diary.replace("const fields=[...document.querySelectorAll('[data-diary-key]')];","const fields=[...document.querySelectorAll('textarea[data-diary-key]')];",1)
+          diary=diary.replace('メモと○は自動保存されます。','メモは自動保存されます。').replace('メモと○は残ります。','メモは残ります。').replace('メモと○は使用できます。','メモは使用できます。')
+          diary=diary.replace('<script src="./trainer-link.js" defer></script>','')
+          diary=diary.replace('<colgroup><col><col class="group"><col class="group"><col class="group"><col class="group"></colgroup>','<colgroup><col style="width:100%"></colgroup>',1)
+          diary=diary.replace('<th scope="col">第1群</th><th scope="col">第2群</th><th scope="col">第3群</th><th scope="col">第4群</th>','',1)
+          preview_start=diary.index('  for(let group=1;group<=4;group++){',diary.index('async function showPreview()'))
+          preview_end=diary.index('  previewRows.appendChild(row);',preview_start)
+          diary=diary[:preview_start]+diary[preview_end:]
+          assert 'trainer-link.js' not in diary and 'textarea[data-diary-key]' in diary
           (out/"diary-step1.html").write_text(diary)
           assert (out/"weeks.html").read_text().count('class="btn" href="week.html?week=')==12
           assert "準備中" not in (out/"index.html").read_text()
@@ -104,7 +117,7 @@ jobs:
             curl -fsS --max-time 20 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/$file?verify=$GITHUB_SHA" -o "/tmp/$file"
             cmp "program-preview/$file" "/tmp/$file"
           done
-          echo STEP_ONE_STANDALONE_LIVE_VERIFIED
+          echo STEP_ONE_PHOTO_MEMO_LIVE_VERIFIED
       - name: Verify live mobile navigation in Chromium
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
@@ -139,6 +152,12 @@ jobs:
               await page.locator('#meal-breakfast').waitFor({state:'visible'});
               if(await page.locator('#quickWeightSection').count())throw Error('Unexpected weight form');
               if(await page.locator('#diaryStep2Link').isVisible())throw Error('Unexpected STEP2 link');
+              if(await page.locator('.diary-table.food-groups:visible').count())throw Error('Unexpected four-group checklist');
+              if(await page.locator('#trainerReviewEntry').count())throw Error('Unexpected trainer link');
+              await page.locator('#previewButton').click();
+              await page.locator('#previewDialog').waitFor({state:'visible'});
+              if(await page.locator('#previewDialog thead th').count()!==1)throw Error('Unexpected preview group columns');
+              await page.locator('#closePreview').click();
               if(await page.locator('a[href="./measurements.html"]').isVisible())throw Error('Unexpected measurement link');
               const date=await page.locator('#diary-date').inputValue();
               if(!date)throw Error('Missing date');
