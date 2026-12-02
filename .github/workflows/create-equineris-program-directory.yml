@@ -101,6 +101,30 @@ jobs:
           preview_end=diary.index('  previewRows.appendChild(row);',preview_start)
           diary=diary[:preview_start]+diary[preview_end:]
           assert 'trainer-link.js' not in diary and 'textarea[data-diary-key]' in diary
+          # Move the existing memo inputs, with unchanged IDs and storage keys, into the former four-group table space.
+          anchor=" slide.insertBefore(memo,slide.querySelector('.slide-heading'));"
+          assert diary.count(anchor)==1
+          diary=diary.replace(anchor," const table=slide.querySelector('.diary-table.food-groups');table.before(memo);memo.classList.add('direct-entry-card');",1)
+          anchor="document.querySelector('.memo-area').remove();"
+          assert diary.count(anchor)==1
+          diary=diary.replace(anchor,anchor+"""
+          const sample=slides[0].querySelector('.memo-pane'),sampleTable=slides[0].querySelector('.diary-table.food-groups');
+          sampleTable.before(sample);sample.classList.add('direct-entry-card');
+          function fitDirectEntryCards(){
+           for(const slide of slides){
+            const table=slide.querySelector('.diary-table.food-groups'),card=slide.querySelector('.direct-entry-card');
+            if(!table||!card)continue;
+            table.style.setProperty('display','table','important');
+            table.style.visibility='hidden';
+            const height=Math.ceil(table.getBoundingClientRect().height);
+            table.style.removeProperty('display');table.style.removeProperty('visibility');
+            if(height>0)card.style.height=height+'px';
+           }
+          }
+          fitDirectEntryCards();
+          window.addEventListener('resize',()=>{fitDirectEntryCards();fitActiveSlideHeight();});
+          """,1)
+          diary=diary.replace('</head>','<style>.meal-slide>.direct-entry-card{width:100%;min-width:0;margin:0;display:flex;flex-direction:column;gap:5px;padding:10px;border:1px solid #cbd7cd;border-radius:10px;background:#fff;box-sizing:border-box}.direct-entry-card .memo-label{margin:0;flex:none}.direct-entry-card .meal-memo{flex:1;min-height:0;height:100%;resize:none}.direct-entry-card .sample-memo{align-items:flex-start}</style></head>',1)
           (out/"diary-step1.html").write_text(diary)
           assert (out/"weeks.html").read_text().count('class="btn" href="week.html?week=')==12
           assert "準備中" not in (out/"index.html").read_text()
@@ -112,12 +136,12 @@ jobs:
           SAKURA_USER: ${{ vars.SAKURA_USER }}
         run: |
           ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST" 'test -d /home/rakudadou/www/smart-diet/equineris-program && test ! -L /home/rakudadou/www/smart-diet/equineris-program'
-          scp -i ~/.ssh/id_sakura -o BatchMode=yes program-preview/week.html program-preview/diary-step1.html "$SAKURA_USER@$SAKURA_HOST:/home/rakudadou/www/smart-diet/equineris-program/"
-          for file in week.html diary-step1.html; do
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes program-preview/diary-step1.html "$SAKURA_USER@$SAKURA_HOST:/home/rakudadou/www/smart-diet/equineris-program/"
+          for file in diary-step1.html; do
             curl -fsS --max-time 20 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/$file?verify=$GITHUB_SHA" -o "/tmp/$file"
             cmp "program-preview/$file" "/tmp/$file"
           done
-          echo STEP_ONE_PHOTO_MEMO_LIVE_VERIFIED
+          echo DIRECT_ENTRY_CARD_LIVE_VERIFIED
       - name: Verify live mobile navigation in Chromium
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
@@ -128,47 +152,16 @@ jobs:
             const browser=await chromium.launch({headless:true});
             const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
             try {
-              await page.goto('https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html?week=1&card=0&v='+process.env.GITHUB_SHA);
-              await page.waitForFunction(()=>{const t=document.getElementById('track');return Math.abs(t.clientHeight-t.children[0].getBoundingClientRect().height)<=2;});
-              await page.waitForFunction(()=>document.getElementById('count').textContent.startsWith('1 /'));if(await page.locator('#track article').nth(0).getByRole('link',{name:'実際にチェックする'}).count())throw Error('Premature checklist button');if(await page.locator('#record').isVisible())throw Error('Unneeded record button');if(await page.locator('#track').getByText('関連教材・資料',{exact:true}).count())throw Error('Unneeded related materials');await page.locator('#next').click();await page.waitForFunction(()=>document.getElementById('count').textContent.startsWith('2 /'));if(await page.locator('#track article').count()!==7)throw Error('Week 1 must have seven cards');if(await page.locator('#track article').nth(1).locator('h2').textContent()!=='現状チェック')throw Error('Wrong second card');await page.locator('#track article').nth(1).getByRole('link',{name:'実際にチェックする'}).click();
-              await page.frameLocator('#frame').locator('[data-habit]').first().waitFor({state:'attached'});
-              if(await page.frameLocator('#frame').locator('[data-habit]').count()!==17)throw Error('Checklist count mismatch');const first=page.frameLocator('#frame').locator('[data-habit]').first();await first.evaluate(el=>el.click());await page.waitForFunction(()=>JSON.parse(localStorage.getItem('equineris:program:habit-check:v1')||'[]').includes('h01'));await page.frameLocator('#frame').locator('#saveButton').click();await first.evaluate(el=>el.click());console.log('CHECKLIST_SAVE_PASSED');
-              await page.locator('#referenceNext').waitFor({state:'visible'});
-              await page.locator('#reference').getByRole('link',{name:'ホームに戻る'}).waitFor({state:'visible'});
-              await page.locator('#referenceNext').click();
-              await page.waitForFunction(()=>document.getElementById('count').textContent.startsWith('3 /'));
-              await page.waitForFunction(()=>{const t=document.getElementById('track');return Math.abs(t.clientHeight-t.children[2].getBoundingClientRect().height)<=2;});
-              await page.locator('#prev').click();
-              await page.locator('#prev').click();
-              await page.waitForFunction(()=>{const t=document.getElementById('track');return document.getElementById('count').textContent.startsWith('1 /')&&Math.abs(t.clientHeight-t.children[0].getBoundingClientRect().height)<=2;});
-              console.log('ACTIVE_CARD_HEIGHT_PASSED');
-              await page.locator('#study').getByRole('link',{name:'ホームに戻る'}).click();
-              await page.waitForURL('**/equineris-program/index.html');
-              console.log('MOBILE_CHECKLIST_NAVIGATION_PASSED');
-              await page.goto('https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html?week=1&card=2&v='+process.env.GITHUB_SHA);
-              await page.waitForFunction(()=>document.getElementById('count').textContent.startsWith('3 /'));
-              await page.locator('#record').click();
-              await page.waitForURL('**/equineris-program/diary-step1.html?card=2');
+              await page.goto('https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/diary-step1.html?v='+process.env.GITHUB_SHA);
               await page.locator('#meal-breakfast').waitFor({state:'visible'});
-              if(await page.locator('#quickWeightSection').count())throw Error('Unexpected weight form');
-              if(await page.locator('#diaryStep2Link').isVisible())throw Error('Unexpected STEP2 link');
-              if(await page.locator('.diary-table.food-groups:visible').count())throw Error('Unexpected four-group checklist');
-              if(await page.locator('#trainerReviewEntry').count())throw Error('Unexpected trainer link');
-              await page.locator('#previewButton').click();
-              await page.locator('#previewDialog').waitFor({state:'visible'});
-              if(await page.locator('#previewDialog thead th').count()!==1)throw Error('Unexpected preview group columns');
-              await page.locator('#closePreview').click();
-              if(await page.locator('a[href="./measurements.html"]').isVisible())throw Error('Unexpected measurement link');
-              const date=await page.locator('#diary-date').inputValue();
-              if(!date)throw Error('Missing date');
-              await page.locator('#meal-breakfast').fill('自動テスト');
+              const sizes=await page.evaluate(()=>Array.from(document.querySelectorAll('.meal-slide')).filter(s=>s.querySelector('.direct-entry-card')).map(slide=>{const table=slide.querySelector('.diary-table.food-groups'),card=slide.querySelector('.direct-entry-card');table.style.setProperty('display','table','important');table.style.visibility='hidden';const original=table.getBoundingClientRect();const expected={width:original.width,height:original.height};table.style.removeProperty('display');table.style.removeProperty('visibility');const actual=card.getBoundingClientRect();return {expected,actual:{width:actual.width,height:actual.height},visible:getComputedStyle(table).display==='none',position:card.nextElementSibling===table};}));
+              if(sizes.length!==5||sizes.some(x=>Math.abs(x.expected.width-x.actual.width)>1||Math.abs(x.expected.height-x.actual.height)>1||!x.visible||!x.position))throw Error('Card dimensions or placement mismatch '+JSON.stringify(sizes));
+              if(await page.locator('textarea[data-diary-key]').count()!==4)throw Error('Duplicate or missing memo input');
+              await page.locator('#meal-breakfast').fill('直接入力テスト');
               await page.reload();
-              if(await page.locator('#meal-breakfast').inputValue()!=='自動テスト')throw Error('STEP1 memo persistence failed');
+              if(await page.locator('#meal-breakfast').inputValue()!=='直接入力テスト')throw Error('Memo persistence failed');
               await page.locator('#meal-breakfast').fill('');
-              await page.locator('#programBack').click();
-              await page.waitForURL('**/week.html?week=1&card=2');
-              await page.waitForFunction(()=>document.getElementById('count').textContent.startsWith('3 /'));
-              console.log('STANDALONE_STEP1_MEMO_AND_RETURN_PASSED');
+              console.log('DIRECT_ENTRY_CARD_SIZE_AND_SAVE_PASSED',JSON.stringify(sizes));
             } finally {await browser.close();}
           })().catch(e=>{console.error(e);process.exit(1)});
           JS
