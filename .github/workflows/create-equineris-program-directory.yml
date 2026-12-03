@@ -92,8 +92,6 @@ jobs:
            const read=(k,fallback)=>{const raw=localStorage.getItem(k);if(raw===null)return fallback;const data=JSON.parse(raw);if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Invalid stored record');return data;};
            let prev={},registration={},start=null,blocked=false;
            try{prev=read(key,{});registration=read('equineris:registration:v1',{});const measured=read('equineris:body-measurements:v1',{});const last=Object.keys(measured).sort().reverse().map(d=>measured[d]?.weight).find(n=>Number.isFinite(n)&&n>=10&&n<=500);const candidate=prev.startWeightKg??last??Number(registration.weightKg);if(Number.isFinite(candidate)&&candidate>=10&&candidate<=500)start=candidate;}catch(e){blocked=true;}
-           const reasonField=document.createElement('fieldset');reasonField.style.cssText='min-width:0;margin:0;padding:12px;border:1px solid #d7e3d6;border-radius:12px';reasonField.append(el('legend',"Q1．今回SMART Dietを始めようと思った一番の理由は？"));const reasons=["体重が増えた","お腹まわりが気になる","脚・二の腕など見た目が気になる","健康診断の結果が気になる","体力をつけたい","食生活を整えたい","その他"];for(const [i,reason] of reasons.entries()){const label=document.createElement('label');label.style.cssText='display:flex;align-items:flex-start;gap:8px;margin:10px 0;line-height:1.6';const radio=document.createElement('input');radio.type='radio';radio.name='weekGoalReason';radio.id='weekGoalReason'+i;radio.value=reason;radio.checked=prev.motivationReason===reason;label.append(radio,el('span',reason));reasonField.append(label);}form.append(reasonField);
-           const futureLabel=el('label',"Q2．3か月後、どうなっていたいですか？");futureLabel.htmlFor='weekGoalVision';const vision=document.createElement('textarea');vision.id='weekGoalVision';vision.rows=4;vision.style.cssText='display:block;width:100%;min-width:0;margin-top:8px;padding:10px;border:1px solid #9db8a5;border-radius:10px;background:white;color:inherit;font:inherit;resize:vertical';if(typeof prev.threeMonthVision==='string')vision.value=prev.threeMonthVision;futureLabel.append(vision);form.append(futureLabel);
            const startText=el('p','開始時の体重：'+(start===null?'未記録':fmt(start)+' kg'));startText.id='startWeight';form.append(startText);
            const field=(id,title,placeholder)=>{const label=el('label',title),input=document.createElement('input');input.id=id;input.type='number';input.inputMode='decimal';input.min='0.1';input.step='0.1';input.placeholder=placeholder||'';input.style.cssText='display:block;width:100%;min-width:0;margin-top:6px;padding:10px;border:1px solid #9db8a5;border-radius:10px;background:white;color:inherit;font:inherit';label.append(input);form.append(label);return input;};
            const at20=field('weightAt20','20歳の時の体重（kg・任意）','覚えていなければ空欄でOK'),longest=field('longestWeight','最も長く維持していた体重（kg・任意）','覚えていなければ空欄でOK');
@@ -117,7 +115,7 @@ jobs:
            target.addEventListener('input',()=>{selected=null;inputs.forEach(r=>r.checked=false);status.textContent='';draw();});
            future.addEventListener('input',()=>{futureBMI=null;});
            if(blocked)status.textContent='保存済みデータを読み込めません。既存データは変更しません。';else if(start===null)status.textContent='食習慣の改善目標を立てましょう';
-           form.addEventListener('submit',e=>{e.preventDefault();if(!draw()||!form.reportValidity())return;try{const latest=read(key,{}),n=Number(target.value),optional=input=>input.value===''?null:round(Number(input.value));localStorage.setItem(key,JSON.stringify({...latest,motivationReason:form.querySelector('input[name="weekGoalReason"]:checked')?.value??null,threeMonthVision:vision.value,startWeightKg:start,goalWeightKg:round(n),lossKg:round(start-n),selectedRatePercent:selected,actualRatePercent:round((start-n)/start*100),weightAt20Kg:optional(at20),longestWeightKg:optional(longest),futureGoalWeightKg:optional(future),selectedFutureBmi:future.value===''?null:futureBMI,recordedAt:new Date().toISOString()}));status.textContent='目標を保存しました。';}catch(e){status.textContent='保存できませんでした。既存データは変更していません。';}});
+           form.addEventListener('submit',e=>{e.preventDefault();if(!draw()||!form.reportValidity())return;try{const latest=read(key,{}),n=Number(target.value),optional=input=>input.value===''?null:round(Number(input.value));localStorage.setItem(key,JSON.stringify({...latest,startWeightKg:start,goalWeightKg:round(n),lossKg:round(start-n),selectedRatePercent:selected,actualRatePercent:round((start-n)/start*100),weightAt20Kg:optional(at20),longestWeightKg:optional(longest),futureGoalWeightKg:optional(future),selectedFutureBmi:future.value===''?null:futureBMI,recordedAt:new Date().toISOString()}));status.textContent='目標を保存しました。';}catch(e){status.textContent='保存できませんでした。既存データは変更していません。';}});
            draw();
           }
           function readWeekOne(key){const raw=localStorage.getItem(key);return raw===null?null:JSON.parse(raw);}
@@ -328,9 +326,8 @@ jobs:
                 await fifth.locator('label[for="goalRate'+rate+'"]').click();
                 if(await fifth.locator('#targetWeight').inputValue()!==target||await fifth.locator('#programRate'+rate).innerText()!==target+' kg')throw Error('Rate calculation failed '+rate);
               }
-              if(await fifth.locator('input[name="weekGoalReason"]').count()!==7)throw Error('Question relocation mismatch');
-              await fifth.locator('#weekGoalReason0').check();
-              await fifth.locator('#weekGoalVision').fill('好きな服を着たい');
+              if(await fifth.locator('input[name="weekGoalReason"],#weekGoalVision').count()!==0||await fifth.getByText('Q1．今回SMART Dietを始めようと思った一番の理由は？',{exact:true}).count()!==0||await fifth.getByText('Q2．3か月後、どうなっていたいですか？',{exact:true}).count()!==0)throw Error('Q1 or Q2 still present');
+              await page.evaluate(()=>{const key='equineris:week1:goal:v1',old=JSON.parse(localStorage.getItem(key)||'{}');localStorage.setItem(key,JSON.stringify({...old,motivationReason:'体重が増えた',threeMonthVision:'好きな服を着たい'}));});
               await fifth.locator('label[for="goalRate5"]').click();
               await fifth.locator('#saveGoal').click();
               await page.waitForFunction(()=>document.getElementById('goalStatus').textContent==='目標を保存しました。');
@@ -338,7 +335,7 @@ jobs:
               if(savedGoal.motivationReason!=='体重が増えた'||savedGoal.threeMonthVision!=='好きな服を着たい'||savedGoal.startWeightKg!==65.2||savedGoal.goalWeightKg!==61.9||savedGoal.selectedRatePercent!==5)throw Error('Goal save failed');
               await page.reload();
               await page.waitForFunction(()=>document.getElementById('count').textContent==='6 / 8');
-              if(!await fifth.locator('#weekGoalReason0').isChecked()||await fifth.locator('#weekGoalVision').inputValue()!=='好きな服を着たい'||await fifth.locator('#targetWeight').inputValue()!=='61.9')throw Error('Goal reload failed');
+              if(await fifth.locator('input[name="weekGoalReason"],#weekGoalVision').count()!==0||await fifth.locator('#targetWeight').inputValue()!=='61.9')throw Error('Goal reload failed');
               await page.locator('#next').click();
               await page.waitForFunction(()=>document.getElementById('count').textContent==='7 / 8');
               console.log('WEEK_ONE_GOAL_CALCULATION_AND_SAVE_PASSED',viewport.width);
