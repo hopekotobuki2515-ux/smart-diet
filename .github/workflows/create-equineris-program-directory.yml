@@ -205,7 +205,7 @@ jobs:
           assert "準備中" not in (out/"index.html").read_text()
           print("FOUR SCREENS GENERATED",len(data),sum(len(w["sections"]) for w in data))
           PY
-          python3 - <<\'PY\'
+          python3 - <<'PY'
           from pathlib import Path
           import re
           page=Path("program-preview/week.html").read_text()
