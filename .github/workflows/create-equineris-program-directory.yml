@@ -116,7 +116,7 @@ jobs:
            for(const radio of inputs)radio.addEventListener('change',()=>{if(radio.checked&&start!==null){selected=Number(radio.value);target.value=fmt(start*(1-selected/100));status.textContent='';draw();}});
            target.addEventListener('input',()=>{selected=null;inputs.forEach(r=>r.checked=false);status.textContent='';draw();});
            future.addEventListener('input',()=>{futureBMI=null;});
-           if(blocked)status.textContent='保存済みデータを読み込めません。既存データは変更しません。';else if(start===null)status.textContent='4ページ目で体重を記録してください。';
+           if(blocked)status.textContent='保存済みデータを読み込めません。既存データは変更しません。';else if(start===null)status.textContent='食習慣の改善目標を立てましょう';
            form.addEventListener('submit',e=>{e.preventDefault();if(!draw()||!form.reportValidity())return;try{const latest=read(key,{}),n=Number(target.value),optional=input=>input.value===''?null:round(Number(input.value));localStorage.setItem(key,JSON.stringify({...latest,motivationReason:form.querySelector('input[name="weekGoalReason"]:checked')?.value??null,threeMonthVision:vision.value,startWeightKg:start,goalWeightKg:round(n),lossKg:round(start-n),selectedRatePercent:selected,actualRatePercent:round((start-n)/start*100),weightAt20Kg:optional(at20),longestWeightKg:optional(longest),futureGoalWeightKg:optional(future),selectedFutureBmi:future.value===''?null:futureBMI,recordedAt:new Date().toISOString()}));status.textContent='目標を保存しました。';}catch(e){status.textContent='保存できませんでした。既存データは変更していません。';}});
            draw();
           }
