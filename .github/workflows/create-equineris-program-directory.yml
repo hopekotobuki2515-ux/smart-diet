@@ -166,8 +166,8 @@ jobs:
              const t=node.firstChild,parts=original.split('\\n'),needs=new Set();let start=0;
              for(const [i,line] of parts.entries()){
               const chars=units(line.trimEnd());let offset=start;const rows=new Map();
-              for(const ch of chars){const end=offset+ch.length;if(!/\\s/u.test(ch)){const range=document.createRange();range.setStart(t,offset);range.setEnd(t,end);const r=range.getClientRects()[0];if(r&&r.width>0&&r.height>0){const key=Math.round(r.top);rows.set(key,(rows.get(key)||0)+1);}}offset=end;}
-              if(chars.length>1&&Array.from(rows.values()).at(-1)===1)needs.add(i);
+              for(const ch of chars){const end=offset+ch.length;if(!/\\s/u.test(ch)){const range=document.createRange();range.setStart(t,offset);range.setEnd(t,end);const r=range.getClientRects()[0];if(r&&r.width>0&&r.height>0){const key=Math.round(r.top);rows.set(key,(rows.get(key)||'')+ch);}}offset=end;}
+              const last=Array.from(rows.values()).at(-1)||'';if(rows.size>1&&units(last.replace(/[\\p{P}\\p{S}\\s]/gu,'')).length<=2)needs.add(i);
               start+=line.length+1;
              }
              if(!needs.size)continue;
@@ -175,7 +175,7 @@ jobs:
              for(const [i,line] of parts.entries()){
               if(i)fragment.append(document.createTextNode('\\n'));
               if(!needs.has(i)){fragment.append(document.createTextNode(line));continue;}
-              const match=line.match(/^(.*?)(\\s*)$/u),chars=units(match[1]),count=Math.min(3,chars.length);
+              const match=line.match(/^(.*?)(\\s*)$/u),chars=units(match[1]);let count=0,meaningful=0;while(count<chars.length&&meaningful<4){const ch=chars[chars.length-1-count++];if(!/^[\\p{P}\\p{S}\\s]+$/u.test(ch))meaningful++;}
               fragment.append(document.createTextNode(chars.slice(0,-count).join('')));
               const tail=el('span',chars.slice(-count).join(''));tail.className='line-tail';fragment.append(tail,document.createTextNode(match[2]));
              }
@@ -348,12 +348,12 @@ jobs:
                         if(!node.textContent.trim())continue;
                         const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT),rows=new Map();let t;
                         while(t=walker.nextNode()){let offset=0;for(const ch of t.data){const end=offset+ch.length;if(!/[\s]/u.test(ch)){const range=document.createRange();range.setStart(t,offset);range.setEnd(t,end);const r=range.getClientRects()[0];if(r&&r.width>0&&r.height>0){const key=Math.round(r.top);rows.set(key,(rows.get(key)||'')+ch);}}offset=end;}}
-                        for(const line of rows.values())if(Array.from(line).length===1&&Array.from(node.textContent.trim()).length>1)failures.push({day:node.closest('article')?.querySelector('.program-day')?.textContent,line,text:node.textContent.slice(0,90)});
+                        for(const line of rows.values())if(Array.from(line.replace(/[\p{P}\p{S}\s]/gu,'')).length<=1&&Array.from(node.textContent.trim()).length>1)failures.push({day:node.closest('article')?.querySelector('.program-day')?.textContent,line,text:node.textContent.slice(0,90)});
                       }
                       return failures;
                     });
                     if(orphanLines.length)throw Error('Single-character text line '+engine.name()+' '+JSON.stringify(viewport)+' '+JSON.stringify(orphanLines));
-                    console.log('NO_SINGLE_CHARACTER_TEXT_LINES',engine.name(),JSON.stringify(viewport));
+                    console.log('NO_SINGLE_CHARACTER_TEXT_LINES_EXCLUDING_PUNCTUATION',engine.name(),JSON.stringify(viewport));
                     console.log('PREVIEW_VIEWPORT_ALL_CARDS_PASS',engine.name(),JSON.stringify(viewport));
                   }finally{await page.close();}
                 }
