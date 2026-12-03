@@ -306,13 +306,19 @@ jobs:
                 await page.goto('https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html?week=1&card=7&v='+process.env.GITHUB_SHA);
                 await page.waitForFunction(()=>document.getElementById('count').textContent==='1 / 7');
                 const swipe=await page.context().newCDPSession(page);
-                const start=await page.evaluate(()=>{const t=document.getElementById('track'),r=t.getBoundingClientRect();return {x:Math.floor(r.right-20),end:Math.ceil(r.left+20),y:Math.round((Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2),height:t.clientHeight,scrollY:window.scrollY};});
-                await swipe.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:start.x,y:start.y}]});
-                for(let n=1;n<=10;n++){await swipe.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:Math.round(start.x+(start.end-start.x)*n/10),y:start.y}]});await page.waitForTimeout(60);const state=await page.evaluate(()=>{const t=document.getElementById('track'),a=t.children[0].getBoundingClientRect(),b=t.children[1].getBoundingClientRect();return {height:t.clientHeight,gap:b.left-a.right,delta:Math.abs(a.height-b.height),y:window.scrollY};});if(state.height!==start.height||Math.abs(state.gap-14)>1||state.delta>1||Math.abs(state.y-start.scrollY)>2)throw Error('DAY 1 to 2 geometry changed '+JSON.stringify(state));}
-                await swipe.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-                await page.waitForFunction(()=>{const t=document.getElementById('track');return document.getElementById('count').textContent==='2 / 7'&&Math.abs(t.scrollLeft-t.clientWidth-14)<=1;});
+                for(const [from,to] of [[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,5],[5,4],[4,3],[3,2],[2,1],[1,0]]){
+                  await page.waitForFunction(i=>{const t=document.getElementById('track');return document.getElementById('count').textContent===(i+1)+' / 7'&&Math.abs(t.scrollLeft-i*(t.clientWidth+14))<=1;},from);
+                  const start=await page.evaluate(direction=>{const t=document.getElementById('track'),r=t.getBoundingClientRect();return {x:direction>0?Math.floor(r.right-20):Math.ceil(r.left+20),end:direction>0?Math.ceil(r.left+20):Math.floor(r.right-20),y:Math.round((Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2),height:t.clientHeight,scrollY:window.scrollY};},to-from);
+                  await swipe.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:start.x,y:start.y}]});
+                  for(let n=1;n<=10;n++){await swipe.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:Math.round(start.x+(start.end-start.x)*n/10),y:start.y}]});await page.waitForTimeout(60);const state=await page.evaluate(()=>{const t=document.getElementById('track'),r=[...t.children].map(x=>x.getBoundingClientRect());return {height:t.clientHeight,gaps:r.slice(1).map((x,i)=>x.left-r[i].right),delta:Math.max(...r.map(x=>x.height))-Math.min(...r.map(x=>x.height)),y:window.scrollY};});if(state.height!==start.height||state.gaps.some(g=>Math.abs(g-14)>1)||state.delta>1||Math.abs(state.y-start.scrollY)>2)throw Error('Swipe geometry changed '+from+' to '+to+' '+JSON.stringify(state));}
+                  await swipe.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+                  await page.waitForFunction(i=>{const t=document.getElementById('track');return document.getElementById('count').textContent===(i+1)+' / 7'&&Math.abs(t.scrollLeft-i*(t.clientWidth+14))<=1;},to);
+                  console.log('ADJACENT_CARD_SWIPE_PASSED',from+1,to+1);
+                }
                 await swipe.detach();
-                console.log('DAY_ONE_TO_TWO_EQUAL_HEIGHT_SWIPE_PASSED',viewport.width);
+                console.log('ALL_WEEK_ONE_CARDS_EQUAL_HEIGHT_SWIPE_PASSED',viewport.width);
+                await page.locator('#next').click();
+                await page.waitForFunction(()=>document.getElementById('count').textContent==='2 / 7');
               }
               await page.locator('#prev').click();
               await page.waitForFunction(()=>{const t=document.getElementById('track'),c=document.getElementById('count').textContent;return Math.abs(t.scrollLeft-(Number(c.split(' / ')[0])-1)*(t.clientWidth+14))<=1;});
