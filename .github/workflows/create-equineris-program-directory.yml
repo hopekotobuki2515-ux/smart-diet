@@ -278,17 +278,24 @@ jobs:
               await page.goto('https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html?week=1&card=9&v='+process.env.GITHUB_SHA);
               await page.waitForFunction(()=>document.getElementById('count').textContent.startsWith('3 / '));
               if(viewport.width===390){
-                await page.evaluate(()=>window.scrollTo(0,Math.min(700,document.documentElement.scrollHeight-innerHeight-50)));
-                const before=await page.evaluate(()=>({y:scrollY,height:document.getElementById('track').clientHeight,width:document.getElementById('track').clientWidth,left:document.getElementById('track').scrollLeft,short:document.getElementById('track').children[3].getBoundingClientRect().height}));
-                if(before.y<100||before.height<=before.short)throw Error('Swipe regression setup needs tall to short cards');
+                await page.waitForFunction(()=>{const t=document.getElementById('track');return Math.abs(t.scrollLeft-2*t.clientWidth)<=1&&Math.abs(t.clientHeight-t.children[2].getBoundingClientRect().height)<=1;});
+                await page.evaluate(()=>window.scrollTo(0,Math.max(0,Math.min(600,document.scrollingElement.scrollHeight-innerHeight-50))));
+                await page.waitForTimeout(180);
+                const before=await page.evaluate(()=>{const t=document.getElementById('track'),r=t.getBoundingClientRect();return {y:scrollY,height:t.clientHeight,width:t.clientWidth,left:t.scrollLeft,target:t.children[3].getBoundingClientRect().height,x0:Math.floor(r.right-25),x1:Math.ceil(r.left+25),touchY:Math.round((Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2)};});
+                console.log('SWIPE_TEST_GEOMETRY',JSON.stringify(before));
+                if(before.height<=0||before.width<=0||before.touchY<0||before.touchY>=844||Math.abs(before.height-before.target)<=1)throw Error('Swipe regression setup invalid '+JSON.stringify(before));
                 const cdp=await page.context().newCDPSession(page);
-                await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:330,y:300}]});
-                for(const x of [300,270,240,210,180,150,120,90,60]){
-                  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:300}]});
+                await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:before.x0,y:before.touchY}]});
+                let moved=0;
+                for(let step=1;step<=10;step++){
+                  const x=Math.round(before.x0+(before.x1-before.x0)*step/10);
+                  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:before.touchY}]});
                   await page.waitForTimeout(60);
-                  const during=await page.evaluate(()=>({y:scrollY,height:document.getElementById('track').clientHeight,count:document.getElementById('count').textContent}));
+                  const during=await page.evaluate(()=>({y:scrollY,height:document.getElementById('track').clientHeight,left:document.getElementById('track').scrollLeft,count:document.getElementById('count').textContent}));
+                  moved=Math.max(moved,during.left-before.left);
                   if(Math.abs(during.y-before.y)>2||during.height!==before.height||!during.count.startsWith('3 / '))throw Error('Layout jumps before touch release '+JSON.stringify(during));
                 }
+                if(moved<before.width/2)throw Error('Touch did not cross card midpoint '+moved);
                 await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
                 await page.waitForFunction(()=>{const t=document.getElementById('track');return document.getElementById('count').textContent.startsWith('4 / ')&&Math.abs(t.scrollLeft-3*t.clientWidth)<=1&&Math.abs(t.clientHeight-t.children[3].getBoundingClientRect().height)<=1;});
                 await cdp.detach();
