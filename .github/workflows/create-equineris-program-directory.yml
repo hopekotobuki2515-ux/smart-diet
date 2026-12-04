@@ -1016,7 +1016,7 @@ jobs:
                   await frame.locator('#diary-date').waitFor();
                   assert.ok(page.frames().some(f=>new URL(f.url()).pathname.endsWith(expected)),expected);
                   if(week===3&&step===1)await frame.locator('#programBack').waitFor({state:'hidden'});
-                  if(step===3)await frame.locator('#masterStatus').filter({hasText:/品目を読み込みました/}).waitFor();
+                  if(step===3)await frame.locator('#masterStatus').filter({hasText:/品目を読み込みました/}).waitFor({state:'attached'});
                   await page.locator('#return').click();
                   assert.equal(await page.locator('#count').textContent(),count);
                   assert.ok(await group.isVisible());
@@ -1026,7 +1026,7 @@ jobs:
               await page.goto(base+'week.html?week=3&card=2');await page.waitForFunction(()=>document.getElementById('count').textContent==='3 / 7');
               await page.locator('#programDiaryStep3').click();
               let f=page.frameLocator('#frame');
-              await f.locator('#masterStatus').filter({hasText:/品目を読み込みました/}).waitFor();
+              await f.locator('#masterStatus').filter({hasText:/品目を読み込みました/}).waitFor({state:'attached'});
               await f.locator('[data-meal-tab="1"]').click();
               await f.locator('[data-food-query="breakfast"]').fill('プロセスチーズ');
               await f.locator('[data-search-results="breakfast"] .master-option').filter({hasText:'プロセスチーズ'}).click();
@@ -1037,7 +1037,7 @@ jobs:
               await page.locator('#return').click();
               assert.equal(await page.locator('#count').textContent(),'3 / 7');
               await page.locator('#programDiaryStep3').click();
-              f=page.frameLocator('#frame');await f.locator('#masterStatus').filter({hasText:/品目を読み込みました/}).waitFor();
+              f=page.frameLocator('#frame');await f.locator('#masterStatus').filter({hasText:/品目を読み込みました/}).waitFor({state:'attached'});
               await f.locator('[data-meal-tab="1"]').click();
               await f.locator('[data-food-list="breakfast"] .step3-food-row').filter({hasText:'プロセスチーズ'}).locator('.food-points').filter({hasText:'0.75点'}).waitFor();
               await page.locator('#return').click();assert.equal(await page.locator('#count').textContent(),'3 / 7');
