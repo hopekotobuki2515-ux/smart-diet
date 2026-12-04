@@ -344,7 +344,7 @@ jobs:
                       const m=await measure();if(m.nav.some(([,top,bottom])=>top<0||bottom>m.screen+1))throw Error('Navigation moved on vertical scroll');
                     }
                     for(let day=0;day<7;day++){const card=page.locator('#track article').nth(day);const body=await card.innerText();if(!body.includes('【今日の実践】'))throw Error('Missing action for DAY '+(day+1));}
-                    const motivation=await page.locator('#track article').first().innerText();for(const phrase of ['本当に着たいと思った服','自分で調整できる力','毎日目に入る場所','次の食事をスマートフォンで1枚撮影'])if(!motivation.includes(phrase))throw Error('Motivation instruction missing: '+phrase);
+                    const motivation=await page.locator('#track article').first().innerText();for(const phrase of ['本当に着たいと思った服','自分で調整できる力','決めたことを下の欄に記入し、保存しましょう','私が減量に取り組む理由・決意','次の食事をスマートフォンで1枚撮影'])if(!motivation.includes(phrase))throw Error('Motivation instruction missing: '+phrase);
                     await page.evaluate(()=>document.fonts.ready);
                     const textBounds=await page.evaluate(()=>Array.from(document.querySelectorAll('#track.week-one .card-content')).flatMap((content,i)=>{
                       const bounds=content.getBoundingClientRect(),failures=[];
@@ -459,6 +459,17 @@ jobs:
               console.log('BMI_INLINE_FULL_TEXT_AND_SCROLL_PASSED',viewport.width);
               await page.goto('https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html?week=1&v='+process.env.GITHUB_SHA);
               await page.waitForFunction(()=>document.getElementById('count').textContent==='1 / 7');
+              const liveReason=page.locator('#dayOneReason');
+              await liveReason.fill('保存確認用テスト');
+              await page.locator('#dayOneReasonForm button[type=submit]').click();
+              if(await page.locator('#dayOneReasonStatus').textContent()!=='保存しました。')throw Error('Live DAY1 save failed');
+              await page.reload();
+              await page.waitForFunction(()=>document.getElementById('count').textContent==='1 / 7');
+              if(await liveReason.inputValue()!=='保存確認用テスト')throw Error('Live DAY1 reload failed');
+              await page.evaluate(()=>localStorage.removeItem('equineris-program:week1:reason:v1'));
+              await page.reload();
+              await page.waitForFunction(()=>document.getElementById('count').textContent==='1 / 7');
+              console.log('LIVE_DAY1_REASON_SAVE_RELOAD_PASS',viewport.width);
               await page.evaluate(()=>localStorage.setItem('equineris-program:registration:v1','1'));
               await page.locator('#next').click();await page.waitForFunction(()=>document.getElementById('count').textContent==='2 / 7');
               if(await page.evaluate(()=>JSON.parse(localStorage.getItem('equineris-program:position:v1')).card)!==8)throw Error('New lesson resume ID mismatch');
