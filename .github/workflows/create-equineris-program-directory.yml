@@ -92,7 +92,7 @@ jobs:
            const key='equineris:week1:goal:v1',round=n=>Math.round(n*10+1e-9)/10,fmt=n=>round(n).toFixed(1);
            const read=(k,fallback)=>{const raw=localStorage.getItem(k);if(raw===null)return fallback;const data=JSON.parse(raw);if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Invalid stored record');return data;};
            let prev={},registration={},start=null,blocked=false;
-           try{prev=read(key,{});registration=read('equineris:registration:v1',{});const measured=read('equineris:body-measurements:v1',{});const last=Object.keys(measured).sort().reverse().map(d=>measured[d]?.weight).find(n=>Number.isFinite(n)&&n>=10&&n<=500);const candidate=prev.startWeightKg??last??Number(registration.weightKg);if(Number.isFinite(candidate)&&candidate>=10&&candidate<=500)start=candidate;}catch(e){blocked=true;}
+           try{prev=read(key,{});registration=read('equineris:registration:v1',{});const measured=read('equineris:body-measurements:v1',{});const last=(lesson.week===2?Object.keys(measured).sort():Object.keys(measured).sort().reverse()).map(d=>measured[d]?.weight).find(n=>Number.isFinite(n)&&n>=10&&n<=500);const candidate=prev.startWeightKg??last??Number(registration.weightKg);if(Number.isFinite(candidate)&&candidate>=10&&candidate<=500)start=candidate;}catch(e){blocked=true;}
            const startText=el('p','開始時の体重：'+(start===null?'未記録':fmt(start)+' kg'));startText.id='startWeight';form.append(startText);
            const field=(id,title,placeholder)=>{const label=el('label',title),input=document.createElement('input');input.id=id;input.type='number';input.inputMode='decimal';input.min='0.1';input.step='0.1';input.placeholder=placeholder||'';input.style.cssText='display:block;width:100%;min-width:0;margin-top:6px;padding:10px;border:1px solid #9db8a5;border-radius:10px;background:white;color:inherit;font:inherit';label.append(input);form.append(label);return input;};
            const at20=field('weightAt20','20歳の時の体重（kg・任意）','覚えていなければ空欄でOK'),longest=field('longestWeight','最も長く維持していた体重（kg・任意）','覚えていなければ空欄でOK');
@@ -222,6 +222,15 @@ jobs:
           track.addEventListener('scroll',()=>{if(lesson.week===1)settleSwipe();scheduleSwipe();},{passive:true});track.addEventListener('scrollend',()=>{if(lesson.week===1)settleSwipe(true);else settleSwipe();},{passive:true});
           if(lesson.week!==1&&typeof ResizeObserver==='function'){const observer=new ResizeObserver(()=>fitCard());Array.from(track.children).forEach(a=>observer.observe(a));}let lastTrackWidth=track.clientWidth;window.addEventListener('resize',()=>{if(lesson.week===1){const width=track.clientWidth;if(!width||width===lastTrackWidth)return;lastTrackWidth=width;}go(current);});document.getElementById('prev').onclick=()=>{go(current-1);window.scrollTo(0,0);};document.getElementById('next').onclick=()=>{go(current+1);window.scrollTo(0,0);};document.getElementById('record').onclick=e=>{e.preventDefault();if(lesson.week===1){location.assign('./diary-step1.html?card='+cardOrder[current]);}else{openRef('../equineris/record.html?stage=1&mode=record-only');}};requestAnimationFrame(()=>go(p.has('card')?Math.max(0,cardOrder.indexOf(lesson.week===1&&Number(p.get('card'))===1?4:lesson.week===1&&Number(p.get('card'))===6?5:Number(p.get('card')))):0));
           </script>"""
+          week2_source=Path("equineris/program-week2-approved.js").read_text()
+          week2_copy=Path("equineris/program-week2-approved.md").read_text()
+          assert len(re.findall(r"^## DAY[1-7]　",week2_copy,re.M))==7
+          assert "減量目標の目安" in week2_copy and "教材上の位置づけ" not in week2_copy
+          marker="// END APPROVED WEEK ONE 20261204\n"
+          start="// BEGIN APPROVED WEEK TWO 20261204\n"
+          assert js.count(marker)==1 and week2_source.count(start)==1
+          week2_source=week2_source.replace(start,start+"const approvedWeekTwoManuscript="+json.dumps(week2_copy,ensure_ascii=False)+";\n",1)
+          js=js.replace(marker,marker+week2_source,1)
           from html import escape
           added=json.loads(js.split("lesson.sections.push(...",1)[1].split("]);}lesson.sections.forEach",1)[0]+"]")
           bmi=added[1]["paragraphs"][2:14]
@@ -267,7 +276,7 @@ jobs:
           PY
           node --check /tmp/equineris-week-check.js
       - name: Verify generated layout before publication
-        if: github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript'
+        if: github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls'
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
           /tmp/program-test/node_modules/.bin/playwright install --with-deps chromium webkit
@@ -459,6 +468,80 @@ jobs:
             }finally{await browser.close();}
           })().catch(e=>{console.error(e);process.exit(1)});
           APPROVED_TEST
+      - name: Verify approved week two manuscript and saved goals
+        if: github.event.head_commit.message == 'Publish approved week two manuscript and goal controls'
+        run: |
+          npm install --no-save --prefix /tmp/program-test playwright
+          /tmp/program-test/node_modules/.bin/playwright install chromium
+          mkdir -p /tmp/week2-site/smart-diet
+          ln -s "$PWD/program-preview" /tmp/week2-site/smart-diet/equineris-program
+          ln -s "$PWD/equineris" /tmp/week2-site/smart-diet/equineris
+          python3 -m http.server 8123 --directory /tmp/week2-site >/tmp/week2-preview.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for n in {1..20}; do curl -fsS http://127.0.0.1:8123/smart-diet/equineris-program/week.html >/dev/null && break; sleep 1; done
+          node <<'WEEK2_TEST'
+          const {chromium}=require('/tmp/program-test/node_modules/playwright');
+          const assert=require('node:assert/strict'),fs=require('fs');
+          const md=fs.readFileSync('equineris/program-week2-approved.md','utf8');
+          const chapters=md.trim().split(/^## DAY[1-7]　/gm).slice(1);
+          const base='http://127.0.0.1:8123/smart-diet/equineris-program/';
+          const body=part=>part.split('\n').slice(1).map(x=>x.trim()).filter(x=>x&&!x.startsWith('【')&&!/^\|[\s:|-]+\|$/.test(x)).map(x=>x.replace(/^### /,'').replace(/^\*\*|\*\*$/g,'').replace(/^・|^□ /,'').replace(/^\||\|$/g,'').split('|').map(y=>y.trim()).join('')).join('');
+          (async()=>{const browser=await chromium.launch();try{
+            for(const viewport of [{width:320,height:568},{width:390,height:844},{width:1280,height:800}]){
+              const page=await browser.newPage({viewport,isMobile:viewport.width<500,hasTouch:viewport.width<500});
+              const errors=[];page.on('pageerror',e=>errors.push(e.message));
+              const go=async(day,week=2)=>{await page.goto(base+'week.html?week='+week+'&card='+(week===1?7:day-1));await page.waitForFunction(d=>document.getElementById('count').textContent===d+' / 7',day);};
+              await go(1);
+              await page.evaluate(()=>{localStorage.setItem('equineris:registration:v1',JSON.stringify({heightCm:'170',weightKg:'80'}));localStorage.setItem('equineris:body-measurements:v1',JSON.stringify({'2026-12-01':{weight:80,waist:90},'2026-12-02':{weight:79,waist:89}}));localStorage.setItem('equineris-program:week1:reason:v1','確認用の理由');localStorage.setItem('equineris:program:habit-check:v1',JSON.stringify(['h03','h04','h13']));localStorage.setItem('equineris:diary-step1:v1:entry:2026-12-01:breakfast-meal','卵、牛乳、ご飯');});
+              await go(1);
+              assert.equal(await page.locator('#heading').textContent(),'第2週 あなたに合った減量目標を決めよう');
+              assert.equal(await page.locator('#track article').count(),7);
+              assert.deepEqual(await page.locator('#track article h2').allTextContents(),chapters.map(c=>c.split('\n')[0]));
+              for(let i=0;i<7;i++){
+                const card=page.locator('#track article').nth(i);
+                const actual=await card.evaluate(a=>[...a.children].filter(n=>['P','H3','TABLE','UL','LABEL'].includes(n.tagName)&&!n.classList.contains('program-day')).map(n=>n.tagName==='TABLE'?[...n.rows].map(r=>[...r.cells].map(c=>c.textContent.trim()).join('')).join(''):n.tagName==='UL'?[...n.children].map(c=>c.textContent).join(''):n.textContent).join(''));
+                assert.equal(actual,body(chapters[i]),'Manuscript mismatch DAY '+(i+1));
+              }
+              assert.equal(await page.locator('#week2-start').textContent(),'80.0 kg');assert.equal(await page.locator('#week2-waist').textContent(),'90.0 cm');assert.equal(await page.locator('#week2-bmi').textContent(),'27.7');assert.equal(await page.locator('#week2-reason').textContent(),'確認用の理由');
+              await page.locator('#weightAt20').fill('65');await page.locator('#longestWeight').fill('70');
+              for(const [rate,target] of [[5,'76.0'],[8,'73.6'],[10,'72.0'],[15,'68.0']]){await page.locator('label[for="goalRate'+rate+'"]').click();assert.equal(await page.locator('#targetWeight').inputValue(),target);}
+              await page.locator('label[for="goalRate5"]').click();await page.locator('#futureGoal').fill('70');await page.locator('#saveGoal').click();
+              assert.equal(await page.locator('#goalStatus').textContent(),'目標を保存しました。');
+              await page.reload();await page.waitForSelector('#goalForm');
+              assert.equal(await page.locator('#targetWeight').inputValue(),'76');assert.equal(await page.locator('#weightAt20').inputValue(),'65');assert.equal(await page.locator('#futureGoal').inputValue(),'70');
+              console.log('WEEK2_WEIGHT_GOAL_SAVE_RELOAD_PASS',viewport.width);
+              await go(2);await page.locator('#track article').nth(1).getByRole('link',{name:'食行動チェックを確認する ›'}).click();
+              await page.frameLocator('#frame').locator('#habitList').waitFor({state:'visible'});
+              assert.equal(await page.frameLocator('#frame').locator('[data-habit]').count(),17);
+              assert.equal(await page.frameLocator('#frame').locator('[data-habit="h03"]').isChecked(),true);
+              await page.locator('#return').click();
+              await page.waitForFunction(()=>!document.getElementById('study').hidden&&document.getElementById('count').textContent==='2 / 7');
+              await go(3);let form=page.locator('#week2BehaviorForm3');
+              for(const id of ['h03','h04']){await form.locator('input[value="'+id+'"]').check();await form.locator('textarea[name="goal-'+id+'"]').fill(id==='h03'?'夕食でよく噛む':'一口ずつ食べる');}
+              await form.locator('input[value="h13"]').click();assert.equal(await form.locator('input:checked').count(),2);
+              await form.locator('button[type=submit]').click();assert.equal(await page.locator('#week2BehaviorStatus3').textContent(),'改善目標を保存しました。');
+              await go(6);form=page.locator('#week2BehaviorForm6');assert.equal(await form.locator('textarea[name="goal-h03"]').inputValue(),'夕食でよく噛む');
+              await form.locator('textarea[name="goal-h03"]').fill('夕食では一口20回を目安に噛む');await form.locator('button[type=submit]').click();
+              await go(3);assert.equal(await page.locator('#week2BehaviorForm3 textarea[name="goal-h03"]').inputValue(),'夕食では一口20回を目安に噛む');
+              console.log('WEEK2_BEHAVIOR_GOAL_SAVE_EDIT_RELOAD_PASS',viewport.width);
+              await page.locator('#track article').nth(2).getByRole('link',{name:'食事を記録する ›'}).click();
+              const frame=page.frameLocator('#frame');await frame.locator('#meal-breakfast').waitFor({state:'visible'});
+              await frame.locator('#meal-breakfast').fill('卵、牛乳、ご飯');const mark=frame.locator('[data-diary-key="breakfast-group-1"]');await mark.locator('..').click();assert.equal(await mark.isChecked(),true);await frame.locator('#saveButton').click();
+              await page.locator('#return').click();await page.waitForFunction(()=>!document.getElementById('study').hidden&&document.getElementById('count').textContent==='3 / 7');
+              await page.locator('#track article').nth(2).getByRole('link',{name:'食事を記録する ›'}).click();await frame.locator('#meal-breakfast').waitFor({state:'visible'});assert.equal(await frame.locator('#meal-breakfast').inputValue(),'卵、牛乳、ご飯');assert.equal(await mark.isChecked(),true);await page.locator('#return').click();
+              console.log('WEEK2_DIARY_MARKS_AND_RETURN_PASS',viewport.width);
+              await go(7);assert.equal(await page.locator('#week2-review-target').textContent(),'76.0 kg');assert.equal(await page.locator('#week2-review-current').textContent(),'79.0 kg');assert.ok((await page.locator('#week2-review-behavior').textContent()).includes('夕食では一口20回を目安に噛む'));
+              for(const [name,value] of [['progress','ほぼできた'],['difficulty','続けられそう'],['continuation','同じ目標を続ける']])await page.locator('input[name="'+name+'"][value="'+value+'"]').check();
+              await page.locator('textarea[name=note]').fill('確認用の振り返り');await page.locator('#week2ReviewForm button').click();assert.equal(await page.locator('#week2ReviewStatus').textContent(),'振り返りを保存しました。');
+              await go(7);assert.equal(await page.locator('textarea[name=note]').inputValue(),'確認用の振り返り');assert.equal(await page.locator('input[name=progress][value="ほぼできた"]').isChecked(),true);
+              for(let day=1;day<=7;day++){await go(day);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));const card=page.locator('#track article').nth(day-1);assert.ok(await card.evaluate(a=>a.scrollWidth<=a.clientWidth+1));}
+              await page.locator('#track article').nth(6).getByRole('link',{name:'第3週へ進む ›'}).click();await page.waitForURL('**/week.html?week=3');await page.waitForFunction(()=>document.getElementById('heading').textContent.startsWith('第3週 '));
+              await go(1,1);assert.equal(await page.locator('#track article').count(),7);assert.equal(await page.locator('#track article').first().locator('h2').textContent(),'今日から食事の記録を始めよう');assert.equal(await page.locator('#goalForm').count(),0);assert.deepEqual(errors,[]);
+              console.log('WEEK2_MANUSCRIPT_REVIEW_LAYOUT_AND_WEEK1_REGRESSION_PASS',viewport.width);await page.close();
+            }
+          }finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1)});
+          WEEK2_TEST
       - name: Publish only the separate program directory
         if: github.ref == 'refs/heads/main'
         env:
@@ -466,6 +549,28 @@ jobs:
           SAKURA_USER: ${{ vars.SAKURA_USER }}
         run: |
           ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST" 'test -d /home/rakudadou/www/smart-diet/equineris-program && test ! -L /home/rakudadou/www/smart-diet/equineris-program'
+          if test "$(git log -1 --format=%s)" = 'Publish approved week two manuscript and goal controls'; then
+            target="/home/rakudadou/www/smart-diet/equineris-program/week.html"
+            scp -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST:$target" /tmp/week2-before.html
+            python3 - <<'WEEK2_SCOPE'
+          from pathlib import Path
+          import re
+          original=Path('/tmp/week2-before.html').read_bytes()
+          generated=Path('program-preview/week.html').read_bytes()
+          pat=rb'// BEGIN APPROVED WEEK TWO 20261204\n.*?// END APPROVED WEEK TWO 20261204\n'
+          unchanged,n=re.subn(pat,b'',generated,flags=re.S)
+          old=b'const last=Object.keys(measured).sort().reverse().map(d=>measured[d]?.weight).find(n=>Number.isFinite(n)&&n>=10&&n<=500);'
+          new=b'const last=(lesson.week===2?Object.keys(measured).sort():Object.keys(measured).sort().reverse()).map(d=>measured[d]?.weight).find(n=>Number.isFinite(n)&&n>=10&&n<=500);'
+          assert unchanged.count(new)==1
+          assert n==1 and unchanged.replace(new,old,1)==original, 'Unrelated live differences; refusing overwrite'
+          print('WEEK2_ONLY_SCOPE_VERIFIED')
+          WEEK2_SCOPE
+            scp -i ~/.ssh/id_sakura -o BatchMode=yes program-preview/week.html "$SAKURA_USER@$SAKURA_HOST:$target"
+            curl -fsS --max-time 20 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html?week=2&verify=$GITHUB_SHA" -o /tmp/week2-published.html
+            cmp program-preview/week.html /tmp/week2-published.html
+            echo WEEK2_LIVE_BYTES_VERIFIED
+            exit 0
+          fi
           if test "$(git log -1 --format=%s)" = 'Publish approved seven DAY week one manuscript'; then
             target="/home/rakudadou/www/smart-diet/equineris-program"
             scp -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST:$target/week.html" /tmp/approved-week-before.html
@@ -563,7 +668,7 @@ jobs:
           done
           echo WEEK_CARD_RECORD_BUTTON_LIVE_VERIFIED
       - name: Verify live mobile navigation in Chromium
-        if: github.ref == 'refs/heads/main' && github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript'
+        if: github.ref == 'refs/heads/main' && github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls'
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
           /tmp/program-test/node_modules/.bin/playwright install chromium
