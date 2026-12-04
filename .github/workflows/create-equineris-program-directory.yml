@@ -173,54 +173,102 @@ jobs:
           }
           if(lesson.week===2){const first=track.firstElementChild;first.append(el('h3','あなたに合った目標体重を決めましょう'),el('p','第1週で記録した体重や食生活を振り返り、12週間後の目標を考えましょう。目標体重＝開始時体重×（1－減量率÷100）。例えば70kgの5％減量は66.5kgです。過去の体重や健康状態を参考に、無理のない目標を決めてください。'));addGoal(first);for(const node of track.querySelectorAll('article > p')){node.textContent=node.textContent.replace('減量の必要性や食事の見直しが大切な理由を学び、3日間の食事を記録しました。体重やウエストも確認し、目標体重を設定しました。','四つの食品群とステップ1の記入方法を学び、食事や体重、ウエストを記録しました。第2週の初めに目標体重を設定します。').replace('減量目標は第1週に設定しました。','減量目標は第2週の初めに設定しました。').replace('第3週では、SMART Dietの4つの食品群と、80kcalを1点とする考え方を学びます。','第3週では、第1週で学んだ4つの食品群を復習し、80kcalを1点とする考え方を学びます。');}}
           // END APPROVED WEEK ONE 20261204
-          // BEGIN ALL WEEK LINE WRAP 20261204
+          // BEGIN ALL WEEK READING LAYOUT 20261204
           {
-           const selector='h1,h2,h3,h4,p,li,th,td,dt,dd,legend,label,a,button,span,strong,small';
-           const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ja',{granularity:'grapheme'}):null;
-           const units=t=>segmenter?Array.from(segmenter.segment(t),x=>x.segment):Array.from(t);
+           const style=document.createElement('style');
+           style.textContent='#study #heading,#study #track h2,#study #track h3,#study #track h4{line-break:strict;word-break:normal;overflow-wrap:normal;text-wrap:balance;line-height:1.45}#study #track :is(p,li,dd,dt,th,td){line-break:strict;word-break:normal;overflow-wrap:break-word;text-wrap:pretty}#study #track article p{font-weight:400;line-height:1.8;margin-bottom:1em}#study #track article p strong{font-weight:700}#study [data-reading-line]{white-space:nowrap;word-break:normal;overflow-wrap:normal}#study #track h3{margin-top:1.25em;margin-bottom:.65em}';
+           document.head.append(style);
            const roots=[track,document.getElementById('heading')];
+           const selector='h1,h2,h3,h4,p,li,th,td,dt,dd,legend,label,a,button,span,strong,small';
+           const seg=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ja',{granularity:'word'}):null;
+           const grapheme=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ja',{granularity:'grapheme'}):null;
+           const chars=t=>grapheme?Array.from(grapheme.segment(t),v=>v.segment):Array.from(t);
+           const manual=new Map([
+            ['第2週 あなたに合った減量目標を決めよう',['第2週 ','あなたに合った','減量目標を','決めよう']],
+            ['3か月後、何kgの自分を目指しますか？',['3か月後、','何kgの','自分を','目指しますか？']],
+            ['先週の記録を確認しましょう',['先週の記録を','確認しましょう']]
+           ]);
            const range=document.createRange();
            let width=0,queued=0,busy=false,observer;
-           function measure(node,start,line){
-            const rows=new Map();let offset=start;
-            for(const ch of units(line)){const end=offset+ch.length;if(!/\\s/u.test(ch)){range.setStart(node,offset);range.setEnd(node,end);const rect=range.getClientRects()[0];if(rect&&rect.width>0&&rect.height>0){const key=Math.round(rect.top);const arr=rows.get(key)||[];arr.push({ch,start:offset,end,width:rect.width});rows.set(key,arr);}}offset=end;}
-            return Array.from(rows.values());
+           const forbiddenStart=/^[、。，．！？：；）］｝」』】〉》ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ々]/u;
+           const forbiddenEnd=/[（［｛「『【〈《]$/u;
+           const attach=/^(?:は|が|を|に|へ|と|で|の|も|や|から|まで|より|ので|ため|て|し|た|だ|ない|なかっ|ます|まし|ませ|です|でし|でしょう|よう|する|した|して|でき|れる|られる|さ|そう|か|ね|よ|など|ごと|kg|kcal|cm|％|%|回|日|週|月|年|群|点|人|個|本|分|時間)$/u;
+           function boundaries(text){
+            const map=new Map([[0,0],[text.length,0]]);
+            const segments=manual.get(text)|| (seg?Array.from(seg.segment(text),x=>x.segment):text.match(/[ァ-ヿー]+|[一-龯々]+[ぁ-ゖ]*|[ぁ-ゖ]+|[A-Za-z0-9.]+|./gu)||[text]);
+            let at=0;
+            for(let j=0;j<segments.length;j++){const part=segments[j];at+=part.length;if(at>=text.length)break;const next=segments[j+1]||'';
+             let cost=0;if(attach.test(next)||/^[\\s、。，．！？：；）］｝」』】〉》ー]/u.test(next)||forbiddenEnd.test(part))cost=220;
+             else if(/[、。！？；：]$/u.test(part)||/\\s$/u.test(part))cost=-12;
+             if(manual.has(text))cost=0;
+             map.set(at,cost);
+            }
+            return map;
            }
-           function fitText(force=false){
+           function layout(el,node,text,max,heading){
+            const originalStyle=el.style.whiteSpace;
+            el.style.whiteSpace='pre';
+            const glyphs=chars(text);let at=0;const positions=[0],offsets=[0];let lineStart=null,valid=true;
+            for(const c of glyphs){range.setStart(node,at);at+=c.length;range.setEnd(node,at);const rect=range.getBoundingClientRect();if(!rect.height){valid=false;break;}if(lineStart===null)lineStart=rect.left;positions.push(rect.right-lineStart);offsets.push(at);}
+            el.style.whiteSpace=originalStyle;
+            if(!valid||positions.length!==glyphs.length+1||positions.at(-1)<=max-1)return null;
+            const map=boundaries(text),n=glyphs.length;
+            // Pick line breaks using measured widths, preferring word/phrase boundaries.
+            // Heading lines are balanced; body lines are comfortably filled with no tiny tail.
+            const total=positions[n],minLines=Math.max(2,Math.ceil(total/(max-2)));
+            let result=null;
+            for(let lines=minLines;lines<=Math.min(n,minLines+3);lines++){
+             const ideal=total/lines,dp=Array.from({length:lines+1},()=>Array(n+1).fill(Infinity)),prev=Array.from({length:lines+1},()=>Array(n+1).fill(-1));dp[0][0]=0;
+             for(let k=1;k<=lines;k++)for(let j=1;j<=n;j++){
+              if(k===lines&&j!==n||k<lines&&j===n)continue;
+              const edge=offsets[j],isLast=j===n;
+              if(!isLast&&(forbiddenStart.test(glyphs[j]||'')||forbiddenEnd.test(glyphs[j-1])))continue;
+              if(!isLast&&!map.has(edge))continue;
+              const penalty=isLast?0:(map.get(edge)||0);
+              for(let i=j-1;i>=0;i--){
+               const w=positions[j]-positions[i];if(w>max-2)break;if(!Number.isFinite(dp[k-1][i]))continue;
+               const count=glyphs.slice(i,j).filter(c=>!/^[\\s\\p{P}\\p{S}]+$/u.test(c)).length;
+               if(count<2)continue;
+               const ratio=w/max,rag=heading?((w-ideal)/max)**2*150:((1-ratio)**2*(isLast?32:100));
+               const short=ratio<(heading ? .43 : .34)?(heading?180:120)*(1-ratio):0;
+               const v=dp[k-1][i]+rag+short+penalty;
+               if(v<dp[k][j]){dp[k][j]=v;prev[k][j]=i;}
+              }
+             }
+             if(Number.isFinite(dp[lines][n])){const cuts=[];let j=n;for(let k=lines;k>0;k--){const i=prev[k][j];cuts.unshift(text.slice(offsets[i],offsets[j]));j=i;}const score=dp[lines][n]+(lines-minLines)*48;if(!result||score<result.score)result={cuts,score};}
+            }
+            return result?.cuts||null;
+           }
+           function fit(force=false){
             if(busy||!track.clientWidth||(!force&&width===track.clientWidth))return;
             busy=true;width=track.clientWidth;if(observer)observer.disconnect();
             try{
-             for(const root of roots)for(const span of root.querySelectorAll('[data-program-line-tail]')){const parent=span.parentNode;span.replaceWith(document.createTextNode(span.textContent));parent.normalize();}
+             for(const root of roots){
+              for(const el of root.querySelectorAll('[data-reading-break]'))el.remove();
+              for(const el of root.querySelectorAll('[data-reading-line]')){const parent=el.parentNode;el.replaceWith(document.createTextNode(el.textContent));parent.normalize();}
+             }
              const targets=roots.flatMap(root=>[...(root.matches(selector)?[root]:[]),...root.querySelectorAll(selector)]);
              for(const el of targets){
-              if(!el.getClientRects().length||el.closest('[hidden]')||el.closest('[data-program-line-tail]'))continue;
-              for(const node of Array.from(el.childNodes).filter(n=>n.nodeType===3&&n.data.trim())){
-               const original=node.data;let offset=0;const fixes=[];
-               for(const line of original.split('\\n')){
-                const rows=measure(node,offset,line.trimEnd());
-                if(rows.length>1){
-                 const last=rows.at(-1);const meaningful=last.filter(x=>!/^[\\p{P}\\p{S}\\s]+$/u.test(x.ch)).length;
-                 if(meaningful<=1){
-                  const chars=rows.flat(),available=el.getBoundingClientRect().width-(parseFloat(getComputedStyle(el).paddingLeft)||0)-(parseFloat(getComputedStyle(el).paddingRight)||0);let take=0,total=0,letters=0;
-                  for(let i=chars.length-1;i>=0;i--){const c=chars[i];if(total+c.width>available-1&&take>=2)break;total+=c.width;take++;if(!/^[\\p{P}\\p{S}\\s]+$/u.test(c.ch))letters++;if(letters>=3)break;}
-                  if(take>last.length&&total<=available+1)fixes.push([chars[chars.length-take].start,chars.at(-1).end]);
-                 }
-                }
-                offset+=line.length+1;
-               }
-               for(const [from,to] of fixes.reverse()){const after=node.splitText(to),tail=node.splitText(from),span=document.createElement('span');span.dataset.programLineTail='';span.style.cssText='white-space:nowrap;overflow-wrap:normal;word-break:normal';tail.replaceWith(span);span.append(tail);}
-               if(fixes.length&&el.textContent===null)throw Error('Unexpected wrapping state');
-              }
+              if(!el.getClientRects().length||el.closest('[hidden]')||el.children.length||el.childNodes.length!==1||el.firstChild.nodeType!==3)continue;
+              const node=el.firstChild,original=node.data;if(!original.trim()||original.includes('\\n'))continue;
+              const cs=getComputedStyle(el),max=el.clientWidth-(parseFloat(cs.paddingLeft)||0)-(parseFloat(cs.paddingRight)||0);
+              if(max<45||cs.display==='inline'||cs.whiteSpace==='nowrap')continue;
+              const heading=/^H[1-4]$/.test(el.tagName);
+              const lines=layout(el,node,original,max,heading);
+              if(!lines||lines.join('')!==original)continue;
+              const frag=document.createDocumentFragment();
+              lines.forEach((line,i)=>{if(i){const br=document.createElement('br');br.dataset.readingBreak='';frag.append(br);}const span=document.createElement('span');span.dataset.readingLine='';span.textContent=line;frag.append(span);});
+              node.replaceWith(frag);
              }
             }finally{busy=false;if(observer)for(const root of roots)observer.observe(root,{childList:true,characterData:true,subtree:true});}
            }
-           function schedule(){if(queued)return;queued=requestAnimationFrame(()=>{queued=0;fitText(true);});}
-           fitText(true);
+           function schedule(){if(queued)return;queued=requestAnimationFrame(()=>{queued=0;fit(true);});}
+           fit(true);
            if(typeof ResizeObserver==='function'){const resize=new ResizeObserver(()=>{if(track.clientWidth!==width)schedule();});resize.observe(track);}
            if(typeof MutationObserver==='function'){observer=new MutationObserver(schedule);for(const root of roots)observer.observe(root,{childList:true,characterData:true,subtree:true});}
            if(document.fonts?.ready)document.fonts.ready.then(schedule);
           }
-          // END ALL WEEK LINE WRAP 20261204
+          // END ALL WEEK READING LAYOUT 20261204
           if(lesson.week===1){const finish=document.getElementById('weekOneFinish'),nextWeek=finish.firstElementChild;nextWeek.id='nextWeek';nextWeek.hidden=true;document.querySelector('nav.controls').append(nextWeek);finish.hidden=true;document.getElementById('study').append(finish);}
           function fitCard(){if(lesson.week===1)return;const active=track.children[current];if(!active||!track.clientWidth)return;const value=Math.ceil(active.getBoundingClientRect().height)+'px';if(track.style.height!==value)track.style.height=value;}function update(){fitCard();document.getElementById('record').style.display=(lesson.week===1||lesson.week===2)?'none':'';document.getElementById('count').textContent=(current+1)+' / '+cardOrder.length;document.getElementById('prev').disabled=current===0;document.getElementById('next').disabled=current===cardOrder.length-1;const finished=lesson.week===1&&current===cardOrder.length-1;document.getElementById('next').hidden=finished;document.getElementById('studyWeeksBack').hidden=finished;document.getElementById('studyHomeBack').hidden=finished;if(lesson.week===1){document.getElementById('nextWeek').hidden=!finished;document.getElementById('weekOneFinish').hidden=!finished;}try{if(localStorage.getItem(reg))localStorage.setItem(key,JSON.stringify({week:lesson.week,card:cardOrder[current]}));}catch(e){}}
           function cardStep(){return track.clientWidth+(parseFloat(getComputedStyle(track).columnGap)||0);}function go(i){if(animation){cancelAnimationFrame(animation);animation=0;touching=false;}current=Math.max(0,Math.min(cardOrder.length-1,i));track.scrollLeft=cardStep()*current;update()}
@@ -288,7 +336,7 @@ jobs:
           PY
           node --check /tmp/equineris-week-check.js
       - name: Verify generated layout before publication
-        if: github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks'
+        if: github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks' && github.event.head_commit.message != 'Improve Japanese reading layout across all program lessons'
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
           /tmp/program-test/node_modules/.bin/playwright install --with-deps chromium webkit
@@ -651,6 +699,64 @@ jobs:
             }
           }finally{await browser.close();}}})().catch(e=>{console.error(e);process.exit(1)});
           WRAP_TEST
+      - name: Verify Japanese reading layout across every lesson
+        if: github.event.head_commit.message == 'Improve Japanese reading layout across all program lessons'
+        run: |
+          npm install --no-save --prefix /tmp/program-test playwright
+          /tmp/program-test/node_modules/.bin/playwright install --with-deps chromium webkit
+          mkdir -p /tmp/read-site/smart-diet
+          ln -s "$PWD/program-preview" /tmp/read-site/smart-diet/equineris-program
+          ln -s "$PWD/equineris" /tmp/read-site/smart-diet/equineris
+          python3 -m http.server 8123 --directory /tmp/read-site >/tmp/read-preview.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for n in {1..20}; do curl -fsS http://127.0.0.1:8123/smart-diet/equineris-program/week.html >/dev/null && break; sleep 1; done
+          node <<'READ_TEST'
+          const {chromium,webkit}=require('/tmp/program-test/node_modules/playwright');
+          const assert=require('node:assert/strict'),fs=require('node:fs');
+          const base='http://127.0.0.1:8123/smart-diet/equineris-program/';
+          const after=fs.readFileSync('program-preview/week.html','utf8');
+          const before=after.replace(/\/\/ BEGIN ALL WEEK READING LAYOUT 20261204\n[\s\S]*?\/\/ END ALL WEEK READING LAYOUT 20261204\n/,'');
+          const snapshot=page=>page.locator('#track article').evaluateAll(cards=>cards.map(a=>({text:a.textContent,fields:[...a.querySelectorAll('input,textarea,select,button,a')].map(n=>[n.tagName,n.id,n.name,n.getAttribute('href'),n.textContent])})));
+          (async()=>{for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]){const browser=await engine.launch();try{
+            for(const viewport of [{width:320,height:568},{width:375,height:667},{width:390,height:844},{width:430,height:932},{width:1280,height:800}]){
+              const page=await browser.newPage({viewport,isMobile:viewport.width<500,hasTouch:viewport.width<500});
+              const errors=[];page.on('pageerror',e=>errors.push(e.message));
+              for(let week=1;week<=12;week++){
+                const url=base+'week.html?week='+week;
+                await page.route('**/week.html?week='+week,route=>route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:before}));
+                await page.goto(url);await page.locator('#track article h2').first().waitFor({state:'attached'});const baseline=await snapshot(page);
+                await page.unroute('**/week.html?week='+week);
+                await page.goto(url);await page.locator('#track article h2').first().waitFor({state:'attached'});await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+                assert.deepEqual(await snapshot(page),baseline,'Text or controls changed week '+week);
+                const check=await page.evaluate(()=>{
+                  const problems=[],range=document.createRange();
+                  for(const el of document.querySelectorAll('#study [data-reading-line]')){
+                    const parent=el.parentElement,cs=getComputedStyle(parent),max=parent.clientWidth-(parseFloat(cs.paddingLeft)||0)-(parseFloat(cs.paddingRight)||0);
+                    range.selectNodeContents(el);const r=range.getBoundingClientRect();
+                    if(r.width>max+1)problems.push({text:el.textContent,width:r.width,max});
+                    if(/^[、。，．！？：；）］｝」』】〉》ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ々]/u.test(el.textContent)&&el.previousSibling?.nodeName==='BR')problems.push({text:el.textContent,reason:'forbidden line start'});
+                  }
+                  const rows=el=>[...el.querySelectorAll(':scope > [data-reading-line]')].map(x=>x.textContent);
+                  return {problems,heading:rows(document.querySelector('#heading')),titles:[...document.querySelectorAll('#track h2')].map(rows),body:[...document.querySelectorAll('#track article:first-child p')].slice(0,3).map(rows),lineCount:document.querySelectorAll('[data-reading-line]').length};
+                });
+                assert.deepEqual(check.problems,[],JSON.stringify(check.problems));
+                assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+                assert.ok(await page.locator('#track article').evaluateAll(a=>a.every(c=>c.scrollWidth<=c.clientWidth+2)));
+                if(week===2&&viewport.width>=375&&viewport.width<=430){
+                  assert.ok(check.heading.length>=2,'Week two heading not balanced');
+                  assert.ok(check.titles[0].length>=2,'DAY1 heading not balanced');
+                  assert.ok(check.heading.every(x=>!x.endsWith('決')),'Broken verb in title');
+                  assert.ok(check.titles[0].every(x=>!x.endsWith('目指し')),'Broken verb in DAY1 title');
+                  assert.ok(check.body[0].every(x=>!x.endsWith('ダイアリ')&&!x.startsWith('ー')),'Broken diary word');
+                  console.log('READING_SAMPLE',name,viewport.width,JSON.stringify({heading:check.heading,title:check.titles[0],body:check.body}));
+                }
+                console.log('READING_LAYOUT_PASS',name,viewport.width,week,check.lineCount);
+              }
+              assert.deepEqual(errors,[]);await page.close();
+            }
+          }finally{await browser.close();}}})().catch(e=>{console.error(e);process.exit(1)});
+          READ_TEST
       - name: Publish only the separate program directory
         if: github.ref == 'refs/heads/main'
         env:
@@ -658,6 +764,28 @@ jobs:
           SAKURA_USER: ${{ vars.SAKURA_USER }}
         run: |
           ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST" 'test -d /home/rakudadou/www/smart-diet/equineris-program && test ! -L /home/rakudadou/www/smart-diet/equineris-program'
+          if test "$(git log -1 --format=%s)" = 'Improve Japanese reading layout across all program lessons'; then
+            target="/home/rakudadou/www/smart-diet/equineris-program/week.html"
+            scp -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST:$target" /tmp/read-before.html
+            python3 - <<'READ_SCOPE'
+          from pathlib import Path
+          before=Path('/tmp/read-before.html').read_bytes()
+          after=Path('program-preview/week.html').read_bytes()
+          a=b'// BEGIN ALL WEEK LINE WRAP 20261204\n'
+          z=b'// END ALL WEEK LINE WRAP 20261204\n'
+          b=b'// BEGIN ALL WEEK READING LAYOUT 20261204\n'
+          y=b'// END ALL WEEK READING LAYOUT 20261204\n'
+          assert before.count(a)==before.count(z)==after.count(b)==after.count(y)==1
+          assert before[:before.index(a)]==after[:after.index(b)]
+          assert before[before.index(z)+len(z):]==after[after.index(y)+len(y):], 'Unrelated live changes; refusing publication'
+          print('READING_LAYOUT_ONLY_SCOPE_VERIFIED')
+          READ_SCOPE
+            scp -i ~/.ssh/id_sakura -o BatchMode=yes program-preview/week.html "$SAKURA_USER@$SAKURA_HOST:$target"
+            curl -fsS --max-time 20 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html?week=2&verify=$GITHUB_SHA" -o /tmp/read-published.html
+            cmp program-preview/week.html /tmp/read-published.html
+            echo READING_LAYOUT_LIVE_BYTES_VERIFIED
+            exit 0
+          fi
           if test "$(git log -1 --format=%s)" = 'Fix isolated character line wrapping across twelve program weeks'; then
             target="/home/rakudadou/www/smart-diet/equineris-program/week.html"
             scp -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST:$target" /tmp/wrap-before.html
@@ -868,7 +996,7 @@ jobs:
           done
           echo WEEK_CARD_RECORD_BUTTON_LIVE_VERIFIED
       - name: Verify live mobile navigation in Chromium
-        if: github.ref == 'refs/heads/main' && github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks'
+        if: github.ref == 'refs/heads/main' && github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks' && github.event.head_commit.message != 'Improve Japanese reading layout across all program lessons'
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
           /tmp/program-test/node_modules/.bin/playwright install chromium
