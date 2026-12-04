@@ -9,8 +9,8 @@ permissions:
   contents: read
 jobs:
   create:
-    runs-on: ${{ github.event.head_commit.message == 'Add all diary entry points from week three onward' && 'ubuntu-24.04' || 'ubuntu-latest' }}
-    timeout-minutes: ${{ github.event.head_commit.message == 'Add all diary entry points from week three onward' && 25 || 15 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ github.event.head_commit.message == 'Add all diary entry points from week three onward' && 45 || 15 }}
     steps:
       - uses: actions/checkout@v4
       - name: Verify SSH configuration
@@ -980,7 +980,10 @@ jobs:
         if: github.event.head_commit.message == 'Add all diary entry points from week three onward'
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
-          /tmp/program-test/node_modules/.bin/playwright install --with-deps chromium webkit
+          /tmp/program-test/node_modules/.bin/playwright install chromium webkit
+          if ! node -e "(async()=>{for(const type of ['chromium','webkit']){const b=await require('/tmp/program-test/node_modules/playwright')[type].launch();await b.close();}})().catch(e=>{console.error(e.message);process.exit(1)})"; then
+            /tmp/program-test/node_modules/.bin/playwright install-deps chromium webkit
+          fi
           mkdir -p /tmp/diary-choice-site/smart-diet
           ln -s "$PWD/program-preview" /tmp/diary-choice-site/smart-diet/equineris-program
           ln -s "$PWD/equineris" /tmp/diary-choice-site/smart-diet/equineris
