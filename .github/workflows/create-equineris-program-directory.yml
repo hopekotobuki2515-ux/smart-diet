@@ -603,7 +603,7 @@ jobs:
         if: github.event.head_commit.message == 'Fix isolated character line wrapping across twelve program weeks'
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
-          /tmp/program-test/node_modules/.bin/playwright install chromium webkit
+          /tmp/program-test/node_modules/.bin/playwright install --with-deps chromium webkit
           mkdir -p /tmp/wrap-site/smart-diet
           ln -s "$PWD/program-preview" /tmp/wrap-site/smart-diet/equineris-program
           ln -s "$PWD/equineris" /tmp/wrap-site/smart-diet/equineris
