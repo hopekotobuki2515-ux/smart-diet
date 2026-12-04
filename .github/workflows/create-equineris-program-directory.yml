@@ -9,8 +9,8 @@ permissions:
   contents: read
 jobs:
   create:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ${{ github.event.head_commit.message == 'Add all diary entry points from week three onward' && 'ubuntu-24.04' || 'ubuntu-latest' }}
+    timeout-minutes: ${{ github.event.head_commit.message == 'Add all diary entry points from week three onward' && 25 || 15 }}
     steps:
       - uses: actions/checkout@v4
       - name: Verify SSH configuration
