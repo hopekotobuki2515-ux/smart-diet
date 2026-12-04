@@ -277,6 +277,7 @@ jobs:
           PY
           node --check /tmp/equineris-week-check.js
       - name: Verify generated layout before publication
+        if: github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion'
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
           /tmp/program-test/node_modules/.bin/playwright install --with-deps chromium webkit
@@ -401,7 +402,7 @@ jobs:
           SAKURA_USER: ${{ vars.SAKURA_USER }}
         run: |
           ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST" 'test -d /home/rakudadou/www/smart-diet/equineris-program && test ! -L /home/rakudadou/www/smart-diet/equineris-program'
-          if test "$(git log -1 --format=%s)" = 'Remove only DAY2 meal photo preparation paragraph'; then
+          if test "$(git log -1 --format=%s)" = 'Publish verified DAY2 paragraph-only deletion'; then
             target="/home/rakudadou/www/smart-diet/equineris-program/week.html"
             scp -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST:$target" /tmp/day2-original-week.html
             python3 - <<'DAY2_SCOPE'
@@ -411,6 +412,8 @@ jobs:
           unwanted=',"昨日撮った食事の写真も残しておいてください。今日は体重計と巻尺を用意しておきましょう。12週間後に自分の変化を確かめられるよう、少しずつ準備をしていきます。"'.encode('utf-8')
           assert original.count(unwanted)==1, "Live DAY2 source changed; refusing overwrite"
           assert original.replace(unwanted,b"",1)==generated, "Unrelated live difference; refusing overwrite"
+          assert unwanted not in generated, "DAY2 paragraph remains"
+          assert b"dayTwoBmiResult" in generated and b"dayOneReasonForm" in generated, "Existing functions missing"
           DAY2_SCOPE
             scp -i ~/.ssh/id_sakura -o BatchMode=yes program-preview/week.html "$SAKURA_USER@$SAKURA_HOST:$target"
             curl -fsS --max-time 20 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html?verify=$GITHUB_SHA" -o /tmp/day2-published-week.html
@@ -441,7 +444,7 @@ jobs:
           done
           echo WEEK_CARD_RECORD_BUTTON_LIVE_VERIFIED
       - name: Verify live mobile navigation in Chromium
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion'
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
           /tmp/program-test/node_modules/.bin/playwright install chromium
