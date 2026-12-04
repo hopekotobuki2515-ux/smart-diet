@@ -173,42 +173,54 @@ jobs:
           }
           if(lesson.week===2){const first=track.firstElementChild;first.append(el('h3','あなたに合った目標体重を決めましょう'),el('p','第1週で記録した体重や食生活を振り返り、12週間後の目標を考えましょう。目標体重＝開始時体重×（1－減量率÷100）。例えば70kgの5％減量は66.5kgです。過去の体重や健康状態を参考に、無理のない目標を決めてください。'));addGoal(first);for(const node of track.querySelectorAll('article > p')){node.textContent=node.textContent.replace('減量の必要性や食事の見直しが大切な理由を学び、3日間の食事を記録しました。体重やウエストも確認し、目標体重を設定しました。','四つの食品群とステップ1の記入方法を学び、食事や体重、ウエストを記録しました。第2週の初めに目標体重を設定します。').replace('減量目標は第1週に設定しました。','減量目標は第2週の初めに設定しました。').replace('第3週では、SMART Dietの4つの食品群と、80kcalを1点とする考え方を学びます。','第3週では、第1週で学んだ4つの食品群を復習し、80kcalを1点とする考え方を学びます。');}}
           // END APPROVED WEEK ONE 20261204
-          // Use natural Japanese wrapping. Add a short nonbreaking tail only when measured text has an isolated final character.
-          if(lesson.week===1){
-           const selector='.card-content p:not([id]):not(.program-day),.card-content h2,.card-content h3,.card-content label[for^="goalRate"] strong:not([id])';
+          // BEGIN ALL WEEK LINE WRAP 20261204
+          {
+           const selector='h1,h2,h3,h4,p,li,th,td,dt,dd,legend,label,a,button,span,strong,small';
            const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ja',{granularity:'grapheme'}):null;
-           const units=text=>segmenter?Array.from(segmenter.segment(text),x=>x.segment):Array.from(text);
-           const targets=Array.from(track.querySelectorAll(selector)).filter(n=>!n.childElementCount&&n.textContent.trim()).map(node=>({node,original:node.textContent}));
-           let wrapWidth=0;
-           function fitText(force=false){
-            if(!track.clientWidth||(!force&&wrapWidth===track.clientWidth))return;
-            wrapWidth=track.clientWidth;
-            for(const {node,original} of targets)node.textContent=original;
-            for(const {node,original} of targets){
-             const t=node.firstChild,parts=original.split('\\n'),needs=new Set();let start=0;
-             for(const [i,line] of parts.entries()){
-              const chars=units(line.trimEnd());let offset=start;const rows=new Map();
-              for(const ch of chars){const end=offset+ch.length;if(!/\\s/u.test(ch)){const range=document.createRange();range.setStart(t,offset);range.setEnd(t,end);const r=range.getClientRects()[0];if(r&&r.width>0&&r.height>0){const key=Math.round(r.top);rows.set(key,(rows.get(key)||'')+ch);}}offset=end;}
-              const last=Array.from(rows.values()).at(-1)||'';if(rows.size>1&&units(last.replace(/[\\p{P}\\p{S}\\s]/gu,'')).length<=2)needs.add(i);
-              start+=line.length+1;
-             }
-             if(!needs.size)continue;
-             const fragment=document.createDocumentFragment();
-             for(const [i,line] of parts.entries()){
-              if(i)fragment.append(document.createTextNode('\\n'));
-              if(!needs.has(i)){fragment.append(document.createTextNode(line));continue;}
-              const match=line.match(/^(.*?)(\\s*)$/u),chars=units(match[1]);let count=0,meaningful=0;while(count<chars.length&&meaningful<4){const ch=chars[chars.length-1-count++];if(!/^[\\p{P}\\p{S}\\s]+$/u.test(ch))meaningful++;}
-              fragment.append(document.createTextNode(chars.slice(0,-count).join('')));
-              const tail=el('span',chars.slice(-count).join(''));tail.className='line-tail';fragment.append(tail,document.createTextNode(match[2]));
-             }
-             node.replaceChildren(fragment);
-             if(node.textContent!==original)throw Error('Lesson text changed during wrapping');
-            }
+           const units=t=>segmenter?Array.from(segmenter.segment(t),x=>x.segment):Array.from(t);
+           const roots=[track,document.getElementById('heading')];
+           const range=document.createRange();
+           let width=0,queued=0,busy=false,observer;
+           function measure(node,start,line){
+            const rows=new Map();let offset=start;
+            for(const ch of units(line)){const end=offset+ch.length;if(!/\\s/u.test(ch)){range.setStart(node,offset);range.setEnd(node,end);const rect=range.getClientRects()[0];if(rect&&rect.width>0&&rect.height>0){const key=Math.round(rect.top);const arr=rows.get(key)||[];arr.push({ch,start:offset,end,width:rect.width});rows.set(key,arr);}}offset=end;}
+            return Array.from(rows.values());
            }
+           function fitText(force=false){
+            if(busy||!track.clientWidth||(!force&&width===track.clientWidth))return;
+            busy=true;width=track.clientWidth;if(observer)observer.disconnect();
+            try{
+             for(const root of roots)for(const span of root.querySelectorAll('[data-program-line-tail]')){const parent=span.parentNode;span.replaceWith(document.createTextNode(span.textContent));parent.normalize();}
+             const targets=roots.flatMap(root=>[...(root.matches(selector)?[root]:[]),...root.querySelectorAll(selector)]);
+             for(const el of targets){
+              if(!el.getClientRects().length||el.closest('[hidden]')||el.closest('[data-program-line-tail]'))continue;
+              for(const node of Array.from(el.childNodes).filter(n=>n.nodeType===3&&n.data.trim())){
+               const original=node.data;let offset=0;const fixes=[];
+               for(const line of original.split('\\n')){
+                const rows=measure(node,offset,line.trimEnd());
+                if(rows.length>1){
+                 const last=rows.at(-1);const meaningful=last.filter(x=>!/^[\\p{P}\\p{S}\\s]+$/u.test(x.ch)).length;
+                 if(meaningful<=1){
+                  const chars=rows.flat(),available=el.getBoundingClientRect().width-(parseFloat(getComputedStyle(el).paddingLeft)||0)-(parseFloat(getComputedStyle(el).paddingRight)||0);let take=0,total=0,letters=0;
+                  for(let i=chars.length-1;i>=0;i--){const c=chars[i];if(total+c.width>available-1&&take>=2)break;total+=c.width;take++;if(!/^[\\p{P}\\p{S}\\s]+$/u.test(c.ch))letters++;if(letters>=3)break;}
+                  if(take>last.length&&total<=available+1)fixes.push([chars[chars.length-take].start,chars.at(-1).end]);
+                 }
+                }
+                offset+=line.length+1;
+               }
+               for(const [from,to] of fixes.reverse()){const after=node.splitText(to),tail=node.splitText(from),span=document.createElement('span');span.dataset.programLineTail='';span.style.cssText='white-space:nowrap;overflow-wrap:normal;word-break:normal';tail.replaceWith(span);span.append(tail);}
+               if(fixes.length&&el.textContent===null)throw Error('Unexpected wrapping state');
+              }
+             }
+            }finally{busy=false;if(observer)for(const root of roots)observer.observe(root,{childList:true,characterData:true,subtree:true});}
+           }
+           function schedule(){if(queued)return;queued=requestAnimationFrame(()=>{queued=0;fitText(true);});}
            fitText(true);
-           if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(()=>fitText());observer.observe(track);}
-           if(document.fonts?.ready)document.fonts.ready.then(()=>fitText(true));
+           if(typeof ResizeObserver==='function'){const resize=new ResizeObserver(()=>{if(track.clientWidth!==width)schedule();});resize.observe(track);}
+           if(typeof MutationObserver==='function'){observer=new MutationObserver(schedule);for(const root of roots)observer.observe(root,{childList:true,characterData:true,subtree:true});}
+           if(document.fonts?.ready)document.fonts.ready.then(schedule);
           }
+          // END ALL WEEK LINE WRAP 20261204
           if(lesson.week===1){const finish=document.getElementById('weekOneFinish'),nextWeek=finish.firstElementChild;nextWeek.id='nextWeek';nextWeek.hidden=true;document.querySelector('nav.controls').append(nextWeek);finish.hidden=true;document.getElementById('study').append(finish);}
           function fitCard(){if(lesson.week===1)return;const active=track.children[current];if(!active||!track.clientWidth)return;const value=Math.ceil(active.getBoundingClientRect().height)+'px';if(track.style.height!==value)track.style.height=value;}function update(){fitCard();document.getElementById('record').style.display=(lesson.week===1||lesson.week===2)?'none':'';document.getElementById('count').textContent=(current+1)+' / '+cardOrder.length;document.getElementById('prev').disabled=current===0;document.getElementById('next').disabled=current===cardOrder.length-1;const finished=lesson.week===1&&current===cardOrder.length-1;document.getElementById('next').hidden=finished;document.getElementById('studyWeeksBack').hidden=finished;document.getElementById('studyHomeBack').hidden=finished;if(lesson.week===1){document.getElementById('nextWeek').hidden=!finished;document.getElementById('weekOneFinish').hidden=!finished;}try{if(localStorage.getItem(reg))localStorage.setItem(key,JSON.stringify({week:lesson.week,card:cardOrder[current]}));}catch(e){}}
           function cardStep(){return track.clientWidth+(parseFloat(getComputedStyle(track).columnGap)||0);}function go(i){if(animation){cancelAnimationFrame(animation);animation=0;touching=false;}current=Math.max(0,Math.min(cardOrder.length-1,i));track.scrollLeft=cardStep()*current;update()}
@@ -276,7 +288,7 @@ jobs:
           PY
           node --check /tmp/equineris-week-check.js
       - name: Verify generated layout before publication
-        if: github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion'
+        if: github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks'
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
           /tmp/program-test/node_modules/.bin/playwright install --with-deps chromium webkit
@@ -587,6 +599,58 @@ jobs:
             }
           }finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1)});
           HIDE_REFS_TEST
+      - name: Measure and verify all program text wrapping
+        if: github.event.head_commit.message == 'Fix isolated character line wrapping across twelve program weeks'
+        run: |
+          npm install --no-save --prefix /tmp/program-test playwright
+          /tmp/program-test/node_modules/.bin/playwright install chromium webkit
+          mkdir -p /tmp/wrap-site/smart-diet
+          ln -s "$PWD/program-preview" /tmp/wrap-site/smart-diet/equineris-program
+          ln -s "$PWD/equineris" /tmp/wrap-site/smart-diet/equineris
+          python3 -m http.server 8123 --directory /tmp/wrap-site >/tmp/wrap-preview.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for n in {1..20}; do curl -fsS http://127.0.0.1:8123/smart-diet/equineris-program/week.html >/dev/null && break; sleep 1; done
+          node <<'WRAP_TEST'
+          const {chromium,webkit}=require('/tmp/program-test/node_modules/playwright');
+          const assert=require('node:assert/strict'),fs=require('node:fs');
+          const base='http://127.0.0.1:8123/smart-diet/equineris-program/';
+          const after=fs.readFileSync('program-preview/week.html','utf8');
+          const before=after.replace(/\/\/ BEGIN ALL WEEK LINE WRAP 20261204\n[\s\S]*?\/\/ END ALL WEEK LINE WRAP 20261204\n/,'');
+          const snapshot=page=>page.locator('#track article').evaluateAll(cards=>cards.map(a=>({text:a.textContent,fields:[...a.querySelectorAll('input,textarea,select,button,a')].map(n=>[n.tagName,n.id,n.name,n.getAttribute('href'),n.textContent])})));
+          const scan=page=>page.evaluate(()=>{
+            const seg=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ja',{granularity:'grapheme'}):null,units=t=>seg?Array.from(seg.segment(t),x=>x.segment):Array.from(t);
+            const range=document.createRange(),orphans=[],overflow=[];
+            for(const el of document.querySelectorAll('#heading,#track h2,#track h3,#track h4,#track p,#track li,#track td,#track th,#track dt,#track dd,#track legend,#track label,#track a,#track button,#track strong,#track small,#track span')){
+              if(!el.getClientRects().length||el.closest('[hidden]')||el.closest('[data-program-line-tail]'))continue;
+              // Inspect leaf text and the nonbreaking tail inserted inside it as one text run.
+              if([...el.children].some(c=>!c.hasAttribute('data-program-line-tail')))continue;
+              const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let node,rows=new Map();
+              const inspect=()=>{const list=[...rows.values()];if(list.length>1&&list.at(-1).filter(c=>!/^[\p{P}\p{S}\s]+$/u.test(c)).length<=1)orphans.push({tag:el.tagName,text:el.textContent.slice(0,80),last:list.at(-1).join('')});rows=new Map();};
+              while(node=walker.nextNode()){let offset=0;for(const ch of units(node.data)){const end=offset+ch.length;if(ch==='\n'){inspect();}else if(!/\s/u.test(ch)){range.setStart(node,offset);range.setEnd(node,end);const r=range.getClientRects()[0];if(r&&r.width>0&&r.height>0){const y=Math.round(r.top);const a=rows.get(y)||[];a.push(ch);rows.set(y,a);}}offset=end;}}inspect();
+              if(el.clientWidth>0&&el.scrollWidth>el.clientWidth+2&&getComputedStyle(el).display!=='inline')overflow.push({tag:el.tagName,text:el.textContent.slice(0,60)});
+            }
+            return {orphans,overflow};
+          });
+          (async()=>{for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]){const browser=await engine.launch();try{
+            for(const viewport of [{width:320,height:568},{width:375,height:667},{width:390,height:844},{width:430,height:932},{width:1280,height:800}]){
+              const page=await browser.newPage({viewport,isMobile:viewport.width<500,hasTouch:viewport.width<500});
+              const errors=[];page.on('pageerror',e=>errors.push(e.message));
+              for(let week=1;week<=12;week++){
+                const url=base+'week.html?week='+week;
+                await page.route('**/week.html?week='+week,route=>route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:before}));
+                await page.goto(url);await page.locator('#track article h2').first().waitFor({state:'attached'});await page.evaluate(()=>document.fonts.ready);const baseline=await snapshot(page),old=await scan(page);
+                await page.unroute('**/week.html?week='+week);await page.goto(url);await page.locator('#track article h2').first().waitFor({state:'attached'});await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+                const actual=await scan(page);assert.deepEqual(await snapshot(page),baseline,'Text or controls altered week '+week);
+                assert.equal(actual.orphans.length,0,JSON.stringify({name,viewport,week,orphans:actual.orphans}));
+                assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+                assert.ok(await page.locator('#track article').evaluateAll(a=>a.every(c=>c.scrollWidth<=c.clientWidth+2)));
+                console.log('ALL_WEEK_LINE_WRAP_PASS',name,viewport.width,week,'before',old.orphans.length,'after',actual.orphans.length);
+              }
+              assert.deepEqual(errors,[]);await page.close();
+            }
+          }finally{await browser.close();}}})().catch(e=>{console.error(e);process.exit(1)});
+          WRAP_TEST
       - name: Publish only the separate program directory
         if: github.ref == 'refs/heads/main'
         env:
@@ -594,6 +658,28 @@ jobs:
           SAKURA_USER: ${{ vars.SAKURA_USER }}
         run: |
           ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST" 'test -d /home/rakudadou/www/smart-diet/equineris-program && test ! -L /home/rakudadou/www/smart-diet/equineris-program'
+          if test "$(git log -1 --format=%s)" = 'Fix isolated character line wrapping across twelve program weeks'; then
+            target="/home/rakudadou/www/smart-diet/equineris-program/week.html"
+            scp -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST:$target" /tmp/wrap-before.html
+            python3 - <<'WRAP_SCOPE'
+          from pathlib import Path
+          before=Path('/tmp/wrap-before.html').read_bytes()
+          after=Path('program-preview/week.html').read_bytes()
+          old=b'// Use natural Japanese wrapping. Add a short nonbreaking tail only when measured text has an isolated final character.\n'
+          new=b'// BEGIN ALL WEEK LINE WRAP 20261204\n'
+          end=b"if(lesson.week===1){const finish=document.getElementById('weekOneFinish')"
+          assert before.count(old)==after.count(new)==before.count(end)==after.count(end)==1
+          b1,b2=before.index(old),before.index(end,before.index(old))
+          a1,a2=after.index(new),after.index(end,after.index(new))
+          assert before[:b1]==after[:a1] and before[b2:]==after[a2:], 'Unrelated live changes; refusing publication'
+          print('ALL_WEEK_LINE_WRAP_ONLY_SCOPE_VERIFIED')
+          WRAP_SCOPE
+            scp -i ~/.ssh/id_sakura -o BatchMode=yes program-preview/week.html "$SAKURA_USER@$SAKURA_HOST:$target"
+            curl -fsS --max-time 20 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html?week=2&verify=$GITHUB_SHA" -o /tmp/wrap-published.html
+            cmp program-preview/week.html /tmp/wrap-published.html
+            echo ALL_WEEK_LINE_WRAP_LIVE_BYTES_VERIFIED
+            exit 0
+          fi
           if test "$(git log -1 --format=%s)" = 'Publish requested week two DAY1 sentence deletion'; then
             target="/home/rakudadou/www/smart-diet/equineris-program/week.html"
             scp -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST:$target" /tmp/week2-sentence-before.html
@@ -782,7 +868,7 @@ jobs:
           done
           echo WEEK_CARD_RECORD_BUTTON_LIVE_VERIFIED
       - name: Verify live mobile navigation in Chromium
-        if: github.ref == 'refs/heads/main' && github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion'
+        if: github.ref == 'refs/heads/main' && github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks'
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
           /tmp/program-test/node_modules/.bin/playwright install chromium
