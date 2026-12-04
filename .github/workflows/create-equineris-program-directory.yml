@@ -177,7 +177,7 @@ jobs:
           {
            document.querySelector('main').classList.add('program-card-screen');
            const geometryStyle=document.createElement('style');
-           geometryStyle.textContent='main.program-card-screen:has(#study:not([hidden])){height:auto;min-height:100svh;overflow:visible;padding:10px 14px max(10px,env(safe-area-inset-bottom));gap:8px}main.program-card-screen:has(#study:not([hidden]))>header{flex:0 0 auto;padding-bottom:5px}main.program-card-screen:has(#study:not([hidden]))>header strong{font-size:27px}main.program-card-screen #study:not([hidden]){display:flex;flex:0 0 auto;flex-direction:column;min-width:0;min-height:0;gap:8px}main.program-card-screen #study>#heading{font-size:18px;line-height:1.45;min-height:2.9em;align-content:center;margin:0;text-align:center}main.program-card-screen #study>#track{flex:0 0 auto;min-width:0;min-height:0;width:100%;height:clamp(200px,calc(100svh - 350px),720px);align-items:stretch;gap:14px;scroll-snap-type:none;touch-action:pan-y;overflow-anchor:none;overflow-x:auto;overflow-y:hidden}main.program-card-screen #track>article{flex:0 0 100%;width:100%;min-width:0;height:100%;min-height:0;max-height:100%;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;touch-action:pan-y;scroll-snap-align:none;padding:16px;border-radius:14px;scrollbar-width:thin}main.program-card-screen #track .card-content{display:flow-root;min-width:0;max-width:100%}main.program-card-screen #study #track article h2{font-size:19px;line-height:1.45;margin:0 0 14px}main.program-card-screen #study #track article p{font-size:15px;line-height:1.8;margin:0 0 1em}main.program-card-screen #track article .program-day{margin:0 0 8px}main.program-card-screen #track article .btn{margin-top:8px}main.program-card-screen #study>nav.controls{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);min-height:44px;align-items:center;gap:8px}main.program-card-screen #study>nav.controls #prev{justify-self:start}main.program-card-screen #study>nav.controls #next,main.program-card-screen #study>nav.controls #nextWeek{justify-self:end;white-space:nowrap;font-size:14px;padding:10px 8px!important;min-height:44px}main.program-card-screen #study>nav.controls button{min-height:44px}main.program-card-screen #study>p{margin:0;line-height:1.4}main.program-card-screen #study>a.btn,main.program-card-screen #weekOneFinish>a.btn{margin:0!important;padding:10px 8px;min-height:44px;display:flex;align-items:center;justify-content:center}main.program-card-screen #weekOneFinish{display:grid;gap:8px}main.program-card-screen #study>nav.controls #nextWeek{display:flex;align-items:center;justify-content:center}main.program-card-screen #study>#record[style*="display: none"]{display:none!important}';
+           geometryStyle.textContent='main.program-card-screen:has(#study:not([hidden])){height:auto;min-height:100svh;overflow:visible;padding:10px 14px max(10px,env(safe-area-inset-bottom));gap:8px}main.program-card-screen:has(#study:not([hidden]))>header{flex:0 0 auto;padding-bottom:5px}main.program-card-screen:has(#study:not([hidden]))>header strong{font-size:27px}main.program-card-screen #study:not([hidden]){display:flex;flex:0 0 auto;flex-direction:column;min-width:0;min-height:0;gap:8px}main.program-card-screen #study>#heading{font-size:18px;line-height:1.45;min-height:2.9em;align-content:center;margin:0;text-align:center}main.program-card-screen #study>#track{flex:0 0 auto;min-width:0;min-height:0;width:100%;height:clamp(240px,calc(100svh - 250px),820px);align-items:stretch;gap:14px;scroll-snap-type:none;touch-action:pan-y;overflow-anchor:none;overflow-x:auto;overflow-y:hidden}main.program-card-screen #track>article{flex:0 0 100%;width:100%;min-width:0;height:100%;min-height:0;max-height:100%;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;touch-action:pan-y;scroll-snap-align:none;padding:16px;border-radius:14px;scrollbar-width:thin}main.program-card-screen #track .card-content{display:flow-root;min-width:0;max-width:100%}main.program-card-screen #study #track article h2{font-size:19px;line-height:1.45;margin:0 0 14px}main.program-card-screen #study #track article p{font-size:15px;line-height:1.8;margin:0 0 1em}main.program-card-screen #track article .program-day{margin:0 0 8px}main.program-card-screen #track article .btn{margin-top:8px}main.program-card-screen #study>nav.controls{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);min-height:44px;align-items:center;gap:8px}main.program-card-screen #study>nav.controls #prev{justify-self:start}main.program-card-screen #study>nav.controls #next,main.program-card-screen #study>nav.controls #nextWeek{justify-self:end;white-space:nowrap;font-size:14px;padding:10px 8px!important;min-height:44px}main.program-card-screen #study>nav.controls button{min-height:44px}main.program-card-screen #study>p{margin:0;line-height:1.4}main.program-card-screen #study>a.btn,main.program-card-screen #weekOneFinish>a.btn{margin:0!important;padding:10px 8px;min-height:44px;display:flex;align-items:center;justify-content:center}main.program-card-screen #weekOneFinish{display:grid;gap:8px}main.program-card-screen #study>nav.controls #nextWeek{display:flex;align-items:center;justify-content:center}main.program-card-screen #study>#record[style*="display: none"]{display:none!important}';
            document.head.append(geometryStyle);
           }
           // END COMMON CARD GEOMETRY 20261204
@@ -283,10 +283,10 @@ jobs:
           // END ALL WEEK READING LAYOUT 20261204
           if(lesson.week===1){const finish=document.getElementById('weekOneFinish'),nextWeek=finish.firstElementChild;nextWeek.id='nextWeek';nextWeek.hidden=true;document.querySelector('nav.controls').append(nextWeek);finish.hidden=true;document.getElementById('study').append(finish);}
           // BEGIN COMMON CARD NAV 20261204
-          function fitCard(){if(track.style.height)track.style.removeProperty('height');}function update(){fitCard();document.getElementById('record').style.display=(lesson.week===1||lesson.week===2)?'none':'';document.getElementById('count').textContent=(current+1)+' / '+cardOrder.length;document.getElementById('prev').disabled=current===0;document.getElementById('next').disabled=current===cardOrder.length-1;const finished=lesson.week===1&&current===cardOrder.length-1;document.getElementById('next').hidden=finished;document.getElementById('studyWeeksBack').hidden=finished;document.getElementById('studyHomeBack').hidden=finished;if(lesson.week===1){document.getElementById('nextWeek').hidden=!finished;document.getElementById('weekOneFinish').hidden=!finished;}try{if(localStorage.getItem(reg))localStorage.setItem(key,JSON.stringify({week:lesson.week,card:cardOrder[current]}));}catch(e){}}
-          function cardStep(){return track.clientWidth+(parseFloat(getComputedStyle(track).columnGap)||0);}function go(i){if(animation){cancelAnimationFrame(animation);animation=0;touching=false;}current=Math.max(0,Math.min(cardOrder.length-1,i));track.scrollLeft=cardStep()*current;update()}
+          function fitCard(){if(track.style.height)track.style.removeProperty('height');}function update(){fitCard();document.getElementById('record').style.display=(lesson.week===1||lesson.week===2)?'none':'';document.getElementById('count').textContent=(current+1)+' / '+cardOrder.length;document.getElementById('prev').disabled=current===0;document.getElementById('next').disabled=current===cardOrder.length-1;const finished=lesson.week===1&&current===cardOrder.length-1;document.getElementById('next').hidden=current===cardOrder.length-1;document.getElementById('studyWeeksBack').hidden=finished;document.getElementById('studyHomeBack').hidden=finished;if(lesson.week===1){document.getElementById('nextWeek').hidden=!finished;document.getElementById('weekOneFinish').hidden=!finished;}try{if(localStorage.getItem(reg))localStorage.setItem(key,JSON.stringify({week:lesson.week,card:cardOrder[current]}));}catch(e){}}
+          function cardStep(){return track.clientWidth+(parseFloat(getComputedStyle(track).columnGap)||0);}function go(i){if(animation){cancelAnimationFrame(animation);animation=0;touching=false;}const target=Math.max(0,Math.min(cardOrder.length-1,i)),changed=target!==current;current=target;if(changed){track.children[current].scrollTop=0;window.scrollTo(0,0);}track.scrollLeft=cardStep()*current;update()}
           let swipeTimer=0,touching=false,gesture=null,animation=0,animationTarget=0;function animateSwipe(i){animationTarget=Math.max(0,Math.min(cardOrder.length-1,i));const start=track.scrollLeft,end=cardStep()*animationTarget;if(Math.abs(start-end)<1||matchMedia('(prefers-reduced-motion: reduce)').matches){go(animationTarget);return;}touching=true;clearTimeout(swipeTimer);const begin=performance.now(),duration=320;function frame(now){const ratio=Math.min(1,(now-begin)/duration);track.scrollLeft=start+(end-start)*(1-Math.pow(1-ratio,3));if(ratio<1){animation=requestAnimationFrame(frame);}else{animation=0;touching=false;go(animationTarget);}}animation=requestAnimationFrame(frame);}
-          function settleSwipe(force=false){if(touching||document.getElementById('study').hidden||!track.clientWidth)return;const i=Math.max(0,Math.min(cardOrder.length-1,Math.round(track.scrollLeft/cardStep())));if(Math.abs(track.scrollLeft-i*cardStep())>1){if(force===true)go(i);return;}if(i!==current){current=i;update();}}
+          function settleSwipe(force=false){if(touching||document.getElementById('study').hidden||!track.clientWidth)return;const i=Math.max(0,Math.min(cardOrder.length-1,Math.round(track.scrollLeft/cardStep())));if(Math.abs(track.scrollLeft-i*cardStep())>1){if(force===true)go(i);return;}if(i!==current)go(i);}
           function scheduleSwipe(){clearTimeout(swipeTimer);swipeTimer=setTimeout(()=>settleSwipe(true),180);}
           track.addEventListener('touchstart',e=>{if(animation)go(animationTarget);touching=true;clearTimeout(swipeTimer);if(e.touches.length===1)gesture={x:e.touches[0].clientX,y:e.touches[0].clientY,axis:null,index:current};else gesture=null;},{passive:true});
           track.addEventListener('touchmove',e=>{if(!gesture||e.touches.length!==1)return;const dx=e.touches[0].clientX-gesture.x,dy=e.touches[0].clientY-gesture.y;if(!gesture.axis&&Math.max(Math.abs(dx),Math.abs(dy))>=8)gesture.axis=Math.abs(dx)>Math.abs(dy)*1.2?'x':'y';if(gesture.axis!=='x')return;if(e.cancelable)e.preventDefault();track.scrollLeft=gesture.index*cardStep()-dx;},{passive:false});
@@ -350,7 +350,7 @@ jobs:
           PY
           node --check /tmp/equineris-week-check.js
       - name: Verify generated layout before publication
-        if: github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks' && github.event.head_commit.message != 'Improve Japanese reading layout across all program lessons' && github.event.head_commit.message != 'Unify lesson card position size and scroll layout across twelve weeks'
+        if: github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks' && github.event.head_commit.message != 'Improve Japanese reading layout across all program lessons' && github.event.head_commit.message != 'Unify lesson card position size and scroll layout across twelve weeks' && github.event.head_commit.message != 'Fix final card navigation and restore reading space'
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
           /tmp/program-test/node_modules/.bin/playwright install --with-deps chromium webkit
@@ -832,6 +832,58 @@ jobs:
           name: equineris-mobile-card-layout
           path: card-layout-screenshots/
           if-no-files-found: ignore
+      - name: Verify reading area, final navigation and scroll reset
+        if: github.event.head_commit.message == 'Fix final card navigation and restore reading space'
+        run: |
+          npm install --no-save --prefix /tmp/program-test playwright
+          /tmp/program-test/node_modules/.bin/playwright install --with-deps chromium webkit
+          mkdir -p /tmp/card-fix-site/smart-diet
+          ln -s "$PWD/program-preview" /tmp/card-fix-site/smart-diet/equineris-program
+          ln -s "$PWD/equineris" /tmp/card-fix-site/smart-diet/equineris
+          python3 -m http.server 8123 --directory /tmp/card-fix-site >/tmp/card-fix-preview.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for n in {1..20}; do curl -fsS http://127.0.0.1:8123/smart-diet/equineris-program/week.html >/dev/null && break; sleep 1; done
+          node <<'CARD_FIX_TEST'
+          const {chromium,webkit}=require('/tmp/program-test/node_modules/playwright'),assert=require('node:assert/strict');
+          const base='http://127.0.0.1:8123/smart-diet/equineris-program/';
+          (async()=>{for(const [name,engine,viewport] of [['webkit',webkit,{width:393,height:650}],['chromium',chromium,{width:320,height:568}],['chromium',chromium,{width:1280,height:800}]]){
+            const browser=await engine.launch();try{
+              const page=await browser.newPage({viewport,isMobile:viewport.width<500,hasTouch:viewport.width<500}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+              for(let week=1;week<=12;week++){
+                await page.goto(base+'week.html?week='+week);
+                const cards=page.locator('#track>article'),n=await cards.count();assert.ok(n>0);
+                await page.waitForFunction(n=>document.getElementById('count').textContent==='1 / '+n,n);
+                const height=await page.locator('#track').evaluate(e=>e.clientHeight);
+                assert.ok(Math.abs(height-Math.min(820,Math.max(240,viewport.height-250)))<=2,JSON.stringify({week,height,viewport}));
+                for(let i=0;i<n;i++){
+                  const card=cards.nth(i);
+                  const result=await card.evaluate(a=>{const r=a.getBoundingClientRect(),t=a.parentElement.getBoundingClientRect();return {scroll:a.scrollTop,x:r.x-t.x,y:r.y-t.y,w:r.width-t.width,h:r.height-t.height,overflow:a.scrollWidth-a.clientWidth};});
+                  assert.ok(result.scroll<=1&&Math.abs(result.x)<=2&&Math.abs(result.y)<=2&&Math.abs(result.w)<=2&&Math.abs(result.h)<=2&&result.overflow<=2,JSON.stringify({week,i,result}));
+                  await card.evaluate(a=>a.scrollTop=a.scrollHeight);
+                  if(i<n-1){await page.locator('#next').click();await page.waitForFunction(({i,n})=>document.getElementById('count').textContent===(i+2)+' / '+n,{i,n});}
+                }
+                assert.equal(await page.locator('#next').isVisible(),false);
+                if(week===2){assert.equal(await cards.last().locator('a[href="week.html?week=3"]').count(),1);assert.equal(await cards.last().locator('a[href="week.html?week=3"]').isVisible(),true);}
+                if(n>1){await page.locator('#prev').click();await page.waitForFunction(n=>document.getElementById('count').textContent===(n-1)+' / '+n,n);assert.equal(await cards.nth(n-2).evaluate(a=>a.scrollTop),0);
+                  await page.locator('#next').click();await page.waitForFunction(n=>document.getElementById('count').textContent===n+' / '+n,n);assert.equal(await cards.last().evaluate(a=>a.scrollTop),0);
+                  if(viewport.width<500){
+                    await cards.last().evaluate(a=>a.scrollTop=a.scrollHeight);
+                    await page.locator('#track').evaluate(t=>{const p=t.getBoundingClientRect(),x=p.left+20,y=p.top+30;const touch=(type,xx)=>{const e=new Event(type,{bubbles:true,cancelable:true}),a={clientX:xx,clientY:y};Object.defineProperty(e,'touches',{value:type==='touchend'?[]:[a]});Object.defineProperty(e,'changedTouches',{value:[a]});t.dispatchEvent(e);};touch('touchstart',x);touch('touchmove',x+140);touch('touchend',x+140);});
+                    await page.waitForFunction(n=>document.getElementById('count').textContent===(n-1)+' / '+n,n);assert.equal(await cards.nth(n-2).evaluate(a=>a.scrollTop),0);
+                  }
+                }
+                assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+                console.log('FINAL_CARD_FIX_PASS',name,viewport.width,week,n,height);
+              }
+              await page.goto(base+'week.html?week=2&card=6');await page.waitForFunction(()=>document.getElementById('count').textContent==='7 / 7');
+              assert.equal(await page.locator('#track>article').last().evaluate(a=>a.scrollTop),0);
+              assert.equal(await page.locator('#next').isVisible(),false);
+              const final=page.locator('#track>article').last();await final.evaluate(a=>a.scrollTop=a.scrollHeight);await final.locator('a[href="week.html?week=3"]').click();await page.waitForURL('**/week.html?week=3');
+              assert.deepEqual(errors,[]);await page.close();
+            }finally{await browser.close();}
+          }})().catch(e=>{console.error(e);process.exit(1)});
+          CARD_FIX_TEST
       - name: Publish only the separate program directory
         if: github.ref == 'refs/heads/main'
         env:
@@ -839,6 +891,26 @@ jobs:
           SAKURA_USER: ${{ vars.SAKURA_USER }}
         run: |
           ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST" 'test -d /home/rakudadou/www/smart-diet/equineris-program && test ! -L /home/rakudadou/www/smart-diet/equineris-program'
+          if test "$(git log -1 --format=%s)" = 'Fix final card navigation and restore reading space'; then
+            target="/home/rakudadou/www/smart-diet/equineris-program/week.html"
+            scp -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST:$target" /tmp/card-fix-before.html
+            python3 - <<'CARD_FIX_SCOPE'
+          from pathlib import Path
+          before=Path('/tmp/card-fix-before.html').read_text()
+          after=Path('program-preview/week.html').read_text()
+          pairs=[["height:clamp(200px,calc(100svh - 350px),720px);","height:clamp(240px,calc(100svh - 250px),820px);"],["document.getElementById('next').hidden=finished;","document.getElementById('next').hidden=current===cardOrder.length-1;"],["current=Math.max(0,Math.min(cardOrder.length-1,i));track.scrollLeft=cardStep()*current;update()","const target=Math.max(0,Math.min(cardOrder.length-1,i)),changed=target!==current;current=target;if(changed){track.children[current].scrollTop=0;window.scrollTo(0,0);}track.scrollLeft=cardStep()*current;update()"],["if(i!==current){current=i;update();}","if(i!==current)go(i);"]]
+          for old,new in pairs:
+              assert before.count(old)==1, ('Unexpected live match',old,before.count(old))
+              before=before.replace(old,new,1)
+          assert before==after, 'Unrelated live changes; refusing publication'
+          print('FINAL_CARD_FIX_ONLY_SCOPE_VERIFIED')
+          CARD_FIX_SCOPE
+            scp -i ~/.ssh/id_sakura -o BatchMode=yes program-preview/week.html "$SAKURA_USER@$SAKURA_HOST:$target"
+            curl -fsS --max-time 20 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html?week=2&verify=$GITHUB_SHA" -o /tmp/card-fix-published.html
+            cmp program-preview/week.html /tmp/card-fix-published.html
+            echo FINAL_CARD_FIX_LIVE_BYTES_VERIFIED
+            exit 0
+          fi
           if test "$(git log -1 --format=%s)" = 'Unify lesson card position size and scroll layout across twelve weeks'; then
             target="/home/rakudadou/www/smart-diet/equineris-program/week.html"
             scp -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST:$target" /tmp/card-before.html
@@ -1100,7 +1172,7 @@ jobs:
           done
           echo WEEK_CARD_RECORD_BUTTON_LIVE_VERIFIED
       - name: Verify live mobile navigation in Chromium
-        if: github.ref == 'refs/heads/main' && github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks' && github.event.head_commit.message != 'Improve Japanese reading layout across all program lessons' && github.event.head_commit.message != 'Unify lesson card position size and scroll layout across twelve weeks'
+        if: github.ref == 'refs/heads/main' && github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks' && github.event.head_commit.message != 'Improve Japanese reading layout across all program lessons' && github.event.head_commit.message != 'Unify lesson card position size and scroll layout across twelve weeks' && github.event.head_commit.message != 'Fix final card navigation and restore reading space'
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
           /tmp/program-test/node_modules/.bin/playwright install chromium
