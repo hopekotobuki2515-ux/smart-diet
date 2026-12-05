@@ -1354,20 +1354,32 @@ jobs:
           pattern=rb'// BEGIN APPROVED WEEK SEVEN 20261205\n[\s\S]*?// END APPROVED WEEK SEVEN 20261205\n'
           blocks=re.findall(pattern,after)
           prior=re.findall(pattern,before)
-          assert len(blocks)==1 and len(prior)==1 and blocks[0]!=prior[0], 'Expected exactly one changed week-seven block'
+          assert len(blocks)==1 and len(prior)==1, 'Expected exactly one week-seven block in both pages'
           assert after.replace(blocks[0],b'',1)==before.replace(prior[0],b'',1), 'Unrelated content changed; refusing publication'
           print('WEEK7_EXPANDED_ONLY_SCOPE_VERIFIED')
           WEEK7_SCOPE
             asset_dir="/home/rakudadou/www/smart-diet/equineris-program/week7-recipes"
             ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST" "mkdir -p '$asset_dir' && test ! -L '$asset_dir'"
+            if cmp -s /tmp/week7-before.html program-preview/week.html; then
+              for name in cod-shimeji-steam.png eggplant-pepper-ketchup.png; do
+                curl -fsS --retry 2 --max-time 30 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week7-recipes/$name?verify=$GITHUB_SHA" -o /tmp/week7-unchanged-image.png
+                cmp "program-preview/week7-recipes/$name" /tmp/week7-unchanged-image.png
+              done
+              name=atsuage-komatsuna-miso.png
+              scp -i ~/.ssh/id_sakura -o BatchMode=yes "program-preview/week7-recipes/$name" "$SAKURA_USER@$SAKURA_HOST:$asset_dir/$name.$GITHUB_SHA.tmp"
+              ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST" "mv '$asset_dir/$name.$GITHUB_SHA.tmp' '$asset_dir/$name'"
+            else
             scp -i ~/.ssh/id_sakura -o BatchMode=yes program-preview/week7-recipes/*.png "$SAKURA_USER@$SAKURA_HOST:$asset_dir/"
+            fi
             for f in program-preview/week7-recipes/*.png; do
               curl -fsS --retry 2 --max-time 30 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week7-recipes/$(basename "$f")?verify=$GITHUB_SHA" -o /tmp/week7-live-image.png
               cmp "$f" /tmp/week7-live-image.png
             done
             echo WEEK7_ALL_THREE_LIVE_IMAGES_VERIFIED
-            scp -i ~/.ssh/id_sakura -o BatchMode=yes program-preview/week.html "$SAKURA_USER@$SAKURA_HOST:$target.week7-$GITHUB_SHA.tmp"
-            ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST" "mv '$target.week7-$GITHUB_SHA.tmp' '$target'"
+            if ! cmp -s /tmp/week7-before.html program-preview/week.html; then
+              scp -i ~/.ssh/id_sakura -o BatchMode=yes program-preview/week.html "$SAKURA_USER@$SAKURA_HOST:$target.week7-$GITHUB_SHA.tmp"
+              ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST" "mv '$target.week7-$GITHUB_SHA.tmp' '$target'"
+            fi
             curl -fsS --retry 2 --max-time 30 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html?week=7&verify=$GITHUB_SHA" -o /tmp/week7-live.html
             cmp program-preview/week.html /tmp/week7-live.html
             echo WEEK7_EXPANDED_LIVE_BYTES_VERIFIED
