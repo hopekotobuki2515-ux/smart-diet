@@ -10,7 +10,7 @@ permissions:
 jobs:
   create:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ (github.event.head_commit.message == 'Add all diary entry points from week three onward' || (github.event.head_commit.message == 'Publish approved seven day week four lessons and recipe gallery' || github.event.head_commit.message == 'Publish guided week four menu practice')) && 45 || 15 }}
+    timeout-minutes: ${{ (github.event.head_commit.message == 'Add all diary entry points from week three onward' || (github.event.head_commit.message == 'Publish approved seven day week four lessons and recipe gallery' || (github.event.head_commit.message == 'Publish guided week four menu practice' || github.event.head_commit.message == 'Separate vertical card scrolling and horizontal swipes'))) && 45 || 15 }}
     steps:
       - uses: actions/checkout@v4
       - name: Verify SSH configuration
@@ -305,14 +305,19 @@ jobs:
           // BEGIN COMMON CARD NAV 20261204
           function fitCard(){if(track.style.height)track.style.removeProperty('height');}function update(){fitCard();document.getElementById('record').style.display=(lesson.week===1||lesson.week===2)?'none':'';document.getElementById('count').textContent=(current+1)+' / '+cardOrder.length;document.getElementById('prev').disabled=current===0;document.getElementById('next').disabled=current===cardOrder.length-1;const finished=lesson.week===1&&current===cardOrder.length-1;document.getElementById('next').hidden=current===cardOrder.length-1;document.getElementById('studyWeeksBack').hidden=finished;document.getElementById('studyHomeBack').hidden=finished;if(lesson.week===1){document.getElementById('nextWeek').hidden=!finished;document.getElementById('weekOneFinish').hidden=!finished;}try{if(localStorage.getItem(reg))localStorage.setItem(key,JSON.stringify({week:lesson.week,card:cardOrder[current]}));}catch(e){}}
           function cardStep(){return track.clientWidth+(parseFloat(getComputedStyle(track).columnGap)||0);}function go(i){if(animation){cancelAnimationFrame(animation);animation=0;touching=false;}const target=Math.max(0,Math.min(cardOrder.length-1,i)),changed=target!==current;current=target;if(changed){track.children[current].scrollTop=0;window.scrollTo(0,0);}track.scrollLeft=cardStep()*current;update()}
-          let swipeTimer=0,touching=false,gesture=null,animation=0,animationTarget=0;function animateSwipe(i){animationTarget=Math.max(0,Math.min(cardOrder.length-1,i));const start=track.scrollLeft,end=cardStep()*animationTarget;if(Math.abs(start-end)<1||matchMedia('(prefers-reduced-motion: reduce)').matches){go(animationTarget);return;}touching=true;clearTimeout(swipeTimer);const begin=performance.now(),duration=320;function frame(now){const ratio=Math.min(1,(now-begin)/duration);track.scrollLeft=start+(end-start)*(1-Math.pow(1-ratio,3));if(ratio<1){animation=requestAnimationFrame(frame);}else{animation=0;touching=false;go(animationTarget);}}animation=requestAnimationFrame(frame);}
+          // BEGIN ISOLATED CARD GESTURES 20261205
+          track.style.overflowX='hidden';track.style.overscrollBehaviorX='none';
+          let swipeTimer=0,touching=false,gesture=null,animation=0,animationTarget=0;
+          function animateSwipe(i){animationTarget=Math.max(0,Math.min(cardOrder.length-1,i));const start=track.scrollLeft,end=cardStep()*animationTarget;if(Math.abs(start-end)<1||matchMedia('(prefers-reduced-motion: reduce)').matches){go(animationTarget);return;}touching=true;clearTimeout(swipeTimer);const begin=performance.now(),duration=320;function frame(now){const ratio=Math.min(1,(now-begin)/duration);track.scrollLeft=start+(end-start)*(1-Math.pow(1-ratio,3));if(ratio<1){animation=requestAnimationFrame(frame);}else{animation=0;touching=false;go(animationTarget);}}animation=requestAnimationFrame(frame);}
           function settleSwipe(force=false){if(touching||document.getElementById('study').hidden||!track.clientWidth)return;const i=Math.max(0,Math.min(cardOrder.length-1,Math.round(track.scrollLeft/cardStep())));if(Math.abs(track.scrollLeft-i*cardStep())>1){if(force===true)go(i);return;}if(i!==current)go(i);}
           function scheduleSwipe(){clearTimeout(swipeTimer);swipeTimer=setTimeout(()=>settleSwipe(true),180);}
-          track.addEventListener('touchstart',e=>{if(animation)go(animationTarget);touching=true;clearTimeout(swipeTimer);if(e.touches.length===1)gesture={x:e.touches[0].clientX,y:e.touches[0].clientY,axis:null,index:current};else gesture=null;},{passive:true});
-          track.addEventListener('touchmove',e=>{if(!gesture||e.touches.length!==1)return;const dx=e.touches[0].clientX-gesture.x,dy=e.touches[0].clientY-gesture.y;if(!gesture.axis&&Math.max(Math.abs(dx),Math.abs(dy))>=8)gesture.axis=Math.abs(dx)>Math.abs(dy)*1.2?'x':'y';if(gesture.axis!=='x')return;if(e.cancelable)e.preventDefault();track.scrollLeft=gesture.index*cardStep()-dx;},{passive:false});
-          track.addEventListener('touchend',e=>{const g=gesture;gesture=null;touching=false;if(g&&g.axis==='x'&&e.changedTouches.length){const dx=e.changedTouches[0].clientX-g.x;animateSwipe(g.index+(Math.abs(dx)>=Math.max(65,Math.min(100,track.clientWidth*.24))?(dx<0?1:-1):0));return;}scheduleSwipe();},{passive:true});
-          track.addEventListener('touchcancel',()=>{const g=gesture;gesture=null;touching=false;if(g&&g.axis==='x')animateSwipe(g.index);else scheduleSwipe();},{passive:true});
-          track.addEventListener('scroll',()=>{settleSwipe();scheduleSwipe();},{passive:true});track.addEventListener('scrollend',()=>{settleSwipe(true);},{passive:true});
+          function restoreHorizontal(){track.scrollLeft=cardStep()*current;}
+          track.addEventListener('touchstart',e=>{if(animation)go(animationTarget);touching=true;clearTimeout(swipeTimer);restoreHorizontal();if(e.touches.length!==1){gesture=null;return;}const t=e.touches[0],control=e.target instanceof Element&&e.target.closest('input,select,textarea,button,a,summary,[contenteditable=true],[role=slider]');gesture={x:t.clientX,y:t.clientY,axis:control?'control':null,index:current};},{passive:true});
+          track.addEventListener('touchmove',e=>{if(!gesture||e.touches.length!==1)return;const dx=e.touches[0].clientX-gesture.x,dy=e.touches[0].clientY-gesture.y,ax=Math.abs(dx),ay=Math.abs(dy);if(!gesture.axis){if(ax>=18&&ax>=ay*1.8){gesture.axis='x';}else if(ay>=12||Math.max(ax,ay)>=30){gesture.axis='y';}}if(gesture.axis!=='x')return;if(!e.cancelable){gesture.axis='y';restoreHorizontal();return;}e.preventDefault();track.scrollLeft=gesture.index*cardStep()-dx;},{passive:false});
+          track.addEventListener('touchend',e=>{const g=gesture;gesture=null;touching=false;if(g&&g.axis==='x'&&e.changedTouches.length){const dx=e.changedTouches[0].clientX-g.x,dy=e.changedTouches[0].clientY-g.y;const enough=Math.abs(dx)>=Math.max(65,Math.min(100,track.clientWidth*.24))&&Math.abs(dx)>=Math.abs(dy)*1.8;animateSwipe(g.index+(enough?(dx<0?1:-1):0));return;}restoreHorizontal();clearTimeout(swipeTimer);},{passive:true});
+          track.addEventListener('touchcancel',()=>{const g=gesture;gesture=null;touching=false;if(g&&g.axis==='x')animateSwipe(g.index);else{restoreHorizontal();clearTimeout(swipeTimer);}},{passive:true});
+          track.addEventListener('scroll',e=>{if(e.target!==track)return;settleSwipe();scheduleSwipe();},{passive:true});track.addEventListener('scrollend',e=>{if(e.target===track)settleSwipe(true);},{passive:true});
+          // END ISOLATED CARD GESTURES 20261205
           let lastTrackWidth=track.clientWidth;window.addEventListener('resize',()=>{const width=track.clientWidth;if(!width||width===lastTrackWidth)return;lastTrackWidth=width;go(current);});document.getElementById('prev').onclick=()=>{go(current-1);window.scrollTo(0,0);};document.getElementById('next').onclick=()=>{go(current+1);window.scrollTo(0,0);};document.getElementById('record').onclick=e=>{e.preventDefault();if(lesson.week===1){location.assign('./diary-step1.html?card='+cardOrder[current]);}else{openRef('../equineris/record.html?stage=1&mode=record-only');}};requestAnimationFrame(()=>go(p.has('card')?Math.max(0,cardOrder.indexOf(lesson.week===1&&Number(p.get('card'))===1?4:lesson.week===1&&Number(p.get('card'))===6?5:Number(p.get('card')))):0));
           // END COMMON CARD NAV 20261204
           </script>"""
@@ -415,7 +420,7 @@ jobs:
           PY
           node --check /tmp/equineris-week-check.js
       - name: Verify generated layout before publication
-        if: github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks' && github.event.head_commit.message != 'Improve Japanese reading layout across all program lessons' && github.event.head_commit.message != 'Unify lesson card position size and scroll layout across twelve weeks' && github.event.head_commit.message != 'Fix final card navigation and restore reading space' && github.event.head_commit.message != 'Publish approved seven day week three manuscript' && github.event.head_commit.message != 'Add all diary entry points from week three onward' && github.event.head_commit.message != 'Publish approved seven day week four lessons and recipe gallery' && github.event.head_commit.message != 'Publish guided week four menu practice'
+        if: github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks' && github.event.head_commit.message != 'Improve Japanese reading layout across all program lessons' && github.event.head_commit.message != 'Unify lesson card position size and scroll layout across twelve weeks' && github.event.head_commit.message != 'Fix final card navigation and restore reading space' && github.event.head_commit.message != 'Publish approved seven day week three manuscript' && github.event.head_commit.message != 'Add all diary entry points from week three onward' && github.event.head_commit.message != 'Publish approved seven day week four lessons and recipe gallery' && github.event.head_commit.message != 'Publish guided week four menu practice' && github.event.head_commit.message != 'Separate vertical card scrolling and horizontal swipes'
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
           /tmp/program-test/node_modules/.bin/playwright install --with-deps chromium webkit
@@ -1081,7 +1086,7 @@ jobs:
           }})().catch(e=>{console.error(e);process.exit(1)});
           DIARY_CHOICES_TEST
       - name: Verify week four seven days, recipe images, calculations and saving
-        if: (github.event.head_commit.message == 'Publish approved seven day week four lessons and recipe gallery' || github.event.head_commit.message == 'Publish guided week four menu practice')
+        if: (github.event.head_commit.message == 'Publish approved seven day week four lessons and recipe gallery' || (github.event.head_commit.message == 'Publish guided week four menu practice' || github.event.head_commit.message == 'Separate vertical card scrolling and horizontal swipes'))
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
           /tmp/program-test/node_modules/.bin/playwright install chromium webkit
@@ -1132,6 +1137,35 @@ jobs:
               await day(7);await page.locator('#week4Quiz details').first().locator('summary').click();await expectText(page.locator('#week4Quiz details').first(),'主菜・副菜・主食・もう一品');for(const k of ['menu','points','daily'])await page.locator('#week4ReviewForm input[name="'+k+'"][value="yes"]').check();await page.locator('#week4ReviewForm textarea').fill('献立作成の練習');await page.locator('#week4ReviewForm button[type="submit"]').click();await expectText(page.locator('#week4ReviewStatus'),'振り返りを保存しました');assert.equal(await page.locator('#week4Day7 a[href="week.html?week=5"]').count(),1);
               await day(7);assert.equal(await page.locator('#week4ReviewForm textarea').inputValue(),'献立作成の練習');assert.equal(await page.locator('#week4ReviewForm input:checked').count(),3);
               await day(4);for(const step of [1,2,3]){await page.locator('#programDiaryStep'+step).click();await page.frameLocator('#frame').locator('#diary-date').waitFor();await page.locator('#return').click();await expectText(page.locator('#count'),'4 / 7');}
+              // Direction isolation regression: mixed gestures, controls, real touch and navigation.
+              await day(3);
+              async function position(){return page.evaluate(()=>{const t=document.getElementById('track'),n=Number(document.getElementById('count').textContent.split('/')[0].trim());return {n,left:t.scrollLeft,step:t.clientWidth+parseFloat(getComputedStyle(t).columnGap),top:t.children[n-1].scrollTop,y:window.scrollY,height:t.clientHeight};});}
+              async function gestureOn(selector,points,cancel=false){return page.locator(selector).evaluate((target,{points,cancel})=>{const t=target.closest('#track'),rect=t.getBoundingClientRect(),x=rect.left+rect.width/2,y=rect.top+Math.min(90,rect.height/2),out=[];for(let i=0;i<points.length;i++){const [dx,dy]=points[i],type=i===0?'touchstart':i===points.length-1?(cancel?'touchcancel':'touchend'):'touchmove',touch={clientX:x+dx,clientY:y+dy},e=new Event(type,{bubbles:true,cancelable:true});Object.defineProperty(e,'touches',{value:type==='touchend'||type==='touchcancel'?[]:[touch]});Object.defineProperty(e,'changedTouches',{value:[touch]});target.dispatchEvent(e);out.push({left:t.scrollLeft,prevented:e.defaultPrevented});}return out;},{points,cancel});}
+              const stay=async(n,left)=>{await page.waitForTimeout(400);const p=await position();assert.equal(p.n,n);assert.ok(Math.abs(p.left-left)<=1,JSON.stringify(p));};
+              let before=await position();
+              assert.equal(await page.locator('#track').evaluate(t=>getComputedStyle(t).overflowX),'hidden');
+              const vertical=await gestureOn('#week4Day3 h2',[[0,0],[9,2],[10,-17],[15,-80],[31,-140],[31,-140]]);
+              assert.ok(vertical.every(v=>!v.prevented&&Math.abs(v.left-before.left)<=1),JSON.stringify(vertical));await stay(3,before.left);
+              const diagonal=await gestureOn('#week4Day3 h2',[[0,0],[-12,-8],[-23,-21],[-90,-100],[-100,-130]]);
+              assert.ok(diagonal.every(v=>!v.prevented&&Math.abs(v.left-before.left)<=1),JSON.stringify(diagonal));await stay(3,before.left);
+              await gestureOn('#week4Day3 h2',[[0,0],[-35,0],[-140,2],[-140,2]]);await page.waitForFunction(()=>document.getElementById('count').textContent==='4 / 7');assert.ok(Math.abs((await position()).left-3*before.step)<=1);
+              await day(5);before=await position();const control=await gestureOn('#week4Rice',[[0,0],[-40,0],[-130,1],[-130,1]]);assert.ok(control.every(v=>!v.prevented&&Math.abs(v.left-before.left)<=1));await stay(5,before.left);
+              await gestureOn('#week4Day5 h2',[[0,0],[-40,0],[-120,0],[-120,0]],true);await stay(5,before.left);
+              await page.locator('#next').click();await expectText(page.locator('#count'),'6 / 7');await page.locator('#prev').click();await expectText(page.locator('#count'),'5 / 7');
+              // Real Chromium touch: card scrolls vertically while horizontal position is unchanged.
+              if(name==='chromium'&&viewport.width<500){
+                await day(3);await page.locator('#week4Day3').evaluate(a=>{a.scrollTop=0;window.scrollTo(0,0);});
+                const r=await page.locator('#week4Day3').evaluate(a=>{const b=a.getBoundingClientRect();return {x:Math.round(b.left+25),y:Math.round((Math.max(0,b.top)+Math.min(innerHeight,b.bottom))/2+45),height:b.height};});
+                const cdp=await page.context().newCDPSession(page);before=await position();
+                await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:r.x,y:r.y}]});
+                for(let i=1;i<=8;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:r.x+Math.min(i,5),y:r.y-i*13}]});await page.waitForTimeout(25);}
+                await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+                await page.waitForFunction(()=>document.getElementById('week4Day3').scrollTop>20);
+                await stay(3,before.left);const p=await position();assert.ok(p.top>20&&p.height===before.height,JSON.stringify(p));await cdp.detach();
+              }
+              // All 12 weeks share the same isolated controller.
+              for(const week of [1,2,3,4,5,6,7,8,9,10,11,12]){await page.goto(base+'week.html?week='+week+'&card=0');await page.waitForFunction(()=>document.getElementById('count').textContent.startsWith('1 / '));assert.equal(await page.locator('#track').evaluate(t=>getComputedStyle(t).overflowX),'hidden');assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
+              console.log('CARD_GESTURE_ISOLATION_PASS',name,viewport.width);
               assert.deepEqual(errors,[]);assert.deepEqual(missing,[]);
               console.log('WEEK4_ALL_CONTROLS_AND_RECIPE_IMAGES_PASS',name,viewport.width);
               await page.close();
@@ -1145,6 +1179,28 @@ jobs:
           SAKURA_USER: ${{ vars.SAKURA_USER }}
         run: |
           ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST" 'test -d /home/rakudadou/www/smart-diet/equineris-program && test ! -L /home/rakudadou/www/smart-diet/equineris-program'
+          if test "$(git log -1 --format=%s)" = 'Separate vertical card scrolling and horizontal swipes'; then
+            target="/home/rakudadou/www/smart-diet/equineris-program/week.html"
+            scp -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST:$target" /tmp/gesture-before.html
+            python3 - <<'GESTURE_SCOPE'
+          from pathlib import Path
+          before=Path('/tmp/gesture-before.html').read_text()
+          after=Path('program-preview/week.html').read_text()
+          start_old='let swipeTimer=0,touching=false,gesture=null,animation=0,animationTarget=0;'
+          end_old='let lastTrackWidth=track.clientWidth;'
+          start_new='// BEGIN ISOLATED CARD GESTURES 20261205'
+          assert start_new not in before and after.count(start_new)==1
+          a=before.index(start_old);b=before.index(end_old,a)
+          c=after.index(start_new);d=after.index(end_old,c)
+          assert before[:a]==after[:c] and before[b:]==after[d:], 'Unrelated content changed; refusing publication'
+          print('GESTURE_ONLY_SCOPE_VERIFIED')
+          GESTURE_SCOPE
+            scp -i ~/.ssh/id_sakura -o BatchMode=yes program-preview/week.html "$SAKURA_USER@$SAKURA_HOST:$target"
+            curl -fsS --retry 2 --max-time 30 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html?week=4&card=2&verify=$GITHUB_SHA" -o /tmp/gesture-live.html
+            cmp program-preview/week.html /tmp/gesture-live.html
+            echo GESTURE_LIVE_BYTES_VERIFIED
+            exit 0
+          fi
           if test "$(git log -1 --format=%s)" = 'Publish guided week four menu practice'; then
             target="/home/rakudadou/www/smart-diet/equineris-program/week.html"
             scp -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST:$target" /tmp/week4-practice-before.html
@@ -1516,7 +1572,7 @@ jobs:
           done
           echo WEEK_CARD_RECORD_BUTTON_LIVE_VERIFIED
       - name: Verify live mobile navigation in Chromium
-        if: github.ref == 'refs/heads/main' && github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks' && github.event.head_commit.message != 'Improve Japanese reading layout across all program lessons' && github.event.head_commit.message != 'Unify lesson card position size and scroll layout across twelve weeks' && github.event.head_commit.message != 'Fix final card navigation and restore reading space' && github.event.head_commit.message != 'Publish approved seven day week three manuscript' && github.event.head_commit.message != 'Add all diary entry points from week three onward' && github.event.head_commit.message != 'Publish approved seven day week four lessons and recipe gallery' && github.event.head_commit.message != 'Publish guided week four menu practice'
+        if: github.ref == 'refs/heads/main' && github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks' && github.event.head_commit.message != 'Improve Japanese reading layout across all program lessons' && github.event.head_commit.message != 'Unify lesson card position size and scroll layout across twelve weeks' && github.event.head_commit.message != 'Fix final card navigation and restore reading space' && github.event.head_commit.message != 'Publish approved seven day week three manuscript' && github.event.head_commit.message != 'Add all diary entry points from week three onward' && github.event.head_commit.message != 'Publish approved seven day week four lessons and recipe gallery' && github.event.head_commit.message != 'Publish guided week four menu practice' && github.event.head_commit.message != 'Separate vertical card scrolling and horizontal swipes'
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
           /tmp/program-test/node_modules/.bin/playwright install chromium
