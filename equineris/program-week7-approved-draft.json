@@ -14,8 +14,9 @@
     "foodMasterVerified": false,
     "appIntegrationVerified": false,
     "publicationVerified": false,
-    "note": "検索画像の実ファイル・利用条件未確認。代替画像への変更は未承認。このデータは本番に組み込まない。",
-    "pendingImageCount": 56
+    "note": "ユーザー指示により写真・イラスト56参照を削除。食品マスター照合、実装、公開検証は未完了。",
+    "pendingImageCount": 0,
+    "imagePolicy": "no-images-user-approved"
   },
   "days": [
     {
@@ -23,18 +24,6 @@
       "title": "調味料の種類と役割を知ろう",
       "sections": [
         {
-          "images": [
-            {
-              "query": "Japanese cooking basic seasonings salt sugar soy sauce miso mirin vinegar cooking oil arranged individually kitchen table",
-              "asset": null,
-              "status": "unverified-original-image"
-            },
-            {
-              "query": "Japanese cooking seasonings ginger garlic lemon sesame bonito kombu dashi ingredients overhead",
-              "asset": null,
-              "status": "unverified-original-image"
-            }
-          ],
           "heading": "調味料は何のために使うの？",
           "paragraphs": [
             "調味料には、食材のおいしさを引き出し、香りや食感を良くする働きがあります。",
@@ -221,48 +210,20 @@
           "cards": [
             {
               "heading": "砂糖・塩などの粉末",
-              "images": [
-                {
-                  "query": "砂糖 計量スプーン すり切り へら 正しい計量方法",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ],
               "text": "山盛りにすくった後、へらなどを使って表面を平らにします。これを「すり切り」といいます。"
             },
             {
               "heading": "しょうゆ・酢などの液体",
-              "images": [
-                {
-                  "query": "しょうゆ 液体調味料 大さじ 計量スプーン 正しい量り方",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ],
               "text": "スプーンを水平に持ち、こぼれない程度に縁まで満たします。"
             },
             {
               "heading": "みそ・マヨネーズなど",
-              "images": [
-                {
-                  "query": "味噌 計量スプーン すり切り 計量方法",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ],
               "text": "スプーンの中に隙間ができないように入れ、表面をならします。"
             }
           ]
         },
         {
           "heading": "キッチンスケールの使い方",
-          "images": [
-            {
-              "query": "digital kitchen scale small white bowl measuring cooking ingredients grams tare function",
-              "asset": null,
-              "status": "unverified-original-image"
-            }
-          ],
           "steps": [
             "キッチンスケールに容器を置く。",
             "表示を0gに戻す。",
@@ -280,18 +241,6 @@
       "sections": [
         {
           "heading": "調味料にもエネルギーがある",
-          "images": [
-            {
-              "query": "fresh green vegetable salad without dressing white bowl",
-              "asset": null,
-              "status": "unverified-original-image"
-            },
-            {
-              "query": "fresh vegetable salad with mayonnaise dressing close up",
-              "asset": null,
-              "status": "unverified-original-image"
-            }
-          ],
           "paragraphs": [
             "野菜サラダは比較的エネルギー量を抑えやすい料理ですが、マヨネーズやドレッシングをたくさん使うと、料理全体のエネルギー量は増加します。",
             "食材の点数だけではなく、調味料の点数も把握することが重要です。"
@@ -492,18 +441,6 @@
         },
         {
           "heading": "4人分の料理を作った場合",
-          "images": [
-            {
-              "query": "Japanese large frying pan stir fried mixed vegetables family four servings",
-              "asset": null,
-              "status": "unverified-original-image"
-            },
-            {
-              "query": "Japanese stir fried vegetables divided into four individual small plates",
-              "asset": null,
-              "status": "unverified-original-image"
-            }
-          ],
           "paragraphs": [
             "例えば、4人分の野菜炒めにサラダ油を大さじ2杯使用したとします。"
           ],
@@ -540,18 +477,6 @@
       "sections": [
         {
           "heading": "砂糖の使い方",
-          "images": [
-            {
-              "query": "Japanese white sugar in ceramic bowl with measuring spoon",
-              "asset": null,
-              "status": "unverified-original-image"
-            },
-            {
-              "query": "raw pumpkin onion carrot sweet potato vegetables on kitchen table",
-              "asset": null,
-              "status": "unverified-original-image"
-            }
-          ],
           "paragraphs": [
             "砂糖は料理に甘味を加えるだけでなく、酸味や塩味を和らげるためにも使用されます。",
             "煮物や卵焼き、照り焼きなどに使われますが、食材そのものの甘味を利用することで、砂糖の使用量を調整できます。",
@@ -560,18 +485,6 @@
         },
         {
           "heading": "みりんの使い方",
-          "images": [
-            {
-              "query": "Japanese hon mirin golden cooking seasoning small glass bowl",
-              "asset": null,
-              "status": "unverified-original-image"
-            },
-            {
-              "query": "Japanese teriyaki grilled fish glossy surface mirin cooking",
-              "asset": null,
-              "status": "unverified-original-image"
-            }
-          ],
           "paragraphs": [
             "本みりんには甘味をつける、料理に照りを出す、風味を加えるなどの働きがあります。",
             "砂糖とみりんを両方使用すると、甘味に関わるエネルギー量が増えるため、必要量を確認しましょう。",
@@ -580,18 +493,6 @@
         },
         {
           "heading": "油の使い方",
-          "images": [
-            {
-              "query": "Japanese vegetable cooking oil in clear glass bottle",
-              "asset": null,
-              "status": "unverified-original-image"
-            },
-            {
-              "query": "olive oil sesame oil butter mayonnaise cooking ingredients small dishes",
-              "asset": null,
-              "status": "unverified-original-image"
-            }
-          ],
           "paragraphs": [
             "油はエネルギー量が多い一方で、身体に必要な脂肪酸の供給源にもなります。また、脂溶性ビタミンの吸収にも関係します。",
             "完全に取り除くのではなく、適切な量を使うことが大切です。"
@@ -602,26 +503,12 @@
               {
                 "label": "大さじ1杯",
                 "kcal": 111,
-                "points": 1.39,
-                "images": [
-                  {
-                    "query": "one tablespoon vegetable cooking oil in stainless steel tablespoon white background",
-                    "asset": null,
-                    "status": "unverified-original-image"
-                  }
-                ]
+                "points": 1.39
               },
               {
                 "label": "小さじ1杯",
                 "kcal": 37,
-                "points": 0.46,
-                "images": [
-                  {
-                    "query": "one small teaspoon golden vegetable cooking oil white background",
-                    "asset": null,
-                    "status": "unverified-original-image"
-                  }
-                ]
+                "points": 0.46
               }
             ],
             "differenceKcal": 74,
@@ -633,46 +520,18 @@
           "cards": [
             {
               "heading": "蒸す",
-              "images": [
-                {
-                  "query": "Japanese steamed chicken breast and colorful vegetables bamboo steamer",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ],
               "text": "油を加えずに食材を加熱することができます。"
             },
             {
               "heading": "煮る",
-              "images": [
-                {
-                  "query": "Japanese simmered vegetables in light dashi broth home cooking",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ],
               "text": "だしや食材のうま味を利用して調理します。"
             },
             {
               "heading": "焼く",
-              "images": [
-                {
-                  "query": "chicken and vegetables cooked in nonstick frying pan home cooking",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ],
               "text": "フッ素樹脂加工などのフライパンを活用すると、少ない油でも調理しやすくなります。"
             },
             {
               "heading": "電子レンジを使う",
-              "images": [
-                {
-                  "query": "microwave steamed broccoli carrots vegetables heatproof glass container kitchen",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ],
               "text": "油を使わずに野菜の下ごしらえができます。"
             }
           ]
@@ -685,23 +544,6 @@
       "title": "塩・しょうゆ・みその上手な使い方",
       "sections": [
         {
-          "images": [
-            {
-              "query": "Japanese table salt in small white ceramic dish",
-              "asset": null,
-              "status": "unverified-original-image"
-            },
-            {
-              "query": "Japanese dark soy sauce in small ceramic bowl",
-              "asset": null,
-              "status": "unverified-original-image"
-            },
-            {
-              "query": "Japanese miso paste in wooden bowl",
-              "asset": null,
-              "status": "unverified-original-image"
-            }
-          ],
           "heading": "エネルギーが少なくても注意が必要",
           "paragraphs": [
             "塩にはエネルギーがありません。しょうゆも油と比較するとエネルギー量は少なくなります。",
@@ -772,81 +614,32 @@
           "cards": [
             {
               "heading": "① だしを活用する",
-              "images": [
-                {
-                  "query": "Japanese kombu dried kelp and bonito flakes dried shiitake dashi soup stock ingredients",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ],
               "text": "昆布、かつお節、干ししいたけなどのうま味を利用します。顆粒だしは食塩量も確認しましょう。"
             },
             {
               "heading": "② 酸味を利用する",
-              "images": [
-                {
-                  "query": "fresh lemon wedges and small bowl rice vinegar Japanese cooking",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ],
               "text": "酢やレモンを使うと、さっぱりとした味わいになります。"
             },
             {
               "heading": "③ 香味野菜を使う",
-              "images": [
-                {
-                  "query": "fresh ginger garlic green onions shiso Japanese aromatic vegetables",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ],
               "text": "しょうが、にんにく、ねぎ、大葉などで香りを加えます。"
             },
             {
               "heading": "④ 香辛料を使う",
-              "images": [
-                {
-                  "query": "black pepper curry powder chili flakes spices small dishes",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ],
               "text": "こしょうやカレー粉などを利用して、味に変化をつけます。"
             },
             {
               "heading": "⑤ かけるより、少量つける",
-              "images": [
-                {
-                  "query": "Japanese sashimi with small separate soy sauce dipping dish",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ],
               "text": "しょうゆなどは小皿に取り分け、必要な量だけ使います。"
             },
             {
               "heading": "⑥ 汁を飲み干さない",
-              "images": [
-                {
-                  "query": "Japanese ramen bowl with noodles eaten and broth remaining",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ],
               "text": "ラーメンやうどんなどの汁を残すことで、食塩摂取量を抑えられます。"
             }
           ]
         },
         {
           "heading": "市販の調味料の栄養成分表示を確認する",
-          "images": [
-            {
-              "query": "日本 しょうゆ ボトル 裏面 栄養成分表示 食塩相当量",
-              "asset": null,
-              "status": "unverified-original-image"
-            }
-          ],
           "labelExample": {
             "unit": "大さじ1杯あたり",
             "values": [
@@ -892,13 +685,6 @@
         {
           "title": "鶏むね肉の照り焼き",
           "caption": "甘味とうま味を組み合わせる",
-          "images": [
-            {
-              "query": "Japanese teriyaki chicken breast sliced glazed sesame white ceramic plate home cooked healthy",
-              "asset": null,
-              "status": "unverified-original-image"
-            }
-          ],
           "servings": 1,
           "ingredients": [
             [
@@ -931,35 +717,11 @@
             "鶏肉を中心まで十分に加熱する。",
             "合わせ調味料を加えて全体に絡める。"
           ],
-          "stepImages": [
-            {
-              "query": "raw chicken breast cut into bite size pieces on cutting board",
-              "asset": null,
-              "status": "unverified-original-image"
-            },
-            {
-              "query": "soy sauce mirin sugar mixed in small bowl",
-              "asset": null,
-              "status": "unverified-original-image"
-            },
-            {
-              "query": "chicken breast teriyaki sauce cooking in frying pan",
-              "asset": null,
-              "status": "unverified-original-image"
-            }
-          ],
           "expandable": true
         },
         {
           "title": "きゅうりとわかめの酢の物",
           "caption": "酸味を活用する",
-          "images": [
-            {
-              "query": "Japanese cucumber wakame seaweed sunomono vinegar salad small white bowl",
-              "asset": null,
-              "status": "unverified-original-image"
-            }
-          ],
           "servings": 1,
           "ingredients": [
             [
@@ -991,35 +753,11 @@
             "酢、砂糖、しょうゆを混ぜ合わせる。",
             "食材と調味料を和える。"
           ],
-          "stepImages": [
-            {
-              "query": "thinly sliced Japanese cucumber on cutting board",
-              "asset": null,
-              "status": "unverified-original-image"
-            },
-            {
-              "query": "rehydrated wakame seaweed in bowl",
-              "asset": null,
-              "status": "unverified-original-image"
-            },
-            {
-              "query": "Japanese cucumber wakame vinegar salad mixing bowl",
-              "asset": null,
-              "status": "unverified-original-image"
-            }
-          ],
           "expandable": true
         },
         {
           "title": "豚肉と野菜のしょうが炒め",
           "caption": "香味野菜を活用する",
-          "images": [
-            {
-              "query": "Japanese pork cabbage carrot ginger stir fry on white plate",
-              "asset": null,
-              "status": "unverified-original-image"
-            }
-          ],
           "servings": 1,
           "ingredients": [
             [
@@ -1061,23 +799,6 @@
             "豚肉を炒め、野菜を加えて十分に加熱する。",
             "しょうが、しょうゆ、みりんを加えて仕上げる。"
           ],
-          "stepImages": [
-            {
-              "query": "sliced pork cabbage carrot prepared ingredients Japanese cooking",
-              "asset": null,
-              "status": "unverified-original-image"
-            },
-            {
-              "query": "fresh ginger grated on Japanese ceramic grater",
-              "asset": null,
-              "status": "unverified-original-image"
-            },
-            {
-              "query": "Japanese pork cabbage carrot stir fry in frying pan",
-              "asset": null,
-              "status": "unverified-original-image"
-            }
-          ],
           "expandable": true
         }
       ],
@@ -1088,86 +809,37 @@
             {
               "heading": "和風",
               "text": "だし＋しょうゆ",
-              "caption": "煮物・おひたし",
-              "images": [
-                {
-                  "query": "Japanese simmered daikon vegetables nimono",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ]
+              "caption": "煮物・おひたし"
             },
             {
               "heading": "甘辛",
               "text": "しょうゆ＋みりん",
-              "caption": "照り焼き",
-              "images": [
-                {
-                  "query": "Japanese teriyaki grilled salmon",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ]
+              "caption": "照り焼き"
             },
             {
               "heading": "さっぱり",
               "text": "酢＋しょうゆ",
-              "caption": "酢の物",
-              "images": [
-                {
-                  "query": "Japanese cucumber vinegar sunomono dish",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ]
+              "caption": "酢の物"
             },
             {
               "heading": "中華風",
               "text": "ごま油＋しょうが",
-              "caption": "炒め物",
-              "images": [
-                {
-                  "query": "Chinese style sesame oil ginger vegetable stir fry",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ]
+              "caption": "炒め物"
             },
             {
               "heading": "洋風",
               "text": "オリーブ油＋レモン＋こしょう",
-              "caption": "サラダ・魚料理",
-              "images": [
-                {
-                  "query": "grilled white fish lemon olive oil black pepper plate",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ]
+              "caption": "サラダ・魚料理"
             },
             {
               "heading": "カレー風味",
               "text": "カレー粉＋にんにく",
-              "caption": "肉・野菜料理",
-              "images": [
-                {
-                  "query": "Japanese curry powder garlic chicken vegetable saute",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ]
+              "caption": "肉・野菜料理"
             },
             {
               "heading": "みそ風味",
               "text": "みそ＋みりん",
-              "caption": "焼き物・煮物",
-              "images": [
-                {
-                  "query": "Japanese miso glazed grilled fish misoyaki",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ]
+              "caption": "焼き物・煮物"
             }
           ]
         }
@@ -1187,13 +859,6 @@
           "meals": [
             {
               "title": "朝食",
-              "images": [
-                {
-                  "query": "Japanese breakfast rice natto fried egg miso soup traditional home breakfast tray",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ],
               "menu": "ごはん・目玉焼き・納豆・みそ汁",
               "seasonings": [
                 [
@@ -1214,13 +879,6 @@
             },
             {
               "title": "昼食",
-              "images": [
-                {
-                  "query": "Japanese healthy lunch grilled chicken rice fresh vegetable salad lunch set on wooden table",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ],
               "menu": "ごはん・鶏肉のソテー・野菜サラダ",
               "seasonings": [
                 [
@@ -1241,13 +899,6 @@
             },
             {
               "title": "夕食",
-              "images": [
-                {
-                  "query": "Japanese dinner grilled fish simmered pumpkin spinach ohitashi and rice healthy home cooked meal tray",
-                  "asset": null,
-                  "status": "unverified-original-image"
-                }
-              ],
               "menu": "ごはん・焼き魚・かぼちゃの煮物・おひたし",
               "seasonings": [
                 [
@@ -1351,18 +1002,6 @@
       },
       "summary": {
         "heading": "第7週のまとめ",
-        "images": [
-          {
-            "query": "Japanese home cooked balanced meal grilled fish vegetables rice miso soup beautifully arranged natural daylight",
-            "asset": null,
-            "status": "unverified-original-image"
-          },
-          {
-            "query": "Japanese home cooking colorful fresh vegetables seasonings measuring spoons kitchen counter",
-            "asset": null,
-            "status": "unverified-original-image"
-          }
-        ],
         "paragraphs": [
           "ダイエットを長く続けていくためには、食事を楽しむことも大切です。",
           "調味料を極端に減らし、味気のない食事を続ける必要はありません。何を、どのくらい使っているのかを知り、必要に応じて自分で調整できるようになることが今週の目的です。",
