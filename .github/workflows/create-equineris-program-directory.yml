@@ -10,7 +10,7 @@ permissions:
 jobs:
   create:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ (github.event.head_commit.message == 'Add all diary entry points from week three onward' || (github.event.head_commit.message == 'Publish approved seven day week four lessons and recipe gallery' || (github.event.head_commit.message == 'Publish guided week four menu practice' || github.event.head_commit.message == 'Separate vertical card scrolling and horizontal swipes'))) && 45 || 15 }}
+    timeout-minutes: ${{ (github.event.head_commit.message == 'Publish week five through seven practical lessons' || github.event.head_commit.message == 'Add all diary entry points from week three onward' || (github.event.head_commit.message == 'Publish approved seven day week four lessons and recipe gallery' || (github.event.head_commit.message == 'Publish guided week four menu practice' || github.event.head_commit.message == 'Separate vertical card scrolling and horizontal swipes'))) && 45 || 15 }}
     steps:
       - uses: actions/checkout@v4
       - name: Verify SSH configuration
@@ -342,6 +342,12 @@ jobs:
           assert week4_source.startswith("// BEGIN APPROVED WEEK FOUR 20261205\n") and week4_source.endswith("// END APPROVED WEEK FOUR 20261205\n")
           assert js.count(week3_marker)==1 and "// BEGIN APPROVED WEEK FOUR 20261205" not in js
           js=js.replace(week3_marker,week4_source+week3_marker,1)
+          week5_source=Path("equineris/program-week5-approved.js").read_text()
+          week67_source=Path("equineris/program-week6-7.js").read_text()
+          assert week5_source.startswith("// BEGIN APPROVED WEEK FIVE 20261205\n") and week5_source.endswith("// END APPROVED WEEK FIVE 20261205\n")
+          assert week67_source.startswith("// BEGIN WEEK SIX AND SEVEN 20261205\n") and week67_source.endswith("// END WEEK SIX AND SEVEN 20261205\n")
+          assert js.count(week3_marker)==1
+          js=js.replace(week3_marker,week5_source+week67_source+week3_marker,1)
           import shutil,hashlib
           image_hashes={
            "egg.jpg":"d88c59d4943a7a340213da8526d2886cfb84aa131316c89973ccf869f784f506",
@@ -420,7 +426,7 @@ jobs:
           PY
           node --check /tmp/equineris-week-check.js
       - name: Verify generated layout before publication
-        if: github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks' && github.event.head_commit.message != 'Improve Japanese reading layout across all program lessons' && github.event.head_commit.message != 'Unify lesson card position size and scroll layout across twelve weeks' && github.event.head_commit.message != 'Fix final card navigation and restore reading space' && github.event.head_commit.message != 'Publish approved seven day week three manuscript' && github.event.head_commit.message != 'Add all diary entry points from week three onward' && github.event.head_commit.message != 'Publish approved seven day week four lessons and recipe gallery' && github.event.head_commit.message != 'Publish guided week four menu practice' && github.event.head_commit.message != 'Separate vertical card scrolling and horizontal swipes'
+        if: github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks' && github.event.head_commit.message != 'Improve Japanese reading layout across all program lessons' && github.event.head_commit.message != 'Unify lesson card position size and scroll layout across twelve weeks' && github.event.head_commit.message != 'Fix final card navigation and restore reading space' && github.event.head_commit.message != 'Publish approved seven day week three manuscript' && github.event.head_commit.message != 'Add all diary entry points from week three onward' && github.event.head_commit.message != 'Publish approved seven day week four lessons and recipe gallery' && github.event.head_commit.message != 'Publish guided week four menu practice' && github.event.head_commit.message != 'Separate vertical card scrolling and horizontal swipes' && github.event.head_commit.message != 'Publish week five through seven practical lessons'
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
           /tmp/program-test/node_modules/.bin/playwright install --with-deps chromium webkit
@@ -1086,7 +1092,7 @@ jobs:
           }})().catch(e=>{console.error(e);process.exit(1)});
           DIARY_CHOICES_TEST
       - name: Verify week four seven days, recipe images, calculations and saving
-        if: (github.event.head_commit.message == 'Publish approved seven day week four lessons and recipe gallery' || (github.event.head_commit.message == 'Publish guided week four menu practice' || github.event.head_commit.message == 'Separate vertical card scrolling and horizontal swipes'))
+        if: (github.event.head_commit.message == 'Publish week five through seven practical lessons' || github.event.head_commit.message == 'Publish approved seven day week four lessons and recipe gallery' || (github.event.head_commit.message == 'Publish guided week four menu practice' || github.event.head_commit.message == 'Separate vertical card scrolling and horizontal swipes'))
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
           /tmp/program-test/node_modules/.bin/playwright install chromium webkit
@@ -1172,6 +1178,60 @@ jobs:
             }finally{await browser.close();}
           }})().catch(e=>{console.error(e);process.exit(1)});
           WEEK4_TEST
+      - name: Verify weeks five through seven before publication
+        if: github.event.head_commit.message == 'Publish week five through seven practical lessons'
+        run: |
+          npm install --no-save --prefix /tmp/program-test playwright
+          /tmp/program-test/node_modules/.bin/playwright install chromium webkit
+          if ! node -e "(async()=>{for(const type of ['chromium','webkit']){const b=await require('/tmp/program-test/node_modules/playwright')[type].launch();await b.close();}})().catch(e=>{console.error(e.message);process.exit(1)})"; then
+            /tmp/program-test/node_modules/.bin/playwright install-deps chromium webkit
+          fi
+          mkdir -p /tmp/week567-site/smart-diet
+          ln -s "$PWD/program-preview" /tmp/week567-site/smart-diet/equineris-program
+          ln -s "$PWD/equineris" /tmp/week567-site/smart-diet/equineris
+          ln -s "$PWD/food-master.json" /tmp/week567-site/smart-diet/food-master.json
+          ln -s "$PWD/food-search.html" /tmp/week567-site/smart-diet/food-search.html
+          python3 -m http.server 8123 --directory /tmp/week567-site >/tmp/week567-preview.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for n in {1..20}; do curl -fsS http://127.0.0.1:8123/smart-diet/equineris-program/week.html >/dev/null && break; sleep 1; done
+          node <<'WEEK567_TEST'
+          const {chromium,webkit}=require('/tmp/program-test/node_modules/playwright'),assert=require('node:assert/strict');
+          const base='http://127.0.0.1:8123/smart-diet/equineris-program/';
+          (async()=>{for(const [engine,viewport] of [[webkit,{width:393,height:650}],[chromium,{width:320,height:568}],[chromium,{width:1280,height:800}]]){
+            const browser=await engine.launch();try{
+              const page=await browser.newPage({viewport,isMobile:viewport.width<500,hasTouch:viewport.width<500}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+              const go=async(w,d)=>{await page.goto(base+'week.html?week='+w+'&card='+(d-1));await page.waitForFunction(d=>document.getElementById('count').textContent===d+' / 7',d);};
+              for(const w of [5,6,7]){
+                await go(w,1);
+                assert.equal(await page.locator('#track>article').count(),7);
+                assert.equal(await page.locator('#programDiaryChoices a').count(),3);
+                assert.equal(await page.locator('#record').isVisible(),false);
+                for(let d=1;d<=7;d++){
+                  const card=page.locator('#week'+w+'Day'+d);
+                  assert.equal(await card.locator('.program-day').textContent(),'DAY '+d);
+                  assert.ok((await card.textContent()).includes('今日の実践'));
+                  assert.ok(await card.evaluate(a=>a.scrollWidth<=a.clientWidth+2));
+                  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+                  const geom=await card.evaluate(a=>{const r=a.getBoundingClientRect(),t=a.parentElement.getBoundingClientRect();return {x:r.x-t.x,w:r.width-t.width,h:r.height-t.height};});
+                  assert.ok(Math.abs(geom.x)<=2&&Math.abs(geom.w)<=2&&Math.abs(geom.h)<=2,JSON.stringify({w,d,geom}));
+                  await card.evaluate(a=>a.scrollTop=a.scrollHeight);
+                  if(d<7){await page.locator('#next').click();await page.waitForFunction(d=>document.getElementById('count').textContent===d+' / 7',d+1);}
+                }
+                assert.equal(await page.locator('#week'+w+'Day7 a[href="week.html?week='+(w+1)+'"]').count(),1);
+                if(w>=6){const review=page.locator('#week'+w+'Review');await review.locator('textarea').fill('続けたい工夫');await review.locator('button').click();assert.ok((await review.textContent()).includes('振り返りを保存しました。'));await go(w,7);assert.equal(await review.locator('textarea').inputValue(),'続けたい工夫');}
+              }
+              await go(5,1);assert.ok((await page.locator('#week5DailyExample').textContent()).includes('1,200kcal'));
+              await page.locator('#week5Quiz1 input[value="21"]').check();assert.ok((await page.locator('#week5Quiz1').textContent()).includes('正解です！'));
+              await go(5,2);assert.equal(await page.locator('#week5Converted').textContent(),'9.75点');
+              await page.locator('#week5Kcal').fill('640');assert.equal(await page.locator('#week5Converted').textContent(),'8点');
+              await page.locator('#week5Kcal').fill('-1');assert.equal(await page.locator('#week5Converted').textContent(),'エネルギー量を入力してください');
+              await go(5,6);await page.locator('#week5Target').selectOption('21');await page.locator('#week5Consumed').fill('13.75');assert.ok((await page.locator('#week5Day6').textContent()).includes('残り 7.25点'));
+              for(const step of [1,2,3]){await page.locator('#programDiaryStep'+step).click();await page.frameLocator('#frame').locator('#diary-date').waitFor();await page.locator('#return').click();assert.equal(await page.locator('#count').textContent(),'6 / 7');}
+              assert.deepEqual(errors,[]);console.log('WEEK567_PREVIEW_PASS',engine.name(),viewport.width);await page.close();
+            }finally{await browser.close();}
+          }})().catch(e=>{console.error(e);process.exit(1)});
+          WEEK567_TEST
       - name: Publish only the separate program directory
         if: github.ref == 'refs/heads/main'
         env:
@@ -1179,6 +1239,27 @@ jobs:
           SAKURA_USER: ${{ vars.SAKURA_USER }}
         run: |
           ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST" 'test -d /home/rakudadou/www/smart-diet/equineris-program && test ! -L /home/rakudadou/www/smart-diet/equineris-program'
+          if test "$(git log -1 --format=%s)" = 'Publish week five through seven practical lessons'; then
+            target="/home/rakudadou/www/smart-diet/equineris-program/week.html"
+            scp -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST:$target" /tmp/week567-before.html
+            python3 - <<'WEEK567_SCOPE'
+          from pathlib import Path
+          before=Path('/tmp/week567-before.html').read_bytes()
+          after=Path('program-preview/week.html').read_bytes()
+          restored=after
+          for source in ['equineris/program-week5-approved.js','equineris/program-week6-7.js']:
+              block=Path(source).read_bytes()
+              assert restored.count(block)==1 and block not in before, source
+              restored=restored.replace(block,b'',1)
+          assert restored==before, 'Unrelated content changed; refusing publication'
+          print('WEEK567_ONLY_SCOPE_VERIFIED')
+          WEEK567_SCOPE
+            scp -i ~/.ssh/id_sakura -o BatchMode=yes program-preview/week.html "$SAKURA_USER@$SAKURA_HOST:$target"
+            curl -fsS --retry 2 --max-time 30 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html?week=5&verify=$GITHUB_SHA" -o /tmp/week567-live.html
+            cmp program-preview/week.html /tmp/week567-live.html
+            echo WEEK567_LIVE_BYTES_VERIFIED
+            exit 0
+          fi
           if test "$(git log -1 --format=%s)" = 'Separate vertical card scrolling and horizontal swipes'; then
             target="/home/rakudadou/www/smart-diet/equineris-program/week.html"
             scp -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST:$target" /tmp/gesture-before.html
@@ -1572,7 +1653,7 @@ jobs:
           done
           echo WEEK_CARD_RECORD_BUTTON_LIVE_VERIFIED
       - name: Verify live mobile navigation in Chromium
-        if: github.ref == 'refs/heads/main' && github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks' && github.event.head_commit.message != 'Improve Japanese reading layout across all program lessons' && github.event.head_commit.message != 'Unify lesson card position size and scroll layout across twelve weeks' && github.event.head_commit.message != 'Fix final card navigation and restore reading space' && github.event.head_commit.message != 'Publish approved seven day week three manuscript' && github.event.head_commit.message != 'Add all diary entry points from week three onward' && github.event.head_commit.message != 'Publish approved seven day week four lessons and recipe gallery' && github.event.head_commit.message != 'Publish guided week four menu practice' && github.event.head_commit.message != 'Separate vertical card scrolling and horizontal swipes'
+        if: github.ref == 'refs/heads/main' && github.event.head_commit.message != 'Publish verified DAY2 paragraph-only deletion' && github.event.head_commit.message != 'Publish approved purpose text only' && github.event.head_commit.message != 'Publish approved seven DAY week one manuscript' && github.event.head_commit.message != 'Publish approved week two manuscript and goal controls' && github.event.head_commit.message != 'Publish corrected week two chewing guidance' && github.event.head_commit.message != 'Temporarily hide program related textbook links' && github.event.head_commit.message != 'Publish requested week two DAY1 sentence deletion' && github.event.head_commit.message != 'Fix isolated character line wrapping across twelve program weeks' && github.event.head_commit.message != 'Improve Japanese reading layout across all program lessons' && github.event.head_commit.message != 'Unify lesson card position size and scroll layout across twelve weeks' && github.event.head_commit.message != 'Fix final card navigation and restore reading space' && github.event.head_commit.message != 'Publish approved seven day week three manuscript' && github.event.head_commit.message != 'Add all diary entry points from week three onward' && github.event.head_commit.message != 'Publish approved seven day week four lessons and recipe gallery' && github.event.head_commit.message != 'Publish guided week four menu practice' && github.event.head_commit.message != 'Separate vertical card scrolling and horizontal swipes' && github.event.head_commit.message != 'Publish week five through seven practical lessons'
         run: |
           npm install --no-save --prefix /tmp/program-test playwright
           /tmp/program-test/node_modules/.bin/playwright install chromium
