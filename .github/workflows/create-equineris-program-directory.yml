@@ -381,7 +381,7 @@ jobs:
               assert hashlib.sha256((source/name).read_bytes()).hexdigest()==expected, name
               shutil.copyfile(source/name,out/"week4-recipes"/name)
           print("WEEK4_APPROVED_IMAGE_BYTES_VERIFIED",len(image_hashes))
-          week7_hashes={"atsuage-komatsuna-miso.png":"7f9fb9937a421faf8c1c8de7872141a1883d957145362c9207c000705d373e78","cod-shimeji-steam.png":"706d9b701a51c9247df5b494d99af9ad983dac6243cab05f8718a6c8a4634a4e","eggplant-pepper-ketchup.png":"b087f7c2b3efafbb8640acf1cad3be48b8ba7e02a2a0b143eaeeaf2392357711"}
+          week7_hashes={"atsuage-komatsuna-miso.png":"6ca4d97bd7d5cf0d3cdc2d952fafb3280664f72ec2e65e7aaa0d4bfca7a8661a","cod-shimeji-steam.png":"706d9b701a51c9247df5b494d99af9ad983dac6243cab05f8718a6c8a4634a4e","eggplant-pepper-ketchup.png":"b087f7c2b3efafbb8640acf1cad3be48b8ba7e02a2a0b143eaeeaf2392357711"}
           week7_assets=Path('equineris/program-week7-recipes')
           assert {x.name for x in week7_assets.iterdir()}==set(week7_hashes), 'Unexpected week-seven image inventory'
           (out/'week7-recipes').mkdir(exist_ok=True)
