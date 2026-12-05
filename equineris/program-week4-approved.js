@@ -57,7 +57,38 @@ if(lesson.week===4){
  heading(d2,'第1群から第3群を確保しましょう');para(d2,'減量中であっても、身体に必要なたんぱく質やビタミン、ミネラルなどを摂取することは大切です。SMART Dietでは、第1群から第3群を確保し、主に第4群の点数を調整します。毎食同じ配分にする必要はありません。1日全体で考えていきましょう。');para(d2,'なお、15点・21点は教材上の基本設定であり、実際に必要なエネルギー量は個人によって異なります。');targetPanel(d2,'week4Target');
  // DAY3
  heading(d3,'身近な食品の1点重量');const ref=panel(d3,'食品マスターを活用する','week4Examples'),refStatus=result(ref,'week4ExampleStatus','食品マスターを読み込んでいます。');master.then(foods=>{if(!foods){refStatus.textContent='食品マスターを読み込めませんでした。';return;}const rows=exampleNames.map(n=>foods.find(f=>f.name===n));if(rows.some(f=>!f)){refStatus.textContent='一部の食品を確認できませんでした。';return;}for(let g=1;g<=4;g++){const h=add(ref,'strong','第'+g+'群');h.style.borderLeft='5px solid '+colors[g-1];h.style.paddingLeft='8px';table(ref,[['食品名','1点重量'],...rows.filter(f=>f.group==='第'+g+'群').map(f=>[label(f),fmt(f.gramsPerPoint)+'g'])]);}refStatus.textContent='1点＝80kcal（目安）。既存の食品マスターを参照しています。';});
- heading(d3,'食品を組み合わせて1点にする方法');para(d3,'一つの食品だけで1点を摂取する必要はありません。牛乳60gが0.5点、プロセスチーズ12gが0.5点で、合計1点です。');diagram(d3,'milk');heading(d3,'点数計算を練習してみよう');const practice=panel(d3,'食品選択・重量入力・点数計算','week4FoodCalc');steps(practice,[['食品を選択する','食品名を検索し、食品マスターから選びます。'],['食べる量を入力する','重量をgで入力します。'],['計算結果を確認する','食品群と1点重量、点数を確認します。']]);foodPicker(practice,'week4Food');
+ heading(d3,'食品を組み合わせて1点にする方法');para(d3,'一つの食品だけで1点を摂取する必要はありません。牛乳60gが0.5点、プロセスチーズ12gが0.5点で、合計1点です。');diagram(d3,'milk');heading(d3,'点数計算を練習してみよう');
+ // BEGIN WEEK4 GUIDED PRACTICE 20261205
+ const guided=panel(d3,'実践練習：卵焼きの点数を求めよう','week4GuidedPractice');
+ const exercises=[...recipes.map(([key,name,items,total])=>({key,name,items,total})),{key:'meal',name:'5点の献立例',items:[['普通牛乳',120],['シロサケ',60],['りんご',150],['めし・水稲・精白米',75],['調合油',4.5]],total:5}];
+ para(guided,'教材の料理例を使って、自分で点数を計算し、答え合わせをしましょう。まずは卵焼きから始めます。');
+ const choiceLabel=el('label','練習する料理・献立を選ぶ'),choice=document.createElement('select');choice.id='week4PracticeChoice';choice.style.cssText='display:block;width:100%;min-width:0;max-width:100%;margin-top:6px;padding:10px;border:1px solid #9db8a5;border-radius:10px;background:white;font:inherit';for(const x of exercises){const o=el('option',x.name);o.value=x.key;choice.append(o);}choiceLabel.append(choice);guided.append(choiceLabel);
+ const task=el('div','');task.style.cssText='display:grid;gap:10px;min-width:0';guided.append(task);
+ let practiceFoods=null;
+ function drawPractice(){
+  task.replaceChildren();const x=exercises.find(e=>e.key===choice.value);if(!x)return;
+  add(task,'h3','実践練習：'+x.name+'の点数を求めよう');
+  if(x.key==='meal'){mealGrid(task,[['salmon','鮭','料理例'],['natto','ご飯','料理例'],['apple','りんご','料理例'],['yogurt','第1群','乳製品の料理例']]);para(task,'写真は料理のイメージです。下の材料と重量を使って計算します。');}else image(task,x.key,false,x.name);
+  add(task,'strong','使用する材料');table(task,[['食品','使用量'],...x.items.map(([n,g])=>[displayNames[n]||n,fmt(g)+'g'])]);
+  add(task,'strong','手順1　食品マスターで1点重量を調べる');
+  para(task,'上の1点重量表、または下の食品マスターで調べてください。');
+  const lookup=button(task,'食品マスターで調べる');lookup.addEventListener('click',()=>{document.getElementById('week4FoodCalc').scrollIntoView({block:'start'});});
+  add(task,'strong','手順2　使用量から点数を計算する');para(task,'使用量（g） ÷ 1点重量（g） ＝ 点数。食品ごとに計算した答えを入力しましょう。');
+  const rows=x.items.map(([n,g],i)=>{const input=field(task,(displayNames[n]||n)+' '+fmt(g)+'g の点数','week4PracticeAnswer'+i);input.placeholder='点数を入力';input.setAttribute('aria-label',(displayNames[n]||n)+' '+fmt(g)+'g の点数');return input;});
+  add(task,'strong','手順3　料理・献立全体の点数を確認する');
+  const totalOut=result(task,'week4PracticeTotal','合計 — 点');totalOut.style.cssText='font-size:24px;font-weight:750;text-align:center;line-height:1.5;color:#285d4a;margin:8px 0';
+  const verify=button(task,'答え合わせをする',true);verify.id='week4PracticeCheck';const feedback=result(task,'week4PracticeFeedback','');const detail=el('div','');detail.id='week4PracticeExplanation';task.append(detail);
+  const reset=button(task,'もう一度練習する');reset.id='week4PracticeReset';
+  function update(){const values=rows.map(number);const valid=values.every(v=>Number.isFinite(v)&&v>=0);totalOut.textContent='合計 '+(valid?fmt(values.reduce((a,b)=>a+b,0)):'—')+' 点';verify.disabled=!valid||!practiceFoods;feedback.textContent='';detail.replaceChildren();if(!practiceFoods)feedback.textContent='食品マスターの読み込みを確認しています。';}
+  rows.forEach(i=>i.addEventListener('input',update));
+  verify.addEventListener('click',()=>{if(!practiceFoods)return;const values=rows.map(number);if(values.some(v=>!Number.isFinite(v)||v<0))return;const matched=x.items.map(([n,g])=>({f:practiceFoods.find(f=>f.name===n),g}));if(matched.some(v=>!v.f)){feedback.textContent='食品マスターに該当する食品がありません。';return;}const answers=matched.map(({f,g})=>g/f.gramsPerPoint),sum=answers.reduce((a,b)=>a+b,0);if(Math.abs(sum-x.total)>1e-8){feedback.textContent='教材の点数と食品マスターが一致しません。';return;}const correct=answers.every((n,i)=>Math.abs(Number(n.toFixed(3))-values[i])<1e-8);feedback.textContent=correct?'正解です！':'正しい計算方法を確認しましょう。';detail.replaceChildren();matched.forEach(({f,g},i)=>para(detail,label(f)+'：'+fmt(g)+' ÷ '+fmt(f.gramsPerPoint)+' ＝ '+fmt(answers[i])+'点'));add(detail,'strong','正解：合計'+fmt(sum)+'点');});
+  reset.addEventListener('click',()=>{rows.forEach(i=>i.value='');update();});
+  update();
+ }
+ choice.addEventListener('change',drawPractice);drawPractice();
+ master.then(foods=>{practiceFoods=foods;drawPractice();if(!foods){const out=document.getElementById('week4PracticeFeedback');if(out)out.textContent='食品マスターを読み込めませんでした。';}});
+ // END WEEK4 GUIDED PRACTICE 20261205
+ heading(d3,'食品マスター・自由に点数を計算する');const practice=panel(d3,'食品選択・重量入力・点数計算','week4FoodCalc');steps(practice,[['食品を選択する','食品名を検索し、食品マスターから選びます。'],['食べる量を入力する','重量をgで入力します。'],['計算結果を確認する','食品群と1点重量、点数を確認します。']]);foodPicker(practice,'week4Food');
  // DAY4
  heading(d4,'料理を食材ごとに分けて考える');para(d4,'料理の点数を求める際には、その料理に使われている食品を一つずつ確認します。調理に使用する油や砂糖、エネルギーを含む調味料の点数も忘れずに計算しましょう。');heading(d4,'調理方法と点数計算の実例');para(d4,'料理の写真または「作り方を見る」をタップして、材料、4つの調理手順、点数計算を確認しましょう。閉じると一覧に戻ります。写真は説明用の生成画像で、実測写真ではありません。');
  const gallery=el('div','');gallery.id='week4RecipeGallery';gallery.style.cssText='display:grid;gap:10px;min-width:0;max-width:100%';d4.append(gallery);
