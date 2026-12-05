@@ -59,12 +59,12 @@ if(lesson.week===4){
  heading(d3,'身近な食品の1点重量');const ref=panel(d3,'食品マスターを活用する','week4Examples'),refStatus=result(ref,'week4ExampleStatus','食品マスターを読み込んでいます。');master.then(foods=>{if(!foods){refStatus.textContent='食品マスターを読み込めませんでした。';return;}const rows=exampleNames.map(n=>foods.find(f=>f.name===n));if(rows.some(f=>!f)){refStatus.textContent='一部の食品を確認できませんでした。';return;}for(let g=1;g<=4;g++){const h=add(ref,'strong','第'+g+'群');h.style.borderLeft='5px solid '+colors[g-1];h.style.paddingLeft='8px';table(ref,[['食品名','1点重量'],...rows.filter(f=>f.group==='第'+g+'群').map(f=>[label(f),fmt(f.gramsPerPoint)+'g'])]);}refStatus.textContent='1点＝80kcal（目安）。既存の食品マスターを参照しています。';});
  heading(d3,'食品を組み合わせて1点にする方法');para(d3,'一つの食品だけで1点を摂取する必要はありません。牛乳60gが0.5点、プロセスチーズ12gが0.5点で、合計1点です。');diagram(d3,'milk');heading(d3,'点数計算を練習してみよう');
  // BEGIN WEEK4 GUIDED PRACTICE 20261205
- const guided=panel(d3,'実践練習：卵焼きの点数を求めよう','week4GuidedPractice');
+ const guided=panel(d3,'料理例で点数計算を実践する','week4GuidedPractice');
  const exercises=[...recipes.map(([key,name,items,total])=>({key,name,items,total})),{key:'meal',name:'5点の献立例',items:[['普通牛乳',120],['シロサケ',60],['りんご',150],['めし・水稲・精白米',75],['調合油',4.5]],total:5}];
  para(guided,'教材の料理例を使って、自分で点数を計算し、答え合わせをしましょう。まずは卵焼きから始めます。');
  const choiceLabel=el('label','練習する料理・献立を選ぶ'),choice=document.createElement('select');choice.id='week4PracticeChoice';choice.style.cssText='display:block;width:100%;min-width:0;max-width:100%;margin-top:6px;padding:10px;border:1px solid #9db8a5;border-radius:10px;background:white;font:inherit';for(const x of exercises){const o=el('option',x.name);o.value=x.key;choice.append(o);}choiceLabel.append(choice);guided.append(choiceLabel);
  const task=el('div','');task.style.cssText='display:grid;gap:10px;min-width:0';guided.append(task);
- let practiceFoods=null;
+ let practiceFoods=null,refreshPractice=()=>{};
  function drawPractice(){
   task.replaceChildren();const x=exercises.find(e=>e.key===choice.value);if(!x)return;
   add(task,'h3','実践練習：'+x.name+'の点数を求めよう');
@@ -83,10 +83,10 @@ if(lesson.week===4){
   rows.forEach(i=>i.addEventListener('input',update));
   verify.addEventListener('click',()=>{if(!practiceFoods)return;const values=rows.map(number);if(values.some(v=>!Number.isFinite(v)||v<0))return;const matched=x.items.map(([n,g])=>({f:practiceFoods.find(f=>f.name===n),g}));if(matched.some(v=>!v.f)){feedback.textContent='食品マスターに該当する食品がありません。';return;}const answers=matched.map(({f,g})=>g/f.gramsPerPoint),sum=answers.reduce((a,b)=>a+b,0);if(Math.abs(sum-x.total)>1e-8){feedback.textContent='教材の点数と食品マスターが一致しません。';return;}const correct=answers.every((n,i)=>Math.abs(Number(n.toFixed(3))-values[i])<1e-8);feedback.textContent=correct?'正解です！':'正しい計算方法を確認しましょう。';detail.replaceChildren();matched.forEach(({f,g},i)=>para(detail,label(f)+'：'+fmt(g)+' ÷ '+fmt(f.gramsPerPoint)+' ＝ '+fmt(answers[i])+'点'));add(detail,'strong','正解：合計'+fmt(sum)+'点');});
   reset.addEventListener('click',()=>{rows.forEach(i=>i.value='');update();});
-  update();
+  refreshPractice=update;update();
  }
  choice.addEventListener('change',drawPractice);drawPractice();
- master.then(foods=>{practiceFoods=foods;drawPractice();if(!foods){const out=document.getElementById('week4PracticeFeedback');if(out)out.textContent='食品マスターを読み込めませんでした。';}});
+ master.then(foods=>{practiceFoods=foods;refreshPractice();if(!foods){const out=document.getElementById('week4PracticeFeedback');if(out)out.textContent='食品マスターを読み込めませんでした。';}});
  // END WEEK4 GUIDED PRACTICE 20261205
  heading(d3,'食品マスター・自由に点数を計算する');const practice=panel(d3,'食品選択・重量入力・点数計算','week4FoodCalc');steps(practice,[['食品を選択する','食品名を検索し、食品マスターから選びます。'],['食べる量を入力する','重量をgで入力します。'],['計算結果を確認する','食品群と1点重量、点数を確認します。']]);foodPicker(practice,'week4Food');
  // DAY4
