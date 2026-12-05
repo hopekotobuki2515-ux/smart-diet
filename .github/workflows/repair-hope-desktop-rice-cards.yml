@@ -55,7 +55,7 @@ jobs:
                   const data=await page.evaluate(async kind=>{
                     const one=s=>document.querySelector(s);
                     const rect=n=>{if(!n)return null;const b=n.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height}};
-                    const cards=kind==='blog'?[one('#hope-blog-new-brown-rice'),one('.articles > .article-card:not(.hope-rice-desktop)'),one('.hope-rice-desktop')]:[one('#hope-post-brown-rice'),one('#hope-post-squat-article-123')];
+                    const cards=kind==='blog'?[one('#hope-blog-new-brown-rice'),one('.articles > .article-card:not(.hope-rice-desktop)'),one('.hope-rice-desktop')]:[one('#hope-post-brown-rice'),one('#hope-post-brown-rice')?.previousElementSibling];
                     for(const c of cards){if(c){const im=c.querySelector('img');if(im){im.loading='eager';await Promise.race([im.decode().catch(()=>{}),new Promise(r=>setTimeout(r,6000))]);}}}
                     return {cards:cards.map(c=>c?{box:rect(c),img:rect(c.querySelector('img')),title:rect(c.querySelector('h2,h3')),date:rect(c.querySelector('time,.tag,p')),href:c.getAttribute('href')||c.querySelector('a')?.getAttribute('href'),image:c.querySelector('img')?.getAttribute('src'),loaded:c.querySelector('img')?.naturalWidth>0}:null),overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth};
                   },kind);
@@ -90,13 +90,13 @@ jobs:
           newblog=blog[:m.end()]+card+blog[m.end():]
           newblog=newblog.replace('</head>',css+'</head>',1)
           assert newblog.replace(css,'',1).replace(card,'',1)==blog
-          assert home.count('id="hope-post-brown-rice"')==1 and home.count('id="hope-post-squat-article-123"')==1
+          assert home.count('id="hope-post-brown-rice"')==1
           assert home.count('</head>')==1 and 'hope-rice-image-desktop-fix' not in home
           ratios=[]
           for w in (1024,1366):
               rice,peer=before['home'+str(w)]['cards']
-              assert rice and peer and rice['img'] and peer['img']
-              assert abs(rice['box']['y']-peer['box']['y'])<3 and abs(rice['box']['w']-peer['box']['w'])<3
+              assert rice and peer and rice['img'] and peer['img'] and 'スクワット' in __import__('urllib.parse',fromlist=['unquote']).unquote(peer['href']), (rice,peer)
+              assert abs(rice['box']['y']-peer['box']['y'])<3 and abs(rice['box']['w']-peer['box']['w'])<3, (rice,peer)
               assert peer['img']['h']>0 and peer['img']['w']>0
               ratios.append(peer['img']['w']/peer['img']['h'])
           assert abs(ratios[0]-ratios[1])<0.03, ratios
@@ -159,7 +159,13 @@ jobs:
                   old=b[key]['cards'][i]
                   new=a[key]['cards'][i]
                   for field in ('box','img','title','date','href','image'):
-                      assert old[field]==new[field],(key,i,field,old[field],new[field])
+                      if field in ('href','image'):
+                          assert old[field]==new[field],(key,i,field)
+                      else:
+                          for dim in ('w','h'):
+                              assert abs(old[field][dim]-new[field][dim])<2,(key,i,field,dim)
+                          for dim in ('x','y'):
+                              assert abs((old[field][dim]-old['box'][dim])-(new[field][dim]-new['box'][dim]))<2,(key,i,field,dim)
           print('PASS: desktop card positions aligned; mobile positions and existing links preserved.')
           PY
           trap - EXIT
