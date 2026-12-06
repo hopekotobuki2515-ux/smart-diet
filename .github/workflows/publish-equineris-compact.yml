@@ -1,0 +1,98 @@
+name: Publish compact EQUINERIS lessons
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'program-compact/week-compact.html'
+      - '.github/workflows/publish-equineris-compact.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: equineris-program-compact
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify compact cards and existing storage contract
+        run: |
+          set -eu
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/compact-http.log 2>&1 &
+          node <<'JS'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const b=await chromium.launch({headless:true});
+            for(const [width,height] of [[320,568],[375,667],[390,844],[430,932]]){
+              const p=await b.newPage({viewport:{width,height}});
+              const errors=[];p.on('pageerror',e=>errors.push(e.message));
+              await p.goto('http://127.0.0.1:8765/program-compact/week-compact.html');
+              await p.locator('#daytitle').waitFor();
+              let size=null;
+              for(let i=0;i<56;i++){
+                const d=await p.evaluate(()=>{const a=document.querySelector('#track article'),r=a.getBoundingClientRect();return {w:r.width,h:r.height,sh:a.scrollHeight,ch:a.clientHeight,sw:document.documentElement.scrollWidth,inner:innerWidth,docH:document.documentElement.scrollHeight,innerH:innerHeight,day:document.getElementById('daylabel').textContent,week:Number(document.getElementById('weekselect').value),diary:[...document.querySelectorAll('#actions a,#actions button')].filter(x=>x.textContent.includes('食事を記録する')).length,art:!!document.querySelector('#visual svg,#visual img'),habit:[...document.querySelectorAll('#actions a,#actions button')].some(x=>x.textContent.includes('食行動チェック'))};});
+                assert.equal(d.week,Math.floor(i/7)+1);assert.equal(d.day,'DAY '+(i%7+1));assert.equal(d.diary,1);assert.ok(d.art);if(i===0)assert.equal(d.habit,false);
+                if(!size)size=[d.w,d.h];
+                assert.ok(Math.abs(d.w-size[0])<=1&&Math.abs(d.h-size[1])<=1,JSON.stringify(d));
+                assert.ok(d.sh<=d.ch+1&&d.sw<=d.inner+1&&d.docH<=d.innerH+1,JSON.stringify(d));
+                if(i<55)await p.locator('#next').click();
+              }
+              assert.deepEqual(errors,[]);
+              await p.goto('http://127.0.0.1:8765/program-compact/week-compact.html?week=1&card=7');
+              await p.getByRole('button',{name:'決意・身体の状態を記録する ›'}).click();
+              await p.locator('#dayOneReason').fill('検証用');
+              await p.locator('#dayOneReasonForm button[type=submit]').click();
+              assert.equal(await p.evaluate(()=>localStorage.getItem('equineris-program:week1:reason:v1')),'検証用');
+              await p.locator('#height').fill('160');await p.locator('#weight').fill('64');
+              assert.equal(await p.locator('#bmi').textContent(),'BMI：25.0');
+              await p.locator('#openMeasure').click();
+              const date=await p.locator('#date').inputValue();
+              await p.evaluate(d=>localStorage.setItem('equineris:body-measurements:v1',JSON.stringify({[d]:{waist:82,other:'retain'},'2020-01-01':{weight:65}})),date);
+              await p.locator('#mw').fill('64');await p.locator('#measureForm button[type=submit]').click();
+              const saved=await p.evaluate(()=>JSON.parse(localStorage.getItem('equineris:body-measurements:v1')));
+              assert.equal(saved[date].weight,64);assert.equal(saved[date].waist,82);assert.equal(saved[date].other,'retain');assert.equal(saved['2020-01-01'].weight,65);
+              await p.close();
+            }
+            await b.close();
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+      - name: Configure existing Sakura SSH
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -eu
+          test -n "$SSH_KEY"; test -n "$SAKURA_HOST"; test -n "$SAKURA_USER"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          chmod 600 ~/.ssh/id_sakura
+          ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" >> ~/.ssh/known_hosts
+      - name: Publish compact page only; keep original functional lessons
+        env:
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -eu
+          host="$SAKURA_USER@$SAKURA_HOST"
+          base=/home/rakudadou/www/smart-diet/equineris-program
+          target="$base/week-compact.html"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" "test -d '$base' && test -f '$base/week.html' && test ! -L '$base' && test ! -L '$target'"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes program-compact/week-compact.html "$host:$target.$GITHUB_SHA.tmp"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" "set -eu; mkdir -p /home/rakudadou/equineris-deploy-backups; if test -f '$target'; then cp '$target' /home/rakudadou/equineris-deploy-backups/week-compact-$GITHUB_SHA.html; fi; mv '$target.$GITHUB_SHA.tmp' '$target'"
+          curl -fsS --retry 2 --max-time 40 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week-compact.html?v=$GITHUB_SHA" -o /tmp/published-compact.html
+          cmp program-compact/week-compact.html /tmp/published-compact.html
+          node <<'JS'
+          const {chromium}=require('playwright');const assert=require('node:assert/strict');
+          (async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:390,height:844}});const base='https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/';await p.goto(base+'week-compact.html?week=8&card=6&v='+process.env.GITHUB_SHA);await p.locator('#daytitle').waitFor();assert.equal(await p.locator('#daylabel').textContent(),'DAY 7');await p.getByRole('button',{name:'食事を記録する ›'}).click();for(const step of [1,2,3]){const a=p.locator('#diaryChoices a').nth(step-1);assert.ok(await a.isVisible());const r=await p.request.get(await a.getAttribute('href'));assert.ok(r.ok());}await p.goto(base+'week.html?view=detail&week=2&card=1');await p.locator('#track article').first().waitFor();await b.close();})().catch(e=>{console.error(e);process.exit(1)});
+          JS
