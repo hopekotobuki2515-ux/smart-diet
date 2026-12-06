@@ -136,7 +136,7 @@ jobs:
               ).join('');
               $('count').textContent = (next + 1) + ' / ' + days.length;
               $('prev').disabled = next === 0;
-              $('next').disabled = next === days.length - 1;
+              $('next').textContent = next === days.length - 1 ? '第10週へ進む ›' : '次へ ›';
               $('exercise').hidden = next !== 1 && next !== 6;
               $('exercise').textContent = next === 1 ? '点数を計算する' : 'ルールを確認する';
               if (animate && next !== current) {
@@ -152,7 +152,13 @@ jobs:
               document.title = '第9週 DAY' + (next + 1) + ' | EQUINERIS';
             }
             $('prev').onclick = () => show(current - 1, true);
-            $('next').onclick = () => show(current + 1, true);
+            $('next').onclick = () => {
+              if (current === days.length - 1) {
+                location.assign('?week=10');
+                return;
+              }
+              show(current + 1, true);
+            };
             $('diary').onclick = () => $('diary-panel').showModal();
             $('exercise').onclick = () => $(current === 1 ? 'calculator' : 'rules').showModal();
             let start;
@@ -250,6 +256,10 @@ jobs:
                     const box=host.getByRole('checkbox').first();
                     await box.check();
                     assert.ok(await box.isChecked());
+                    await host.getByRole('dialog',{name:'私の会食ルール'}).getByRole('button',{name:'教材に戻る'}).click();
+                    await host.getByRole('button',{name:'第10週へ進む ›'}).click();
+                    await p.waitForURL(url => url.searchParams.get('week') === '10');
+                    await p.getByRole('heading',{name:/^第10週/,level:1}).waitFor();
                   }
                   if(i<6) await host.getByRole('button',{name:/次へ/}).click();
                 }
