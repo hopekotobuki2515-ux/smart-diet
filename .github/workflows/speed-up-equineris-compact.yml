@@ -80,7 +80,7 @@ jobs:
               await page.getByRole('link',{name:/WEEK 05/}).click();
               await page.locator('#weekheading').filter({hasText:'第5週'}).waitFor();
               assert.equal(await page.locator('#daylabel').innerText(),'DAY 1');
-              await page.locator('#visual svg').waitFor();
+              await page.locator('#visual > svg').waitFor();
               assert.ok(!requests.some(url=>url.endsWith('/'+imageName)));
               await page.getByRole('button',{name:/食事を記録する/}).click();
               await page.locator('#diaryChoices').waitFor();
