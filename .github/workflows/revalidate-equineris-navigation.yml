@@ -1,0 +1,92 @@
+name: Revalidate EQUINERIS lesson and list pages
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/revalidate-equineris-navigation.yml']
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: equineris-navigation-cache
+  cancel-in-progress: false
+jobs:
+  revalidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+      SAKURA_USER: ${{ vars.SAKURA_USER }}
+      SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+    steps:
+      - name: Set revalidation for the weekly list and lesson entry point
+        run: |
+          set -euo pipefail
+          test -n "$SAKURA_HOST" && test -n "$SAKURA_USER" && test -n "$SSH_KEY"
+          mkdir -m 700 -p ~/.ssh
+          key="$HOME/.ssh/id_sakura"
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > "$key"
+          chmod 600 "$key"
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" >> ~/.ssh/known_hosts
+          host="$SAKURA_USER@$SAKURA_HOST"
+          target=/home/rakudadou/www/smart-diet/equineris-program/.htaccess
+          backup="/home/rakudadou/equineris-deploy-backups/navigation-cache-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          ssh -i "$key" -o BatchMode=yes "$host" sh -s -- "$target" "$backup" <<'SH'
+          set -eu
+          target=$1
+          backup=$2
+          test ! -L "$target"
+          umask 077
+          mkdir "$backup"
+          if test -f "$target"; then
+            cp -p "$target" "$backup/original"
+            cp "$target" "$backup/new"
+          else
+            test ! -e "$target"
+            : > "$backup/new"
+          fi
+          if ! grep -q '^# EQUINERIS weekly HTML revalidation$' "$backup/new"; then
+            cat >> "$backup/new" <<'APACHE'
+
+          # EQUINERIS weekly HTML revalidation
+          <IfModule mod_headers.c>
+            <FilesMatch "^weeks?\.html$">
+              Header onsuccess unset Cache-Control
+              Header always set Cache-Control "no-cache, must-revalidate"
+            </FilesMatch>
+          </IfModule>
+          APACHE
+          fi
+          cp "$backup/new" "$backup/put"
+          chmod 644 "$backup/put"
+          if test -f "$backup/original"; then
+            cmp -s "$target" "$backup/original"
+          else
+            test ! -e "$target"
+          fi
+          mv "$backup/put" "$target"
+          SH
+          verify() {
+            local url="$1" header="$2" body="$3"
+            curl -fsS --max-time 15 -D "$header" "$url" -o "$body" &&
+              grep -i '^cache-control:' "$header" | grep -qi 'no-cache'
+          }
+          base=https://rakudadou.sakura.ne.jp/smart-diet/equineris-program
+          if verify "$base/weeks.html" list.headers list.html &&
+             verify "$base/week.html?week=9" lesson.headers lesson.html &&
+             grep -Fq 'week.html?week=9' list.html &&
+             grep -Fq '原酒30mL' lesson.html; then
+            exit 0
+          fi
+          ssh -i "$key" -o BatchMode=yes "$host" sh -s -- "$target" "$backup" <<'SH'
+          set -eu
+          target=$1
+          backup=$2
+          cmp -s "$target" "$backup/new"
+          if test -f "$backup/original"; then
+            cp -p "$backup/original" "$backup/put"
+            mv "$backup/put" "$target"
+          else
+            mv "$target" "$backup/failed"
+          fi
+          SH
+          exit 1
