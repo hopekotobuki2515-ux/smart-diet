@@ -193,14 +193,16 @@
         .actions button{padding:6px 3px;font-size:12px}
       }
       .label{color:#735b3b;font-size:12px;font-weight:700;letter-spacing:.1em}
-      .diagram{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:7px 5px;align-content:center;text-align:center;background:#f2f4e8;border-radius:12px}
-      .diagram div{display:grid;justify-items:center;align-content:start;gap:5px;font-size:12px;font-weight:700}
-      svg{width:clamp(28px,10vw,46px);height:clamp(28px,10vw,46px);stroke:#376550;stroke-width:1.6;fill:#e6d3a5;stroke-linecap:round;stroke-linejoin:round}
+      .diagram{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:5px;min-height:0;text-align:center;background:#fbfaf4;border-radius:12px}
+      .diagram figure{margin:0;min-width:0;min-height:0;display:grid;grid-template-rows:auto minmax(16px,1fr) auto;align-items:center;gap:3px}
+      .diagram strong{border-radius:9px;background:#edf0e1;color:#415e32;padding:2px 1px;font-size:clamp(10px,2.8vw,13px);line-height:1.2}
+      .diagram svg{display:block;width:100%;height:100%;max-height:108px;min-height:0}
+      .diagram figcaption{color:#294332;font-size:clamp(10px,2.8vw,13px);line-height:1.2}
       p{margin:0}.practice{border:1px dashed #b97537;border-radius:8px;background:#fffbef;padding:5px 7px;font-size:13px}
       button, a.action, summary{font:inherit;font-weight:650;color:#234739;border:1px solid #c7d5c4;background:#e8f1e6;border-radius:9px;padding:7px;text-align:center;cursor:pointer}
       a{color:#215941}button:disabled{opacity:.38;cursor:default}
       .actions,nav{display:flex;gap:7px}.actions>*{flex:1;font-size:13px}nav{align-items:center;justify-content:space-between;margin-top:8px}
-      nav button{min-width:90px}nav button:last-child{background:#234739;color:white}footer{text-align:center;font-size:12px;margin-top:5px}footer a{margin:0 5px}
+      nav button{min-width:90px}nav button:last-child{background:#234739;color:white}footer{text-align:center;font-size:12px;margin-top:5px}footer .footer-links{display:flex;justify-content:space-between;gap:8px}footer a{display:block;min-height:26px;padding:5px 0;text-decoration:none}footer a:hover{text-decoration:underline}
       dialog{color:inherit;width:min(92vw,390px);max-height:85svh;border:1px solid #c7d5c4;border-radius:14px;padding:16px;background:#fff}
       dialog section{margin:12px 0}dialog section h3{font-size:15px;margin:0 0 3px}dialog section p{font-size:14px;line-height:1.65}
       dialog::backdrop{background:#15372877}dialog h2{margin-bottom:8px}dialog label,dialog output,dialog a.action{display:block;margin:7px 0}
@@ -217,7 +219,7 @@
         <div class="actions"><button id="detail" type="button">実践例を見る</button><button id="diary" type="button">食事を記録する ›</button><button id="exercise" type="button" hidden></button></div>
       </article>
       <nav aria-label="教材のページ"><button id="prev" type="button">‹ 前へ</button><span id="count"></span><button id="next" type="button">次へ ›</button></nav>
-      <footer>左右にスワイプ<br><a href="weeks.html">12週間プログラム一覧</a><a href="index.html">ホーム</a></footer>
+      <footer><p>左右にスワイプ</p><div class="footer-links"><a href="weeks.html">12週間プログラム一覧に戻る</a><a href="index.html">ホームに戻る</a></div></footer>
     </div>
     <dialog id="details" aria-labelledby="detail-title">
       <h2 id="detail-title"></h2>
@@ -251,16 +253,167 @@
     </dialog>`;
   const $ = id => root.getElementById(id);
   const card = root.querySelector('article');
-  const icons = [
-    '<path d="M5 7h22v13H15l-7 5v-5H5Z"/><path d="M10 12h12m-12 4h8" fill="none"/>',
-    '<circle cx="16" cy="16" r="12"/><circle cx="16" cy="16" r="7" fill="#f9f8ef"/>',
-    '<path d="M9 6h14l-2 20H11Z"/><path d="M10 13c5 3 8-2 12 0" fill="none"/>',
-    '<path d="M6 19c3-8 11-12 20-12-1 10-7 16-16 16L5 26"/><path d="m9 21 11-9" fill="none"/>',
-    '<rect x="7" y="5" width="18" height="22" rx="2"/><path d="m10 12 2 2 4-4m-6 10 2 2 4-4m3-5h3m-3 7h3" fill="none"/>',
-    '<rect x="5" y="6" width="22" height="21" rx="2"/><path d="M5 12h22M10 4v5m12-5v5m-11 8h10m-10 5h7" fill="none"/>',
-    '<path d="M5 24V7m0 17h23M8 12l5 6 5-3 4 4 5-4" fill="none"/>'
+  const green='#415e32',dark='#294332',orange='#d97d27';
+  const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const rect=(x,y,w,h,fill,rx=0,stroke='none',sw=1,extra='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" ${extra}/>`;
+  const E=(cx,cy,rx,ry,fill,stroke='none',sw=.8)=>`<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+  const P=(dd,fill,stroke='none',sw=1)=>`<path d="${dd}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const T=(x,y,s,size=15,bold=500,col=dark,anchor='middle')=>`<text x="${x}" y="${y}" font-size="${size}" font-weight="${bold}" fill="${col}" text-anchor="${anchor}">${esc(s)}</text>`;
+  const defs=`<defs><linearGradient id="milk" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#d1dcd4"/><stop offset=".28" stop-color="#fffff7"/><stop offset=".75" stop-color="#f5efda"/><stop offset="1" stop-color="#bdc6bb"/></linearGradient><linearGradient id="egg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff0d6"/><stop offset=".6" stop-color="#dfb487"/><stop offset="1" stop-color="#b98553"/></linearGradient><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff1ad"/><stop offset=".6" stop-color="#e9bd5c"/><stop offset="1" stop-color="#be8c39"/></linearGradient><linearGradient id="green" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#afc797"/><stop offset="1" stop-color="#587d49"/></linearGradient><linearGradient id="fish" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f5c39e"/><stop offset=".5" stop-color="#d9916f"/><stop offset="1" stop-color="#a76852"/></linearGradient><linearGradient id="meat" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e7b2a0"/><stop offset="1" stop-color="#a75e57"/></linearGradient><linearGradient id="wood" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#faf0d9"/><stop offset="1" stop-color="#ccad88"/></linearGradient><linearGradient id="metal" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f9faf5"/><stop offset=".55" stop-color="#c7ceca"/><stop offset="1" stop-color="#8e9f96"/></linearGradient><linearGradient id="glass" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#d9e1d9" stop-opacity=".5"/><stop offset=".35" stop-color="#fff" stop-opacity=".2"/><stop offset="1" stop-color="#b5c9be" stop-opacity=".65"/></linearGradient></defs>`;
+  function illustration(name, index){let a='';const st='#a3957b',shadow=E(50,72,42,6,'#e8e2d0');const dish=E(50,52,44,25,'#d6d0bd','#b0aa96')+E(50,49,39,21,'#fffdf5','#ddd7c8');const glass=(fill='#f5f0d9')=>P('M27 12L73 12 67 67Q50 73 33 67Z','url(#glass)','#849e92',1.5)+P('M30 27Q50 23 70 27L66 65Q50 69 34 65Z',fill,'#cbc9ae')+E(50,12,23,5,'#fbfaf5','#9bb0a3')+E(50,27,20,4,fill)+P('M33 18L38 62','none','#fff',2.8);
+  const egg=(xx,yy,sc=1)=>`<g transform="translate(${xx} ${yy}) scale(${sc})">${P('M-15 15C-20 1 -7 -21 0 -22C10 -22 23 0 18 15Q1 34 -15 15Z','url(#egg)','#b18a60',.7)}${E(-6,-7,4,8,'#fff3dc')}</g>`;
+  const leaf=(xx,yy,sc=1)=>`<g transform="translate(${xx} ${yy}) scale(${sc})">${P('M0 0Q-31 -17 -7 -32Q17 -40 27 -17Q23 1 0 0Z','url(#green)','#678650',.7)}${P('M0 0L10 -25M0 -12L-11 -22M5 -18L17 -23','none','#d5dfb3',1.2)}</g>`;
+  const fish=()=>P('M12 43Q16 28 34 23L82 33Q94 47 77 60L28 65Q11 60 12 43Z','url(#fish)','#99624b',1.1)+P('M19 31Q40 17 83 33L80 39Q47 28 19 38Z','#6b7770','#636e68')+[0,1,2,3,4].map(i=>P(`M${27+i*11} ${34+i*.3}Q${36+i*10} 45 ${25+i*11} 59`,'none','#f9dac2',2)).join('');
+  const meat=()=>P('M14 27Q26 12 51 23Q76 10 88 35Q96 58 73 65Q55 73 35 62Q10 65 12 44Z','url(#meat)','#aa7765')+P('M20 31Q40 22 53 36Q65 53 81 48M19 53Q35 43 48 53M54 27Q63 21 76 29','none','#f1d2ba',3);
+  const rice=()=>E(50,40,37,19,'#fcfaf1','#d0c3a8')+P('M13 42Q18 69 50 71Q82 69 87 42Q48 57 13 42Z','#b6beb0','#859687')+E(50,41,36,15,'#fffdf1','#d2c8ad')+Array.from({length:21},(_,i)=>E(25+(i%7)*8,34+Math.floor(i/7)*6,3.6,1.6,'#f6eddb','#e0d8c7',.35)).join('');
+  if(name==='egg')a=egg(32,44,.95)+egg(61,36,.95)+E(65,59,23,13,'#fffaf0','#d8ccb3')+E(65,59,12,8,'#dca736','#c88f25');
+  else if(name==='milk')a=glass('url(#milk)');
+  else if(name==='soy')a=glass('#e8d3a4')+[0,1,2,3].map(i=>E(13+i*7,67-(i%2)*5,4,3,'#ceac66','#a98652')).join('');
+  else if(name==='yogurt')a=E(50,37,35,16,'#fffdf4','#c6c9bf')+P('M15 37Q20 69 50 70Q81 69 85 37Q50 54 15 37Z','url(#milk)','#a6b0a3')+E(50,37,35,14,'#fffdf2','#b4bdb2')+P('M28 40Q49 20 68 39Q60 47 47 38','none','#ebe8d9',2)+P('M64 34L84 13Q90 9 93 13L72 39','url(#metal)','#9ea9a0');
+  else if(name==='cheese')a=P('M12 43L67 17 91 31 91 61 13 68Z','url(#gold)','#b89442')+P('M12 43L91 31 67 17Z','#fce3a0','#d6b86c')+[[29,48],[58,55],[74,42],[43,39],[79,55]].map(([xx,yy])=>E(xx,yy,5,3.5,'#c49c48')).join('');
+  else if(name==='butter')a=dish+P('M21 33L68 25 82 37 81 56 22 61Z','url(#gold)','#cfb36e')+P('M21 33L68 25 82 37 35 45Z','#fff0af','#d9be77');
+  else if(name==='oil'||name==='sauce'||name==='vinegar'){let color=name==='oil'?'#edca57':name==='sauce'?'#775039':'#e9d2a6';a=P('M40 10H60V28Q80 31 81 50L76 68H24L19 50Q20 31 40 28Z','url(#glass)','#8f9c89')+P('M24 47Q50 42 76 47L73 67H27Z',color,'#c4ac78')+rect(38,5,24,9,'#ab9877',2)+P('M61 29Q89 25 88 43Q88 54 79 56','none','#a3b3a3',3)+P('M29 42L31 60','none','#fff',2);}
+  else if(name==='fish')a=dish+fish();
+  else if(name==='meat')a=dish+meat();
+  else if(name==='tofu')a=dish+P('M22 33L57 23 82 35 82 59 44 67 22 54Z','#e5d8bd','#b7a88c')+P('M22 33L57 23 82 35 44 44Z','#fff8df','#cbbda0')+P('M44 44V67','none','#c2b497')+leaf(57,30,.28);
+  else if(name==='beans')a=dish+Array.from({length:19},(_,i)=>E(20+(i%6)*11,39+Math.floor(i/6)*7+(i%2)*2,6,4,'#c5a16b','#96784c')).join('');
+  else if(name==='veg')a=dish+leaf(23,52,.94)+leaf(51,48,.9)+leaf(67,52,.95)+P('M52 29L70 37 55 65Q44 57 52 29Z','#df9c57','#be7b43')+E(30,55,10,9,'#c9735c','#a85547')+P('M24 48L31 52 35 46','none','#5f8651',2);
+  else if(name==='fruit')a=E(37,47,24,24,'#d88e60','#b87950')+P('M36 25L40 15','none','#8b754e',2)+leaf(42,22,.46)+P('M50 61Q87 54 83 24L89 24Q99 61 66 70Q56 72 50 61Z','url(#gold)','#be9951')+P('M59 64Q84 53 85 31','none','#fbeca8',2);
+  else if(name==='potato')a=E(30,49,25,19,'url(#egg)','#aa855c')+E(70,46,25,20,'#c9a175','#9c774e')+[[16,47],[36,53],[25,38],[65,39],[79,47],[63,55]].map(([xx,yy])=>E(xx,yy,1.7,1,'#98744e')).join('');
+  else if(name==='mushroom')a=[0,1,2].map(i=>`<g transform="translate(${25+i*24} ${36+(i%2)*9})"><path d="M-6 0L6 0 9 26 -8 26Z" fill="#f1dfc3" stroke="#b7a58a"/><path d="M-17 2Q-17 -18 0 -20Q18 -16 18 2Z" fill="url(#wood)" stroke="#a58968"/><path d="M-12 0Q0 -5 12 0" fill="none" stroke="#b99c77"/></g>`).join('');
+  else if(name==='seaweed')a=dish+Array.from({length:7},(_,i)=>P(`M${16+i*10} 42Q${38+i*5} ${23+i%2*5} ${44+i*6} 52Q${40+i*6} 62 ${22+i*8} 54Z`,'#688361','#4d6d4d',.8)).join('');
+  else if(name==='rice')a=rice();
+  else if(name==='bread')a=P('M16 35Q2 21 24 11Q46 1 76 15Q91 26 82 37V67H16Z','#cba06e','#9d7548',1.4)+P('M22 36Q10 23 30 17Q49 9 72 22Q81 29 75 37V61H22Z','#f6e7c9','#e0c59f')+Array.from({length:11},(_,i)=>E(29+(i%5)*9,31+Math.floor(i/5)*10,1.2,1,'#d9c3a0')).join('');
+  else if(name==='cookie')a=[0,1].map(i=>`<g transform="translate(${32+i*34} ${43+i*8})">${E(0,0,26,23,'url(#gold)','#b88b50')}${[[-12,-7],[4,-12],[12,2],[-5,10],[8,13]].map(([xx,yy])=>E(xx,yy,3,2.5,'#8a644c')).join('')}</g>`).join('');
+  else if(name==='drink'||name==='water')a=glass(name==='water'?'#d5e3d6':'#bf8b5c');
+  else if(name==='sugar'||name==='salt')a=E(50,58,37,12,'#d8c9b1','#ae9e86')+P('M15 57Q27 49 37 32Q50 15 65 37L85 57Z','#fffdf0','#cfc7b7')+Array.from({length:18},(_,i)=>E(31+(i%6)*7,45+Math.floor(i/6)*5,1,1,'#dcd5c7')).join('');
+  else if(name.startsWith('spoon')){a=E(28,52,25,13,'url(#metal)','#929e95')+E(28,50,19,8,'#e7e8df','#b3b9b0')+P('M48 46L88 14Q93 11 96 15L53 52Z','url(#metal)','#919c92')+P(name==='spoon-liquid'?'M10 49Q28 44 46 49Q40 57 28 57Q14 57 10 49Z':'M12 50Q26 37 45 50Q26 56 12 50Z',name==='spoon-liquid'?'#8b593b':name==='spoon-paste'?'#b99b74':'#ede2c9','#c8bca4');if(name==='spoon-powder'||name==='spoon-paste')a+=P('M9 46L46 46','none','#9b8c76',1.5);}
+  else if(name==='scale')a=rect(13,22,74,49,'url(#metal)',8,'#9ea99e')+rect(19,25,62,26,'#f9faf3',6,'#c2cbc1')+rect(34,53,32,13,'#52645c',3)+T(50,63,'0 g',9,500,'#f5f9ef');
+  else if(name==='notebook'){a=P('M12 15L85 7 90 62 18 71Z','#e6d8bb','#a18e72')+P('M15 13L83 5 87 58 19 66Z','#fffdf3','#b8aa8b')+Array.from({length:6},(_,i)=>P(`M23 ${24+i*6}L76 ${18+i*6}`,'none','#c8cdbf',.9)).join('')+Array.from({length:6},(_,i)=>E(15+i*11,12-i*1.2,2.7,5,'none','#948975',1)).join('')+P('M64 55L87 17 91 20 68 58 62 62Z','#79926f','#596f51');}
+  else if(name==='calendar'){a=rect(15,12,70,57,'#fffdf3',5,'#b2bdac')+rect(15,12,70,16,'#8da17c',5)+[26,39,52,65,78].map(xx=>[36,46,56].map(yy=>rect(xx-4,yy-3,7,6,'#d6ddca',1)).join('')).join('')+P('M25 9V18M75 9V18','none','#8f8d75',2);}
+  else if(name==='tape'){a=E(45,47,32,17,'url(#gold)','#b99b53')+E(45,46,19,9,'#fff9dd','#b99b53')+P('M75 44Q97 48 91 66L36 65Q31 61 36 56L76 55Z','#ecd17b','#bd9d56')+Array.from({length:9},(_,i)=>P(`M${40+i*6} 55v${i%2?4:7}`,'none','#9b7e49',.8)).join('');}
+  else if(name==='clock'){a=E(50,40,32,32,'#fffdf4','#a7b49c',2)+[0,1,2,3,4,5,6,7,8,9,10,11].map(i=>{let th=i*Math.PI/6;return P(`M${50+26*Math.sin(th)} ${40-26*Math.cos(th)}L${50+29*Math.sin(th)} ${40-29*Math.cos(th)}`,'none','#819077',1.2)}).join('')+P('M50 40V22M50 40L66 49','none',green,3)+E(50,40,3,3,green);}
+  else if(name==='pan'){a=E(42,48,37,24,'#9ba69c','#7e8b83')+E(42,45,33,20,'#f1e5ca','#9ca99c')+P('M73 39L97 25 100 31 76 48Z','url(#metal)','#8b988f')+P('M17 43Q34 25 57 40L68 52Q41 65 17 43Z','url(#fish)','#a97054')+leaf(28,51,.34);}
+  else if(name==='plate'){a=dish+P('M10 42Q27 26 52 36L64 53Q41 65 16 56Z','url(#fish)','#b78366')+leaf(70,49,.5)+E(66,57,12,7,'#b6c38a','#9da574')+E(26,33,11,5,'#f6e8c6');}
+  else if(name==='meal'){a=`<g transform="translate(-10 5) scale(.58)">${rice()}</g><g transform="translate(39 1) scale(.61)">${dish+fish()}</g><g transform="translate(26 41) scale(.55)">${dish+leaf(40,54,.75)+leaf(66,49,.7)}</g>`;}
+  else if(name==='bed'){a=rect(10,41,80,27,'url(#wood)',5,'#b2a389')+rect(10,31,80,28,'#c2cfb5',7,'#a2b197')+rect(13,25,24,17,'#fffdf3',4,'#ccc6b6')+rect(38,32,49,22,'#a5bb9a',5)+P('M10 19V72M90 56V72','none','#9e8c71',3)+P('M80 7Q65 1 65 14Q65 26 80 25Q71 19 80 7Z','#d6bd7d');}
+  else if(name==='exercise'){a=E(50,66,38,6,'#e8e2d0')+rect(27,36,46,10,'url(#metal)',3,'#87958a')+rect(12,25,19,34,'#87958a',5,'#687b70')+rect(5,32,10,20,'#a0ac9d',3,'#718472')+rect(69,25,19,34,'#87958a',5,'#687b70')+rect(85,32,10,20,'#a0ac9d',3,'#718472');}
+  else if(name==='stairs'){a=P('M9 69V53H29V38H49V23H69V8H91V69Z','#d8d2b9','#a9a38a',1.2)+P('M10 53H29V38H49V23H69V8H91','none','#a4997d',2)+P('M14 38L30 23 47 19','none',orange,2.5)+P('M39 14L48 19 43 28','none',orange,2.5);}
+  else if(name==='shirt'){a=P('M30 14L40 7Q50 20 60 7L70 14 92 30 79 46 69 39V71H31V39L21 46 8 30Z','#d7dfc9','#a9b79d',1.2)+P('M40 7Q50 24 60 7M31 38L35 68M69 38L65 68','none','#b2c1a5',1.5);}
+  else if(name==='heart'){a=P('M50 70C-5 37 17 9 36 13Q45 16 50 27Q56 15 65 13C91 5 109 37 50 70Z','#ca8a76','#a86d60',1.2)+P('M16 40H35L43 27 52 53 60 40H84','none','#fff5e9',2.5);}
+  else if(name==='bone'){a=P('M17 12Q4 8 4 21Q4 32 20 29L65 62Q68 76 81 73Q94 69 89 58Q99 48 88 40Q80 35 73 44L29 18Q32 6 21 4Z','#eddfbe','#b3a185',1.3)+P('M25 24L75 58','none','#cfb99b',3);}
+  else if(name==='muscle'){a=P('M7 39Q35 14 53 25Q74 39 93 21L93 59Q71 42 53 58Q28 69 7 39Z','url(#meat)','#ac7468')+Array.from({length:5},(_,i)=>P(`M14 ${34+i*3}Q39 ${23+i*7} 59 ${35+i*3}Q75 ${40+i*2} 88 ${30+i*5}`,'none','#f2c4aa',1.1)).join('');}
+  else if(name==='blood'){a=E(50,39,44,32,'#f4e2d6','#c5a79d')+[[25,30],[58,21],[75,43],[43,49],[24,54],[58,60]].map(([xx,yy])=>E(xx,yy,11,7,'#bd776a','#a55f58')+E(xx,yy,5,2.5,'#e3a398')).join('');}
+  else if(name==='label'){a=rect(18,7,65,66,'#fffdf4',3,'#c2c6b9')+T(50,20,'栄養成分',10,700)+P('M24 24H77M24 37H77M24 50H77M24 63H77','none','#a2aa99',1)+T(30,34,'熱量',8,500,dark,'start')+T(75,34,'kcal',8,500,dark,'end')+P('M24 43H51M24 56H51','none','#c6c9bd',1.2);}
+  else if(name==='nut'){a=dish+[[23,44],[43,35],[68,38],[56,52],[30,57],[75,54]].map(([xx,yy],i)=>E(xx,yy,9,5,i%2?'#af815c':'#ddbc87','#a27a51')).join('');}
+  else if(name==='jar'){a=rect(25,18,50,53,'url(#glass)',7,'#9ea997')+rect(23,11,54,10,'#a8ad96',3)+rect(28,37,44,31,'#d5c3a2',4)+rect(31,42,38,17,'#fbf5e7',2);}
+  else if(name==='cook'){a=E(50,41,37,15,'#c9d0c3','#98a69a')+P('M13 41L18 65Q50 76 82 65L87 41Z','url(#metal)','#8e9f93')+E(50,41,37,15,'#f2e4ca','#a6b09e')+P('M6 42L15 42M86 42H94M34 18Q27 7 35 2M49 18Q42 6 50 1M65 18Q58 7 66 2','none','#a5b3a0',2);}
+  else if(name==='phone'){a=rect(25,4,50,72,'#6d796d',7,'#54665c')+rect(29,10,42,55,'#fffdf5',3)+E(50,70,2,2,'#d1d7c7')+`<g transform="translate(29 22) scale(.42)">${dish+fish()}</g>`;}
+  else if(name==='chart'){a=P('M15 8V68H90','none','#85957d',2)+P('M18 19L29 29 42 24 53 42 66 37 78 53 90 48','none','#9aaa91',3)+P('M18 27L90 52','none',orange,3);}
+  else a=rect(15,10,70,60,'#fffdf3',4,'#b3beaa')+[0,1,2].map(i=>P(`M23 ${25+i*16}l5 5 8 -9M43 ${26+i*16}h32`,'none',green,1.7)).join('');
+  const markup = defs + shadow + a;
+  return `<svg viewBox="0 0 100 80" aria-hidden="true">${markup.replace(/(?:id="|url\(#)(milk|egg|gold|green|fish|meat|wood|metal|glass)(?=["\)])/g, value => value + "-w9-" + index)}</svg>`;
+  }
+  const diagrams = [
+    [
+      [
+        "meal",
+        "まず食べたい分を取る"
+      ],
+      [
+        "clock",
+        "次の皿までひと息"
+      ],
+      [
+        "plate",
+        "自分のペースで"
+      ]
+    ],
+    [
+      [
+        "drink",
+        "原酒30mL ／ 約67kcal"
+      ],
+      [
+        "drink",
+        "原酒15mL ／ 約34kcal"
+      ],
+      [
+        "water",
+        "無糖の割り材を選ぶ"
+      ]
+    ],
+    [
+      [
+        "veg",
+        "枝豆・おひたし"
+      ],
+      [
+        "fish",
+        "刺身・焼き鳥"
+      ],
+      [
+        "plate",
+        "唐揚げは小皿に"
+      ]
+    ],
+    [
+      [
+        "tofu",
+        "冷奴・野菜の小鉢"
+      ],
+      [
+        "fish",
+        "刺身・焼き魚"
+      ],
+      [
+        "rice",
+        "量は空腹感に合わせる"
+      ]
+    ],
+    [
+      [
+        "meal",
+        "主食・主菜・副菜"
+      ],
+      [
+        "drink",
+        "飲む量を先に決める"
+      ],
+      [
+        "water",
+        "水を挟んでゆっくり"
+      ]
+    ],
+    [
+      [
+        "water",
+        "塩分や水分の影響"
+      ],
+      [
+        "meal",
+        "食事は抜かない"
+      ],
+      [
+        "chart",
+        "同じ条件で測る"
+      ]
+    ],
+    [
+      [
+        "calendar",
+        "飲みすぎやすい場面"
+      ],
+      [
+        "plate",
+        "取り分け方を決める"
+      ],
+      [
+        "notebook",
+        "料理と飲み物の量"
+      ]
+    ]
   ];
-  const diagrams = [[0,1,5],[2,6,4],[3,1,1],[3,1,1],[5,4,2],[2,1,6],[4,1,4]];
   let current;
   function show(index, animate = false) {
     const next = Math.min(days.length - 1, Math.max(0, index));
@@ -269,9 +422,10 @@
     $('day-title').textContent = title;
     $('lesson').textContent = lesson;
     $('practice').textContent = '今日の実践　' + practice;
-    root.querySelector('.diagram').innerHTML = [first, second, third].map((label, i) =>
-      '<div><svg viewBox="0 0 32 32" aria-hidden="true">' + icons[diagrams[next][i]] + '</svg><span>' + label + '</span></div>'
-    ).join('');
+    root.querySelector('.diagram').innerHTML = [first, second, third].map((label, i) => {
+      const [picture, caption] = diagrams[next][i];
+      return '<figure><strong>' + esc(label) + '</strong>' + illustration(picture, i) + '<figcaption>' + esc(caption) + '</figcaption></figure>';
+    }).join('');
     $('count').textContent = (next + 1) + ' / ' + days.length;
     $('prev').disabled = next === 0;
     $('next').textContent = next === days.length - 1 ? '第10週へ進む ›' : '次へ ›';
