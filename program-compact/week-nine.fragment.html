@@ -14,7 +14,7 @@
     ],
     [
       "お酒に含まれるエネルギー",
-      "エネルギーは1杯分で比較。ウイスキー40％を30mLなら、無糖炭酸割りでアルコール由来は約67kcal。",
+      "エネルギーは1杯分で比較。ウイスキー40％を30mLなら、無糖炭酸割りで約67kcal。",
       "元のお酒の量",
       "割り材の糖分",
       "1杯分で比較",
@@ -188,6 +188,10 @@
       article{height:clamp(330px,calc(100svh - 203px),500px);display:grid;grid-template-rows:auto minmax(64px,1fr) auto auto auto;gap:9px;padding:13px;border:1px solid #d9e0d0;border-radius:16px;background:#fff;touch-action:pan-y}
       article.slide{animation:slide-in .22s ease-out}@keyframes slide-in{from{opacity:.65;transform:translateX(var(--offset,16px))}to{opacity:1;transform:none}}
       @media(prefers-reduced-motion:reduce){article.slide{animation:none}}
+      @media(max-width:360px){
+        article{grid-template-rows:auto minmax(52px,1fr) auto auto auto;gap:6px;padding:10px;font-size:14px}
+        .actions button{padding:6px 3px;font-size:12px}
+      }
       .label{color:#735b3b;font-size:12px;font-weight:700;letter-spacing:.1em}
       .diagram{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:7px 5px;align-content:center;text-align:center;background:#f2f4e8;border-radius:12px}
       .diagram div{display:grid;justify-items:center;align-content:start;gap:5px;font-size:12px;font-weight:700}
