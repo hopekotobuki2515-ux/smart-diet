@@ -1,0 +1,343 @@
+<!-- EQUINERIS_WEEK9_BEGIN -->
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  if (Number(params.get('week')) !== 9) return;
+  const days = [
+    [
+      "食事を楽しむことも大切に",
+      "立食なら、料理を小皿に取ってから会話へ。コースなら、次の皿が来る前に空腹感を確かめます。",
+      "立食は小皿へ",
+      "コースはひと息",
+      "会話を楽しむ",
+      "自分が流されやすい場面と、その場でできる工夫を一つ選ぶ。"
+    ],
+    [
+      "お酒に含まれるエネルギー",
+      "エネルギーは1杯分で比較。ウイスキー40％を30mLなら、無糖炭酸割りでアルコール由来は約67kcal。",
+      "元のお酒の量",
+      "割り材の糖分",
+      "1杯分で比較",
+      "普段の1杯を、元のお酒と割り材に分けて考える。"
+    ],
+    [
+      "おつまみの選び方",
+      "枝豆やおひたしに、刺身や焼き鳥を組み合わせる。唐揚げも食べたい日は、まず自分の分を小皿に。",
+      "野菜の小鉢",
+      "魚・肉など",
+      "好きな一品",
+      "よく頼む料理から、野菜・主菜・好きな一品を選ぶ。"
+    ],
+    [
+      "注文の仕方を工夫しよう",
+      "注文は副菜と主菜から。大皿は小皿に取り、締めを頼む前に空腹感を確かめます。",
+      "まず副菜",
+      "次に主菜",
+      "締めは空腹で判断",
+      "注文する順番と、締めを決めるタイミングを考える。"
+    ],
+    [
+      "会食がある日の過ごし方",
+      "夜が会食でも朝・昼は普段どおり。飲むときは量を先に決め、食事と水を挟んでゆっくり。",
+      "朝・昼は普段どおり",
+      "飲む量は先に",
+      "合間に水・炭酸水",
+      "会食当日の朝・昼・乾杯時に何を選ぶか決める。"
+    ],
+    [
+      "翌日の体重に振り回されない",
+      "翌朝の増加には塩分に伴う水分や食事の重さも影響します。朝食は普段どおりにし、数日の流れを見ます。",
+      "水分や食事の重さ",
+      "食事は普段どおり",
+      "数日間で見る",
+      "翌朝に戻したい習慣を一つ決めておく。"
+    ],
+    [
+      "私の会食ルール",
+      "「大皿が来たら小皿に取る」など、場面と行動をセットに。会食後は料理・量・飲み物を記録します。",
+      "場面を選ぶ",
+      "行動を一つ決める",
+      "記録して見直す",
+      "次の会食で試す「もし〜なら、私は〜する」を一つ決める。"
+    ]
+  ];
+  const details = [
+    [
+      [
+        "立食・ビュッフェ",
+        "会場をひと回りして料理を見てから、食べたいものを小皿に取ります。料理台のそばでつまみ続ける場面では、皿を持って会話の輪に移ると、自分の量を把握しやすくなります。"
+      ],
+      [
+        "コース・取り分け",
+        "次の皿が来るまで会話を楽しみ、満腹なら量を減らしてもらうか、無理なく食べられる分を選びます。乾杯からノンアルコールを選ぶこともできます。"
+      ],
+      [
+        "振り返りの例",
+        "「立食で話しながら唐揚げを何度も取った」と気づいたら、次回は最初に食べたい分を小皿へ。食事記録には「料理名・自分の量・場面」を残してみましょう。"
+      ]
+    ],
+    [
+      [
+        "エネルギーが少ない一杯の選び方",
+        "缶・瓶なら、表示が100mL当たりか1本当たりかを確かめ、実際に飲む量で比べます。エネルギーの少なさを優先するなら、水・無糖炭酸・無糖茶や、表示を確認したノンアルコール飲料も選べます。糖質ゼロのお酒にもアルコール由来のエネルギーがあります。"
+      ],
+      [
+        "割り方で何が変わる？",
+        "ウイスキー40％を30mL使うと純アルコールは9.6g、アルコール由来は約67kcalです。無糖炭酸や水を多くしても、原酒30mLを全部飲めばこの量は同じです。原酒を15mLにすると4.8g、約34kcalになります。甘いソーダを無糖炭酸に替えると割り材のエネルギーを抑えられます。"
+      ],
+      [
+        "甘い割り材と無糖の割り材を比較",
+        "例として、100mL当たり40kcalの甘いソーダを150mL使うと、割り材だけで60kcal。原酒が同じなら、これを無糖炭酸に替えると1杯で約60kcalの差になります。実際の値は商品表示を見て比べます。"
+      ],
+      [
+        "食事記録で点数を計算する",
+        "純アルコール量は「飲料の量（mL）×度数÷100×0.8」。アルコール由来のエネルギーはその量×約7kcalです。飲料全体のエネルギーが160kcalなら、四群点数法では160÷80＝2点です。割った飲み物は、お酒と割り材の両方を含めて記録します。"
+      ]
+    ],
+    [
+      [
+        "料理の組み合わせ例",
+        "枝豆＋刺身＋唐揚げ、またはおひたし＋焼き鳥＋だし巻き卵。野菜の小鉢と魚・肉・卵などを組み合わせ、好みの料理も食べたい分だけ取り入れます。"
+      ],
+      [
+        "店で注文しやすい組み合わせ",
+        "枝豆＋刺身なら野菜や魚を取り入れやすく、冷奴＋おひたしなら小鉢を組み合わせられます。焼き鳥なら、部位や本数、塩・たれを確認。唐揚げやポテトも食べるときは、取り分ける量を先に決めます。"
+      ],
+      [
+        "脂質や味付けが重なる場面",
+        "ポテトサラダ、フライドポテト、唐揚げを全部頼むと、マヨネーズや揚げ物が重なります。一品を冷奴やおひたしに替えるか、食べたいものを小皿に取り分けます。"
+      ],
+      [
+        "記録の例",
+        "「大皿の唐揚げを注文」だけでは自分の量が分からなくなります。「唐揚げ2個、枝豆小皿半分、刺身3切れ」のように、実際に食べた分を記録します。"
+      ]
+    ],
+    [
+      [
+        "居酒屋なら",
+        "先におひたしや冷奴、次に刺身や焼き魚を注文。好きな揚げ物は取り分ける分を決めます。追加注文の前に、手元に残っている料理と空腹感を確認します。"
+      ],
+      [
+        "コース料理なら",
+        "大皿は食べる予定の分を先に小皿へ。締めやデザートは、満腹感に合わせて少なめにしてもらう、分け合う、頼まない、といった選択ができます。"
+      ],
+      [
+        "よくある迷い",
+        "締めのご飯ものが欲しいときは、当日の食事と今の空腹感で量を決めます。例えば、ご飯を食べていなくて空腹なら、小さなおにぎりを選ぶ方法があります。"
+      ]
+    ],
+    [
+      [
+        "当日の組み立て例",
+        "夜の会食に備えて朝食や昼食を抜くと、会食の席で強い空腹から早食いになりがちです。昼は、ご飯・焼き魚・野菜の小鉢など、普段どおりに主食・主菜・副菜をそろえます。"
+      ],
+      [
+        "乾杯から帰るまで",
+        "飲むなら自分の量を先に決め、空腹のまま飲まず、お酒の合間に水や炭酸水を選びます。注ぎ足されると量が分かりにくいので、グラスを飲み切る前に「次はお水にします」と伝える方法もあります。"
+      ],
+      [
+        "席での頼み方・断り方",
+        "「ハイボールは薄めで、ウイスキーを少なめに」「次は無糖の炭酸水で」「ありがとうございます、今の一杯をゆっくり飲んでいます」。同じ原酒量に炭酸を足すだけの店もあるので、量を減らしたいときは原酒を少なめにと伝えます。"
+      ],
+      [
+        "飲まない選択肢",
+        "最初からお茶やノンアルコールを頼む、周囲に勧められたら「今日は飲みません」と答える。運転する日は飲酒せず、帰り方も事前に決めます。"
+      ]
+    ],
+    [
+      [
+        "朝の体重の読み方",
+        "塩分の多い料理を食べた後は体内の水分量が変わることがあります。遅い時間の食事なら、消化管に残っている内容物の重さも測定値に影響します。会食の翌朝の1回だけで体脂肪の変化を判断せず、同じ条件で測った数日間の流れを見ます。"
+      ],
+      [
+        "翌日にやること",
+        "いつもの時間に食事を取り、水分も普段どおり補給します。前日の食事を帳消しにしようとして朝食を抜いたり、急に運動量を増やしたりせず、体調に合わせて通常の生活リズムへ戻します。"
+      ],
+      [
+        "記録の例",
+        "体重と一緒に「外食が遅かった」「味付けが濃かった」など一言残すと、数字を見返すときに状況を思い出せます。"
+      ]
+    ],
+    [
+      [
+        "会食ルールの作り方",
+        "飲む量が増えがちなら「2杯目を勧められたら炭酸水を頼む」。早食いが気になるなら「大皿が来たら自分の分を小皿に取ってから食べる」。次の会食で試せる行動を一つに絞ります。"
+      ],
+      [
+        "食事記録の例",
+        "「刺身3切れ、冷奴半分、唐揚げ2個、ビール350mL（5％）、炭酸水」。見積もりで構わないので、自分が食べた量と飲んだ量を書きます。"
+      ],
+      [
+        "次に生かす振り返り",
+        "できたことと、難しかった場面を一つずつ振り返ります。「取り分けはできた。注ぎ足しで量が分からなくなった」なら、次は飲み物を注文するタイミングを決めておきます。"
+      ]
+    ]
+  ];
+  const host = document.createElement('main');
+  host.id = 'equineris-week-nine';
+  const root = host.attachShadow({mode:'open'});
+  root.innerHTML = `
+    <style>
+      :host{display:block;min-height:100svh;background:#f9f8ef;color:#234739;font:15px/1.52 system-ui,sans-serif}
+      *{box-sizing:border-box} [hidden]{display:none!important}
+      .layout{width:min(100% - 24px,440px);margin:auto;padding:8px 0}
+      header{text-align:center;border-bottom:1px solid #d6ddcb;padding-bottom:6px}
+      .brand{font:28px Georgia,serif;letter-spacing:.08em} small{display:block;letter-spacing:.09em}
+      h1{font-size:clamp(15px,4vw,19px);margin:12px 0;text-align:center}
+      h2{font-size:clamp(16px,4.5vw,21px);margin:0;line-height:1.25}
+      article{height:clamp(330px,calc(100svh - 203px),500px);display:grid;grid-template-rows:auto minmax(64px,1fr) auto auto auto;gap:9px;padding:13px;border:1px solid #d9e0d0;border-radius:16px;background:#fff;touch-action:pan-y}
+      article.slide{animation:slide-in .22s ease-out}@keyframes slide-in{from{opacity:.65;transform:translateX(var(--offset,16px))}to{opacity:1;transform:none}}
+      @media(prefers-reduced-motion:reduce){article.slide{animation:none}}
+      .label{color:#735b3b;font-size:12px;font-weight:700;letter-spacing:.1em}
+      .diagram{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:7px 5px;align-content:center;text-align:center;background:#f2f4e8;border-radius:12px}
+      .diagram div{display:grid;justify-items:center;align-content:start;gap:5px;font-size:12px;font-weight:700}
+      svg{width:clamp(28px,10vw,46px);height:clamp(28px,10vw,46px);stroke:#376550;stroke-width:1.6;fill:#e6d3a5;stroke-linecap:round;stroke-linejoin:round}
+      p{margin:0}.practice{border:1px dashed #b97537;border-radius:8px;background:#fffbef;padding:5px 7px;font-size:13px}
+      button, a.action, summary{font:inherit;font-weight:650;color:#234739;border:1px solid #c7d5c4;background:#e8f1e6;border-radius:9px;padding:7px;text-align:center;cursor:pointer}
+      a{color:#215941}button:disabled{opacity:.38;cursor:default}
+      .actions,nav{display:flex;gap:7px}.actions>*{flex:1;font-size:13px}nav{align-items:center;justify-content:space-between;margin-top:8px}
+      nav button{min-width:90px}nav button:last-child{background:#234739;color:white}footer{text-align:center;font-size:12px;margin-top:5px}footer a{margin:0 5px}
+      dialog{color:inherit;width:min(92vw,390px);max-height:85svh;border:1px solid #c7d5c4;border-radius:14px;padding:16px;background:#fff}
+      dialog section{margin:12px 0}dialog section h3{font-size:15px;margin:0 0 3px}dialog section p{font-size:14px;line-height:1.65}
+      dialog::backdrop{background:#15372877}dialog h2{margin-bottom:8px}dialog label,dialog output,dialog a.action{display:block;margin:7px 0}
+      dialog input[type=number]{display:block;width:100%;font:inherit;padding:4px;border:1px solid #8b9e8c;border-radius:5px}
+      dialog form{margin-top:10px}dialog output{font-weight:650}
+    </style>
+    <div class="layout">
+      <header><div class="brand">EQUINERIS</div><small>12-WEEK NUTRITION PROGRAM</small></header>
+      <h1>第9週 お酒と会食の時間の過ごし方</h1>
+      <article aria-labelledby="day-title">
+        <div><div class="label" id="day-label"></div><h2 id="day-title" aria-live="polite"></h2></div>
+        <div class="diagram"></div>
+        <p id="lesson"></p><p class="practice" id="practice"></p>
+        <div class="actions"><button id="detail" type="button">実践例を見る</button><button id="diary" type="button">食事を記録する ›</button><button id="exercise" type="button" hidden></button></div>
+      </article>
+      <nav aria-label="教材のページ"><button id="prev" type="button">‹ 前へ</button><span id="count"></span><button id="next" type="button">次へ ›</button></nav>
+      <footer>左右にスワイプ<br><a href="weeks.html">12週間プログラム一覧</a><a href="index.html">ホーム</a></footer>
+    </div>
+    <dialog id="details" aria-labelledby="detail-title">
+      <h2 id="detail-title"></h2>
+      <div id="detail-content"></div>
+      <p id="detail-source" hidden><a href="https://www.mhlw.go.jp/stf/newpage_38541.html">厚生労働省の飲酒ガイドライン</a></p>
+      <form method="dialog"><button>教材に戻る</button></form>
+    </dialog>
+    <dialog id="diary-panel" aria-label="食事ダイアリー">
+      <h2>食事ダイアリー</h2>
+      <a class="action" href="diary-step1.html?card=7">ステップ1：食事・食品群の記録 ›</a>
+      <a class="action" href="/smart-diet/equineris/diary-step2.html">ステップ2：食品名・分量の記録 ›</a>
+      <a class="action" href="/smart-diet/equineris/diary-step3.html">ステップ3：食品選択・点数計算 ›</a>
+      <form method="dialog"><button>教材に戻る</button></form>
+    </dialog>
+    <dialog id="calculator" aria-label="純アルコール量と点数">
+      <h2>純アルコール量と点数</h2>
+      <label>飲酒量（mL）<input id="volume" type="number" min="0" step="any" inputmode="decimal"></label>
+      <label>アルコール度数（％）<input id="strength" type="number" min="0" max="100" step="any" inputmode="decimal"></label>
+      <label>飲料全体のエネルギー（kcal・任意）<input id="energy" type="number" min="0" step="any" inputmode="decimal"></label>
+      <output id="result" aria-live="polite">量と度数を入力してください。</output>
+      <p><small>80 kcal＝1点。飲料全体の点数には商品表示のエネルギーを使います。</small></p>
+      <p><a href="https://www.mhlw.go.jp/stf/newpage_38541.html">厚生労働省の飲酒ガイドライン</a></p>
+      <form method="dialog"><button>教材に戻る</button></form>
+    </dialog>
+    <dialog id="rules" aria-label="私の会食ルール">
+      <h2>私の会食ルール</h2>
+      <label><input type="checkbox"> 飲む量を先に決める</label>
+      <label><input type="checkbox"> 大皿料理を小皿に取り分ける</label>
+      <label><input type="checkbox"> 食べた料理と飲み物を記録する</label>
+      <form method="dialog"><button>教材に戻る</button></form>
+    </dialog>`;
+  const $ = id => root.getElementById(id);
+  const card = root.querySelector('article');
+  const icons = [
+    '<path d="M5 7h22v13H15l-7 5v-5H5Z"/><path d="M10 12h12m-12 4h8" fill="none"/>',
+    '<circle cx="16" cy="16" r="12"/><circle cx="16" cy="16" r="7" fill="#f9f8ef"/>',
+    '<path d="M9 6h14l-2 20H11Z"/><path d="M10 13c5 3 8-2 12 0" fill="none"/>',
+    '<path d="M6 19c3-8 11-12 20-12-1 10-7 16-16 16L5 26"/><path d="m9 21 11-9" fill="none"/>',
+    '<rect x="7" y="5" width="18" height="22" rx="2"/><path d="m10 12 2 2 4-4m-6 10 2 2 4-4m3-5h3m-3 7h3" fill="none"/>',
+    '<rect x="5" y="6" width="22" height="21" rx="2"/><path d="M5 12h22M10 4v5m12-5v5m-11 8h10m-10 5h7" fill="none"/>',
+    '<path d="M5 24V7m0 17h23M8 12l5 6 5-3 4 4 5-4" fill="none"/>'
+  ];
+  const diagrams = [[0,1,5],[2,6,4],[3,1,1],[3,1,1],[5,4,2],[2,1,6],[4,1,4]];
+  let current;
+  function show(index, animate = false) {
+    const next = Math.min(days.length - 1, Math.max(0, index));
+    const [title, lesson, first, second, third, practice] = days[next];
+    $('day-label').textContent = 'DAY ' + (next + 1);
+    $('day-title').textContent = title;
+    $('lesson').textContent = lesson;
+    $('practice').textContent = '今日の実践　' + practice;
+    root.querySelector('.diagram').innerHTML = [first, second, third].map((label, i) =>
+      '<div><svg viewBox="0 0 32 32" aria-hidden="true">' + icons[diagrams[next][i]] + '</svg><span>' + label + '</span></div>'
+    ).join('');
+    $('count').textContent = (next + 1) + ' / ' + days.length;
+    $('prev').disabled = next === 0;
+    $('next').textContent = next === days.length - 1 ? '第10週へ進む ›' : '次へ ›';
+    $('exercise').hidden = next !== 1 && next !== 6;
+    $('exercise').textContent = next === 1 ? '点数を計算する' : 'ルールを確認する';
+    if (animate && next !== current) {
+      card.style.setProperty('--offset', next > current ? '16px' : '-16px');
+      card.classList.remove('slide');
+      void card.offsetWidth;
+      card.classList.add('slide');
+    }
+    current = next;
+    const url = new URL(location.href);
+    url.searchParams.set('card', String(current));
+    history.replaceState(history.state, '', url);
+    document.title = '第9週 DAY' + (next + 1) + ' | EQUINERIS';
+  }
+  $('prev').onclick = () => show(current - 1, true);
+  $('next').onclick = () => {
+    if (current === days.length - 1) {
+      location.assign('?week=10');
+      return;
+    }
+    show(current + 1, true);
+  };
+  $('detail').onclick = () => {
+    $('detail-title').textContent = 'DAY ' + (current + 1) + ' ' + days[current][0];
+    const sections = details[current].map(([heading, copy]) => {
+      const section = document.createElement('section');
+      const title = document.createElement('h3');
+      const paragraph = document.createElement('p');
+      title.textContent = heading;
+      paragraph.textContent = copy;
+      section.append(title, paragraph);
+      return section;
+    });
+    $('detail-content').replaceChildren(...sections);
+    $('detail-source').hidden = current !== 1 && current !== 4;
+    $('details').showModal();
+  };
+  $('diary').onclick = () => $('diary-panel').showModal();
+  $('exercise').onclick = () => $(current === 1 ? 'calculator' : 'rules').showModal();
+  let start;
+  card.addEventListener('touchstart', event => {start = event.changedTouches[0]}, {passive:true});
+  card.addEventListener('touchend', event => {
+    if (!start) return;
+    const end = event.changedTouches[0];
+    const horizontal = end.clientX - start.clientX;
+    const vertical = end.clientY - start.clientY;
+    if (Math.abs(horizontal) >= 45 && Math.abs(horizontal) > Math.abs(vertical)) show(current + (horizontal < 0 ? 1 : -1), true);
+    start = undefined;
+  }, {passive:true});
+  const [volume, strength, energy] = ['volume','strength','energy'].map($);
+  function calculate() {
+    if (!volume.value || !strength.value || !volume.validity.valid || !strength.validity.valid) {
+      $('result').textContent = '有効な量と度数を入力してください。';
+      return;
+    }
+    const grams = Number(volume.value) * Number(strength.value) / 100 * 0.8;
+    const label = '純アルコール量 ' + grams.toFixed(1) + ' g ／ アルコール由来 約' + Math.round(grams * 7) + ' kcal';
+    $('result').textContent = label + (energy.value && energy.validity.valid ? ' ／ 飲料全体 ' + (Number(energy.value) / 80).toFixed(2) + ' 点' : '');
+  }
+  [volume, strength, energy].forEach(input => input.addEventListener('input', calculate));
+  const mark = document.createElement('style');
+  mark.textContent = 'body[data-equineris-week-nine]{display:block!important;margin:0!important;padding:0!important}body[data-equineris-week-nine]>:not(#equineris-week-nine){display:none!important}';
+  document.head.append(mark);
+  document.body.append(host);
+  document.body.dataset.equinerisWeekNine = '';
+  const initial = Number(params.get('card'));
+  show(Number.isInteger(initial) ? initial : 0);
+})();
+</script>
+<!-- EQUINERIS_WEEK9_END -->
