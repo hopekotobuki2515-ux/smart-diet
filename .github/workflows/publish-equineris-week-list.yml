@@ -1,0 +1,129 @@
+name: Connect EQUINERIS list to revised lessons
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-equineris-week-list.yml']
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: equineris-week-list
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+      SAKURA_USER: ${{ vars.SAKURA_USER }}
+      TARGET: /home/rakudadou/www/smart-diet/equineris-program/weeks.html
+      PUBLIC_URL: https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/weeks.html
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read live list and update lesson links
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$SAKURA_HOST" && test -n "$SAKURA_USER" && test -n "$SSH_KEY"
+          mkdir -m 700 -p ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          chmod 600 ~/.ssh/id_sakura
+          ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" >> ~/.ssh/known_hosts
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST:$TARGET" original.html
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          original = Path('original.html').read_bytes()
+          grids = list(re.finditer(rb'<nav\b[^>]*\bid=["\x27]weekgrid["\x27][^>]*>(.*?)</nav>', original, re.S))
+          assert len(grids) == 1, 'Expected one weekly navigation grid'
+          grid = grids[0]
+          href = rb'(href=["\x27])week(?:-compact)?\.html\?week=([1-8])(["\x27])'
+          links = re.findall(href, grid[1])
+          assert sorted(link[1] for link in links) == [str(i).encode() for i in range(1, 9)]
+          assert all(grid[1].count(f'href="week.html?week={i}"'.encode()) == 1 for i in range(9, 13))
+          updated = re.sub(href, rb'\g<1>week-compact.html?week=\g<2>\g<3>', grid[1])
+          Path('weeks.html').write_bytes(original[:grid.start(1)] + updated + original[grid.end(1):])
+          PY
+      - name: Test links and prepare publication
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          cat > verify.cjs <<'JS'
+          const { chromium } = require('playwright');
+          const assert = require('node:assert/strict');
+          (async () => {
+            const browser = await chromium.launch();
+            try {
+              const page = await browser.newPage({viewport:{width:390,height:844}});
+              const base = process.env.PUBLIC_URL;
+              if (process.env.CANDIDATE) {
+                await page.route(base, async route => {
+                  await route.fulfill({path:'weeks.html',contentType:'text/html; charset=utf-8'});
+                });
+              }
+              await page.goto(base);
+              const links = page.locator('#weekgrid a');
+              assert.equal(await links.count(), 12);
+              for (let week=1; week<=12; week++) {
+                const path = week<=8 ? 'week-compact.html' : 'week.html';
+                const link = links.nth(week-1);
+                assert.equal(await link.getAttribute('href'),path+'?week='+week);
+                await link.click();
+                await page.waitForURL(url => url.pathname.endsWith('/'+path) && url.searchParams.get('week')===String(week));
+                if (week<=8) {
+                  await page.locator('#daytitle').waitFor();
+                } else if (week===9) {
+                  await page.getByRole('heading',{name:'第9週 お酒と会食の時間の過ごし方'}).waitFor();
+                } else {
+                  await page.locator('#heading').filter({hasText:'第'+week+'週'}).waitFor();
+                }
+                await page.getByRole('link',{name:/12週間プログラム一覧/}).click();
+                await page.waitForURL(base);
+              }
+            } finally {
+              await browser.close();
+            }
+          })().catch(error=>{console.error(error);process.exitCode=1});
+          JS
+          CANDIDATE=1 node verify.cjs
+      - name: Publish list to Sakura and test navigation
+        run: |
+          set -euo pipefail
+          host="$SAKURA_USER@$SAKURA_HOST"
+          key="$HOME/.ssh/id_sakura"
+          original="$(sha256sum original.html | cut -d' ' -f1)"
+          updated="$(sha256sum weeks.html | cut -d' ' -f1)"
+          deploy_dir=/home/rakudadou/equineris-deploy-backups
+          staging="$deploy_dir/weeks-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT.tmp"
+          backup="$deploy_dir/weeks-before-link-update-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT.html"
+          ssh -i "$key" -o BatchMode=yes "$host" sh -s -- "$deploy_dir" <<'SH'
+          set -eu
+          umask 077
+          mkdir -p "$1"
+          SH
+          scp -i "$key" -o BatchMode=yes weeks.html "$host:$staging"
+          ssh -i "$key" -o BatchMode=yes "$host" sh -s -- "$TARGET" "$original" "$backup" "$staging" <<'SH'
+          set -eu
+          test -f "$1"
+          test ! -L "$1"
+          test "$(sha256 -q "$1")" = "$2"
+          cp -p "$1" "$3"
+          chmod 644 "$4"
+          mv "$4" "$1"
+          SH
+          if curl -fsS --retry 2 --max-time 40 "$PUBLIC_URL?v=$GITHUB_SHA" -o published.html && cmp weeks.html published.html && node verify.cjs; then
+            exit 0
+          fi
+          ssh -i "$key" -o BatchMode=yes "$host" sh -s -- "$TARGET" "$updated" "$backup" "$staging" <<'SH'
+          set -eu
+          test "$(sha256 -q "$1")" = "$2"
+          cp -p "$3" "$4"
+          mv "$4" "$1"
+          SH
+          exit 1
