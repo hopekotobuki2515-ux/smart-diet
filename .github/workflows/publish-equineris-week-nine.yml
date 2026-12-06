@@ -2,7 +2,9 @@ name: Publish EQUINERIS week nine
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/publish-equineris-week-nine.yml']
+    paths:
+      - '.github/workflows/publish-equineris-week-nine.yml'
+      - 'program-compact/week-nine.fragment.html'
   workflow_dispatch: {}
 permissions:
   contents: read
@@ -80,7 +82,8 @@ jobs:
                   const bounds = await card.boundingBox();
                   size ??= [bounds.width,bounds.height];
                   assert.deepEqual([bounds.width,bounds.height],size);
-                  assert.ok(await card.evaluate(a=>a.scrollHeight<=a.clientHeight+1));
+                  const [scrollHeight, clientHeight] = await card.evaluate(a=>[a.scrollHeight,a.clientHeight]);
+                  assert.ok(scrollHeight<=clientHeight+1, 'DAY '+(i+1)+' width '+width+': '+scrollHeight+' > '+clientHeight);
                   await card.getByRole('button',{name:'実践例を見る'}).click();
                   const details=host.getByRole('dialog',{name:/^DAY /});
                   assert.ok(await details.getByRole('heading',{level:3}).count() >= 3);
