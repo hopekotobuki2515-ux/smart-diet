@@ -45,8 +45,11 @@ jobs:
           href = rb'(href=["\x27])week(?:-compact)?\.html\?week=([1-8])(["\x27])'
           links = re.findall(href, grid[1])
           assert sorted(link[1] for link in links) == [str(i).encode() for i in range(1, 9)]
-          assert all(grid[1].count(f'href="week.html?week={i}"'.encode()) == 1 for i in range(9, 13))
+          assert all(grid[1].count(f'href="week.html?week={i}"'.encode()) == 1 for i in range(10, 13))
+          week_nine = rb'href="week\.html\?week=9(?:&amp;rev=20261206)?"'
+          assert len(re.findall(week_nine, grid[1])) == 1
           updated = re.sub(href, rb'\g<1>week-compact.html?week=\g<2>\g<3>', grid[1])
+          updated = re.sub(week_nine, b'href="week.html?week=9&amp;rev=20261206"', updated)
           Path('weeks.html').write_bytes(original[:grid.start(1)] + updated + original[grid.end(1):])
           PY
       - name: Test links and prepare publication
@@ -73,13 +76,14 @@ jobs:
               for (let week=1; week<=12; week++) {
                 const path = week<=8 ? 'week-compact.html' : 'week.html';
                 const link = links.nth(week-1);
-                assert.equal(await link.getAttribute('href'),path+'?week='+week);
+                assert.equal(await link.getAttribute('href'),path+'?week='+week+(week===9?'&rev=20261206':''));
                 await link.click();
                 await page.waitForURL(url => url.pathname.endsWith('/'+path) && url.searchParams.get('week')===String(week));
                 if (week<=8) {
                   await page.locator('#daytitle').waitFor();
                 } else if (week===9) {
                   await page.getByRole('heading',{name:'第9週 お酒と会食の時間の過ごし方'}).waitFor();
+                  await page.getByText('まず食べたい分を取る',{exact:true}).waitFor();
                 } else {
                   await page.locator('#heading').filter({hasText:'第'+week+'週'}).waitFor();
                 }
