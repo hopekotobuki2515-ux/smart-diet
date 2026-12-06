@@ -279,12 +279,33 @@ jobs:
           key="$HOME/.ssh/id_sakura"
           original="$(sha256sum original.html | cut -d' ' -f1)"
           updated="$(sha256sum week.html | cut -d' ' -f1)"
-          staging="$TARGET.week9-$GITHUB_SHA.tmp"
-          backup="/home/rakudadou/equineris-deploy-backups/week-before-9-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT.html"
+          deploy_dir=/home/rakudadou/equineris-deploy-backups
+          staging="$deploy_dir/week-nine-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT.tmp"
+          backup="$deploy_dir/week-before-9-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT.html"
+          ssh -i "$key" -o BatchMode=yes "$host" sh -s -- "$deploy_dir" <<'SH'
+          set -eu
+          umask 077
+          mkdir -p "$1"
+          rm -f /home/rakudadou/www/smart-diet/equineris-program/week.html.week9-2d218777da5d1edc96aaa143bf0d7a07e034de7c.tmp
+          SH
           scp -i "$key" -o BatchMode=yes week.html "$host:$staging"
-          ssh -i "$key" -o BatchMode=yes "$host" "set -eu; test -f '$TARGET'; test ! -L '$TARGET'; test \"\$(sha256 -q '$TARGET')\" = '$original'; mkdir -p /home/rakudadou/equineris-deploy-backups; cp -p '$TARGET' '$backup'; mv '$staging' '$TARGET'"
+          ssh -i "$key" -o BatchMode=yes "$host" sh -s -- "$TARGET" "$original" "$backup" "$staging" <<'SH'
+          set -eu
+          target=$1
+          test -f "$target"
+          test ! -L "$target"
+          test "$(sha256 -q "$target")" = "$2"
+          cp -p "$target" "$3"
+          chmod 644 "$4"
+          mv "$4" "$target"
+          SH
           if curl -fsS --retry 2 --max-time 40 "$PUBLIC_URL?week=9&v=$GITHUB_SHA" -o published.html && cmp week.html published.html && TEST_URL="$PUBLIC_URL" LIVE_CHECK=1 node verify.cjs; then
             exit 0
           fi
-          ssh -i "$key" -o BatchMode=yes "$host" "set -eu; test \"\$(sha256 -q '$TARGET')\" = '$updated'; cp -p '$backup' '$staging'; mv '$staging' '$TARGET'"
+          ssh -i "$key" -o BatchMode=yes "$host" sh -s -- "$TARGET" "$updated" "$backup" "$staging" <<'SH'
+          set -eu
+          test "$(sha256 -q "$1")" = "$2"
+          cp -p "$3" "$4"
+          mv "$4" "$1"
+          SH
           exit 1
