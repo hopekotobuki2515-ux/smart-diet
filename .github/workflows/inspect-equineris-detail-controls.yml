@@ -1,0 +1,30 @@
+name: Inspect EQUINERIS detail controls
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-equineris-detail-controls.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read live detail page control definitions without modifying the site
+        run: |
+          set -eu
+          for f in week.html week-compact.html week-eleven.html; do
+            curl -fsS --retry 2 --max-time 30 "https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/$f" -o "$f"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          for f in ('week.html','week-compact.html','week-eleven.html'):
+              s=Path(f).read_text()
+              print('FILE',f)
+              for m in re.finditer(r'<(?:button|a|nav|select)\b[^>]*>[^<]{0,150}',s,re.I):
+                  v=m.group()
+                  if re.search(r'次|前|戻|DAY|prev|next|jump|nav|week',v,re.I): print(v[:260])
+              for line in s.splitlines():
+                  if len(line)<3000 and re.search(r'\.onclick|addEventListener\(.?touch|location\.(?:replace|href)|searchParams\.get\(.?card|function (?:render|show)',line): print(line[:1200])
+          PY
