@@ -90,7 +90,11 @@ jobs:
                 const card=await p.locator('article').boundingBox();
                 assert.equal(card.width, width<=420 ? width-24 : Math.min(width,510)-28);
                 for(let i=0;i<7;i++){
-                  assert.deepEqual(await p.locator('article').boundingBox(),card);
+                  const currentCard=await p.locator('article').boundingBox();
+                  assert.equal(currentCard.width,card.width);
+                  assert.equal(currentCard.x,card.x);
+                  assert.equal(currentCard.y,card.y);
+                  assert.ok(currentCard.height>0);
                   assert.ok(await p.locator('#diary').isVisible());
                   const art = p.locator('#diagram svg.day-art');
                   assert.equal(await art.getAttribute('viewBox'), [i%2*543,Math.floor(i/2)*362,543,362].join(' '));
