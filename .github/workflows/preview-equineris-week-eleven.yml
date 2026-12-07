@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/preview-equineris-week-eleven.yml'
       - 'program-compact/week-eleven-preview-parts/**'
+      - 'program-compact/week-eleven-art.png'
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,13 +33,26 @@ jobs:
           s = page.read_text(encoding='utf-8')
           assert s.count('</style>') == 1
           s = s.replace('</style>', '\n.layout{width:min(100%,510px);padding:8px 14px;background:linear-gradient(155deg,#fefdf8,#f0f5ef);min-height:100svh}body{background:#e8eee8;color:#183e38}header{border-color:#d7c5a3}.brand{font:500 27px Georgia,serif;letter-spacing:2px}header small{font-size:10px;letter-spacing:1.4px;color:#54665f;margin-top:5px}h1{font-size:17px;line-height:1.4}article{border-color:#d7e3d6;border-radius:14px;padding:12px;gap:7px}.label{color:#a6844e;letter-spacing:1.5px}article h2{font-size:19px;line-height:1.35}.actions button{min-height:44px;border-color:#9db8a5;border-radius:12px;background:#eaf3e8;color:#183e38}.actions #diary{background:#20503e;color:white}nav{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);min-height:44px;gap:8px}nav button,nav button:last-child{min-width:0;min-height:44px;border:0;background:transparent;color:#31564d}footer a{min-height:30px}\n</style>', 1)
-          page.write_text(s, encoding='utf-8')
           assert s.startswith('<!doctype html>') and s.endswith('</html>')
           assert 'noindex,nofollow' in s
           assert '壁腕立て伏せ' not in s
           photos = re.findall(r'data:image/[^;]+;base64,([A-Za-z0-9+/=]+)', s)
           assert len(photos) == 14
           assert all(len(base64.b64decode(x, validate=True)) > 1000 for x in photos)
+          artwork = Path('program-compact/week-eleven-art.png').read_bytes()
+          assert artwork.startswith(b'\x89PNG\r\n\x1a\n')
+          assert int.from_bytes(artwork[16:20], 'big') == 1086
+          assert int.from_bytes(artwork[20:24], 'big') == 1448
+          source = 'data:image/png;base64,' + base64.b64encode(artwork).decode('ascii')
+          marker = 'let current=0,pi=0;'
+          assert s.count(marker) == 1
+          s = s.replace(marker, 'const dayArtwork=' + repr(source) + ';\n' + "function illustration(x,y,w,h,label){return `<svg class=\"day-art\" viewBox=\"${x} ${y} ${w} ${h}\" role=\"img\" aria-label=\"${label}\"><image href=\"${dayArtwork}\" width=\"1086\" height=\"1448\"/></svg>`;}\n" + marker, 1)
+          start = s.index("$('diagram').innerHTML=labels.map") + len("$('diagram').innerHTML=")
+          end = s.index("$('count').textContent", start)
+          s = s[:start] + "illustration(current%2*543,Math.floor(current/2)*362,543,362,labels.join('・'))+labels.map(label=>'<strong>'+label+'</strong>').join('');" + s[end:]
+          s = s.replace("art('squat');$('he').innerHTML=art('heel')", "illustration(543,362,272,362,'椅子を使ったスクワット');$('he').innerHTML=illustration(815,362,271,362,'かかとを上げた足元')", 1)
+          s = s.replace('</style>', '.diagram{grid-template-rows:minmax(0,1fr) auto}.diagram .day-art{grid-column:1/-1;display:block;width:100%;height:100%;max-height:none}.diagram>strong{align-content:center}.day-art{display:block;width:100%}</style>', 1)
+          page.write_text(s, encoding='utf-8')
           PY
       - uses: actions/setup-node@v4
         with:
@@ -62,6 +76,14 @@ jobs:
                 for(let i=0;i<7;i++){
                   assert.deepEqual(await p.locator('article').boundingBox(),card);
                   assert.ok(await p.locator('#diary').isVisible());
+                  const art = p.locator('#diagram svg.day-art');
+                  assert.equal(await art.getAttribute('viewBox'), [i%2*543,Math.floor(i/2)*362,543,362].join(' '));
+                  if(i===0) await art.locator('image').evaluate(async el=>{
+                    const picture=new Image();
+                    picture.src=el.getAttribute('href');
+                    await picture.decode();
+                    if(picture.naturalWidth!==1086 || picture.naturalHeight!==1448) throw Error('Unexpected illustration dimensions');
+                  });
                   assert.equal(await p.locator('#day-label').innerText(),'DAY '+(i+1));
                   if(i===4){
                     await p.locator('#exercise').click();
