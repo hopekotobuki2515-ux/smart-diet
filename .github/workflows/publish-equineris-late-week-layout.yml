@@ -53,7 +53,7 @@ jobs:
             const browser=await chromium.launch();
             try {
               for(const viewport of [{width:393,height:852},{width:390,height:844}]){
-                const context=await browser.newContext({viewport,isMobile:true,deviceScaleFactor:3,hasTouch:true});
+                const context=await browser.newContext({viewport,isMobile:true,deviceScaleFactor:3,hasTouch:true,serviceWorkers:'block'});
                 await context.route('**/equineris-program/week.html?*',r=>{
                   const w=Number(new URL(r.request().url()).searchParams.get('week'));
                   return w>=9&&w<=12?r.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync('week.html')}):r.continue();
@@ -63,8 +63,9 @@ jobs:
                 const base=process.env.PUBLIC;
                 const inspect=async(week,day)=>{
                   const visual=week<=8?'#visual':'article .diagram';
-                  const url=base+(week<=8?'/week-compact.html':'/week.html')+'?week='+week+'&card='+day;
-                  await page.goto(url,{waitUntil:'domcontentloaded'});
+                  const url=base+(week<=8?'/week-compact.html':'/week.html')+'?week='+week+'&card=0';
+                  if(day===0) await page.goto(url,{waitUntil:'domcontentloaded'});
+                  else await page.locator('#next:visible').click();
                   await page.locator(visual).first().waitFor({state:'visible'});
                   await page.evaluate(()=>document.fonts.ready);
                   await page.waitForFunction(()=>{
@@ -74,25 +75,28 @@ jobs:
                   },{},{timeout:15000});
                   return page.evaluate(()=>{
                     const roots=[document,...Array.from(document.querySelectorAll('*')).map(e=>e.shadowRoot).filter(Boolean)];
-                    const root=roots.find(r=>r.querySelector('#visual, article .diagram')&&r.querySelector('#next'));
+                    const root=roots.find(r=>{const e=r.querySelector('#visual, article .diagram');return e&&e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0&&r.querySelector('#next')});
+                    if(!root)throw Error('No visible lesson root');
                     const q=s=>root.querySelector(s);
                     const rect=e=>{if(!e)return null;const b=e.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height}};
                     return {card:rect(q('article')),heading:rect(q('h1')),diagram:rect(q('#visual, article .diagram')),nav:rect(q('nav')),prev:rect(q('#prev')),next:rect(q('#next')),title:q('article h2')?.textContent,overflow:document.documentElement.scrollWidth>innerWidth+1,cardOverflow:q('article').scrollHeight>q('article').clientHeight+2};
                   });
                 };
-                const originalContext=await browser.newContext({viewport,isMobile:true,deviceScaleFactor:3,hasTouch:true});
+                const originalContext=await browser.newContext({viewport,isMobile:true,deviceScaleFactor:3,hasTouch:true,serviceWorkers:'block'});
+                await originalContext.route('**/equineris-program/week.html?*',r=>r.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync('original.html')}));
+                await originalContext.route('**/equineris-program/week-eleven-preview.html?*',r=>r.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync('preview.html')}));
                 const originalPage=await originalContext.newPage();
                 const originalVisual=async(week,day)=>{
                   if(day===0){
                     const file=week===11?'week-eleven-preview.html':'week.html';
                     await originalPage.goto(base+'/'+file+'?week='+week+'&card=0',{waitUntil:'domcontentloaded'});
                   }else{
-                    await originalPage.locator('#next').click();
+                    await originalPage.locator('#next:visible').click();
                   }
-                  const diagram=originalPage.locator('article .diagram').first();
+                  const diagram=originalPage.locator('article .diagram:visible').first();
                   await diagram.waitFor({state:'visible'});
                   await originalPage.evaluate(()=>document.fonts.ready);
-                  return {title:await originalPage.locator('article h2').first().textContent(),box:await diagram.boundingBox()};
+                  return {title:await diagram.evaluate(e=>e.closest('article').querySelector('h2').textContent),box:await diagram.boundingBox()};
                 };
                 const ref=await inspect(8,0);
                 for(let week=9;week<=12;week++){
@@ -100,7 +104,7 @@ jobs:
                   for(let day=0;day<7;day++){
                     const v=await inspect(week,day);
                     const original=await originalVisual(week,day);
-                    if(v.title!==original.title)throw Error('Original lesson differs '+week+'/'+day);
+                    if(v.title!==original.title)throw Error('Original lesson differs '+week+'/'+day+' staged='+JSON.stringify(v.title)+' original='+JSON.stringify(original.title));
                     if(!original.box||!v.diagram||v.diagram.w+2<original.box.width||v.diagram.h+2<original.box.height)throw Error('Unapproved image size reduction '+week+'/'+day);
                     console.log(JSON.stringify({viewport,week,day:day+1,ref,v}));
                     if(!v.title||titles.has(v.title)||v.overflow||v.cardOverflow)throw Error('Invalid card '+week+'/'+day);
