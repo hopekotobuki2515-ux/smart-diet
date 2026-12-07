@@ -47,11 +47,20 @@ jobs:
           label='佐藤さんの12週間を読む ›'
           newlabel='12週間プログラムを開く ›'
           assert s.count(old)==1 and s.count(label)==1,'Existing Sato text not unique'
-          pattern=r'<a\b[^>]*\bhref\s*=\s*(["\x27])(?:\./)?sato-12-weeks\.html\1[^>]*>\s*'+re.escape(label)+r'\s*</a\s*>'
-          hits=list(re.finditer(pattern,s,re.I))
-          assert len(hits)==1,'Existing Sato card anchor not unique'
+          # Locate the unique approved visible Sato label within its original anchor, regardless of the existing absolute/relative path.
+          from urllib.parse import urlsplit
+          import html
+          hits=[m for m in re.finditer(r'<a\b[^>]*>.*?</a\s*>',s,re.I|re.S) if label in m.group()]
+          assert len(hits)==1,'Sato label not contained in one original anchor'
           a=hits[0].group()
-          a2=re.sub(r'(\bhref\s*=\s*)(["\x27])(?:\./)?sato-12-weeks\.html\2',lambda x:x[1]+x[2]+target+x[2],a,count=1,flags=re.I).replace(label,newlabel,1)
+          opening=re.match(r'<a\b[^>]*>',a,re.I).group()
+          hrefs=list(re.finditer(r'(\bhref\s*=\s*)(["\x27])([^"\x27]*)\2',opening,re.I))
+          assert len(hrefs)==1,'Original Sato href not unique'
+          h=hrefs[0]
+          print('Existing Sato anchor:',opening)
+          assert urlsplit(html.unescape(h[3])).path.rstrip('/').endswith('sato-12-weeks.html'),'Unexpected existing Sato destination'
+          opening2=opening[:h.start(3)]+target+opening[h.end(3):]
+          a2=opening2+a[len(opening):].replace(label,newlabel,1)
           assert target in a2
           out=s.replace(a,a2,1).replace(old,new,1)
           assert out.replace(a2,a,1).replace(new,old,1).encode('utf-8')==p
