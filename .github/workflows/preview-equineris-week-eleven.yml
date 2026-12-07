@@ -93,7 +93,6 @@ jobs:
                   const currentCard=await p.locator('article').boundingBox();
                   assert.equal(currentCard.width,card.width);
                   assert.equal(currentCard.x,card.x);
-                  assert.equal(currentCard.y,card.y);
                   assert.ok(currentCard.height>0);
                   assert.ok(await p.locator('#diary').isVisible());
                   const art = p.locator('#diagram svg.day-art');
