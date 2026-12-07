@@ -52,6 +52,7 @@ jobs:
           (async()=>{
             const browser=await chromium.launch();
             try {
+              const failures=[];
               for(const viewport of [{width:393,height:852},{width:390,height:844}]){
                 const context=await browser.newContext({viewport,isMobile:true,deviceScaleFactor:3,hasTouch:true,serviceWorkers:'block'});
                 await context.route('**/equineris-program/week.html?*',r=>{
@@ -98,7 +99,7 @@ jobs:
                     if(!root)throw Error('No visible lesson root');
                     const q=s=>root.querySelector(s);
                     const rect=e=>{if(!e)return null;const b=e.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height}};
-                    return {card:rect(q('article')),heading:rect(q('h1')),diagram:rect(q('#visual, article .diagram')),nav:rect(q('nav')),prev:rect(q('#prev')),next:rect(q('#next')),title:q('article h2')?.textContent,overflow:document.documentElement.scrollWidth>innerWidth+1,cardOverflow:q('article').scrollHeight>q('article').clientHeight+2};
+                    return {card:rect(q('article')),heading:rect(q('h1')),diagram:rect(q('#visual, article .diagram')),nav:rect(q('nav')),prev:rect(q('#prev')),next:rect(q('#next')),title:q('article h2')?.textContent,parts:[...q('article').children].map(e=>({id:e.id,cls:e.className,tag:e.tagName,box:rect(e),font:getComputedStyle(e).fontSize,line:getComputedStyle(e).lineHeight,padding:getComputedStyle(e).padding,display:getComputedStyle(e).display})),overflow:document.documentElement.scrollWidth>innerWidth+1,cardOverflow:q('article').scrollHeight>q('article').clientHeight+2};
                   });
                 };
                 const originalContext=await browser.newContext({viewport,isMobile:true,deviceScaleFactor:3,hasTouch:true,serviceWorkers:'block'});
@@ -116,7 +117,7 @@ jobs:
                   await diagram.waitFor({state:'visible'});
                   await originalPage.evaluate(()=>document.fonts.ready);
                   await settle(originalPage.locator('article:visible').first());
-                  return {title:await diagram.evaluate(e=>e.closest('article').querySelector('h2').textContent),box:await diagram.boundingBox()};
+                  return {title:await diagram.evaluate(e=>e.closest('article').querySelector('h2').textContent),box:await diagram.boundingBox(),parts:await diagram.evaluate(e=>[...e.closest('article').children].map(n=>{const b=n.getBoundingClientRect(),s=getComputedStyle(n);return {id:n.id,cls:n.className,tag:n.tagName,box:{x:b.x,y:b.y,w:b.width,h:b.height},font:s.fontSize,line:s.lineHeight,padding:s.padding,display:s.display}}))};
                 };
                 const ref=await inspect(8,0);
                 for(let week=9;week<=12;week++){
@@ -124,20 +125,22 @@ jobs:
                   for(let day=0;day<7;day++){
                     const v=await inspect(week,day);
                     const original=await originalVisual(week,day);
-                    if(v.title!==original.title)throw Error('Original lesson differs '+week+'/'+day+' staged='+JSON.stringify(v.title)+' original='+JSON.stringify(original.title));
-                    if(!original.box||!v.diagram||v.diagram.w+2<original.box.width||v.diagram.h+2<original.box.height)throw Error('Unapproved image size reduction '+week+'/'+day+' '+JSON.stringify({viewport,original:original.box,staged:v.diagram,reference:ref.diagram,card:v.card,nav:v.nav}));
-                    console.log(JSON.stringify({viewport,week,day:day+1,ref,v}));
-                    if(!v.title||titles.has(v.title)||v.overflow||v.cardOverflow)throw Error('Invalid card '+week+'/'+day);
+                    const fail=message=>{failures.push({viewport,week,day:day+1,message});console.error(message)};
+                    if(v.title!==original.title)fail('Original lesson differs '+week+'/'+day+' staged='+JSON.stringify(v.title)+' original='+JSON.stringify(original.title));
+                    if(!original.box||!v.diagram||v.diagram.w+2<original.box.width||v.diagram.h+2<original.box.height)fail('Unapproved image size reduction '+week+'/'+day+' '+JSON.stringify({viewport,original:original.box,staged:v.diagram,reference:ref.diagram,card:v.card,nav:v.nav}));
+                    console.log(JSON.stringify({viewport,week,day:day+1,ref,v,original}));
+                    if(!v.title||titles.has(v.title)||v.overflow||v.cardOverflow)fail('Invalid card '+week+'/'+day);
                     titles.add(v.title);
                     for(const part of ['card','heading','nav','prev','next']){
-                      if(!ref[part]||!v[part])throw Error('Missing '+part);
-                      for(const k of ['x','y','w','h'])if(Math.abs(ref[part][k]-v[part][k])>2)throw Error('Layout mismatch '+week+'/'+day+' '+part+'.'+k);
+                      if(!ref[part]||!v[part]){fail('Missing '+part);continue;}
+                      for(const k of ['x','y','w','h'])if(Math.abs(ref[part][k]-v[part][k])>2)fail('Layout mismatch '+week+'/'+day+' '+part+'.'+k);
                     }
                   }
                 }
                 await originalContext.close();
                 await context.close();
               }
+              if(failures.length)throw Error('Full verification failed: '+JSON.stringify(failures));
             }finally{await browser.close()}
           })().catch(e=>{console.error(e);process.exit(1)});
           JS
