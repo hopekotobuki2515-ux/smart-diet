@@ -1,0 +1,159 @@
+name: Prevent EQUINERIS illustrations shrinking in short browser windows
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/equineris-readable-viewport.yml']
+permissions:
+  contents: read
+concurrency:
+  group: equineris-late-week-layout
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+      SAKURA_USER: ${{ vars.SAKURA_USER }}
+      BASE: /home/rakudadou/www/smart-diet/equineris-program
+      PUBLIC: https://rakudadou.sakura.ne.jp/smart-diet/equineris-program
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+      - name: Preserve diagrams and test short mobile viewports
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p original staged screenshots
+          install -d -m 700 ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          chmod 600 ~/.ssh/id_sakura
+          ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null
+          ssh-keyscan -H -T 10 "$SAKURA_HOST" >> ~/.ssh/known_hosts
+          host="$SAKURA_USER@$SAKURA_HOST"
+          for f in week.html week-compact.html week-eleven.html; do
+            scp -i ~/.ssh/id_sakura -o BatchMode=yes "$host:$BASE/$f" "original/$f"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          compact="""
+          /* EQUINERIS_READABLE_VIEWPORT_V1_BEGIN */
+          main{height:max(100svh,calc(min(100vw,510px)*.75 + 560px));min-height:0}
+          #track article{overflow:visible}
+          #visual{margin-inline:-10px;width:calc(100% + 20px);min-height:calc((min(100vw,510px) - 34px)*.75);flex:1 1 0}
+          #visual img,#visual svg{flex:none;width:100%;height:auto;max-height:none;object-fit:contain}
+          @media(max-height:700px){main{padding:8px 14px;gap:6px}#study{gap:6px}header strong{font-size:27px}article{padding:12px}.card-content{gap:7px}article h2{font-size:19px}.actions-compact{gap:5px}.footer-links .btn{min-height:30px}}
+          /* EQUINERIS_READABLE_VIEWPORT_V1_END */
+          """
+          late="""
+          /* EQUINERIS_READABLE_VIEWPORT_V1_BEGIN */
+          .layout{height:max(100svh,calc(min(100vw,510px)*.75 + 560px))!important;min-height:0!important;grid-template-rows:50px 36px 56px minmax(0,1fr) 44px 70.6px!important}
+          .layout > article{height:100%!important;min-height:0!important}
+          /* EQUINERIS_READABLE_VIEWPORT_V1_END */
+          """
+          def add(s,css):
+              assert s.count('</style>')==1
+              assert 'EQUINERIS_READABLE_VIEWPORT_V1_BEGIN' not in s
+              out=s.replace('</style>',css+'</style>')
+              assert out.replace(css,'')==s
+              return out
+          for f,css in [('week-compact.html',compact),('week-eleven.html',late)]:
+              p=Path('original')/f
+              (Path('staged')/f).write_text(add(p.read_text(),css))
+          s=Path('original/week.html').read_text()
+          for w in (9,10,12):
+              pat=rf'<!-- EQUINERIS_WEEK{w}_BEGIN -->.*?<!-- EQUINERIS_WEEK{w}_END -->'
+              m=list(re.finditer(pat,s,re.S));assert len(m)==1
+              a=m[0];s=s[:a.start()]+add(a[0],late)+s[a.end():]
+          assert s.replace(late,'')==Path('original/week.html').read_text()
+          Path('staged/week.html').write_text(s)
+          PY
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('node:assert/strict');
+          const phase=process.argv[2],base=process.env.PUBLIC;
+          const viewports=[{width:393,height:852},{width:393,height:600},{width:390,height:500}];
+          (async()=>{
+            const browser=await chromium.launch();
+            try{
+              const results=await Promise.all(viewports.map(async viewport=>{
+                const ctx=await browser.newContext({viewport,isMobile:true,hasTouch:true,deviceScaleFactor:1,serviceWorkers:'block'});
+                if(phase==='staged')await ctx.route('**/equineris-program/week*.html?*',r=>{
+                  const f=new URL(r.request().url()).pathname.split('/').pop();
+                  return ['week.html','week-compact.html','week-eleven.html'].includes(f)?r.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync('staged/'+f)}):r.continue();
+                });
+                const page=await ctx.newPage(),rows=[];
+                for(let week=1;week<=12;week++){
+                  await page.goto(base+'/week.html?week='+week+'&card=0&v='+process.env.GITHUB_SHA,{waitUntil:'domcontentloaded'});
+                  for(let day=1;day<=7;day++){
+                    const v=page.locator('#visual:visible,article .diagram:visible').first();
+                    await v.waitFor();
+                    await page.evaluate(()=>document.fonts.ready);
+                    await page.waitForFunction(()=>[document,...[...document.querySelectorAll('*')].map(e=>e.shadowRoot).filter(Boolean)].flatMap(r=>[...r.querySelectorAll('#visual img,article .diagram img')]).every(e=>e.complete&&e.naturalWidth>0),{},{timeout:15000});
+                    await page.waitForTimeout(300);
+                    const a=await v.evaluate(e=>{
+                      const article=e.closest('article'),r=e.getRootNode();
+                      const box=n=>{const b=n.getBoundingClientRect();return {x:b.x,y:b.y+window.scrollY,w:b.width,h:b.height}};
+                      const art=[...e.querySelectorAll('img,svg')].filter(n=>!n.parentElement.closest('svg')&&n.getBoundingClientRect().width>0).map(n=>{const b=box(n),v=n.viewBox?.baseVal,ratio=n.naturalWidth&&n.naturalHeight?n.naturalWidth/n.naturalHeight:v?.width/v?.height;return {w:ratio?Math.min(b.w,b.h*ratio):b.w,h:ratio?Math.min(b.h,b.w/ratio):b.h}});
+                      const controls=[...article.querySelectorAll('button,a')].filter(n=>n.getBoundingClientRect().width>0&&getComputedStyle(n).visibility!=='hidden').map(n=>({text:n.textContent.trim(),box:box(n)}));
+                      return {title:article.querySelector('h2').textContent,label:article.querySelector('#daylabel,#day-label')?.textContent,art,card:box(article),controls,nav:box(r.querySelector('nav')),overflow:article.scrollHeight>article.clientHeight+2,horizontal:document.documentElement.scrollWidth>innerWidth+1};
+                    });
+                    assert.equal(a.label,'DAY '+day,JSON.stringify({viewport,week,day,a}));
+                    assert(a.art.length&&a.art.every(t=>t.w>0&&t.h>0)&&!a.overflow&&!a.horizontal,JSON.stringify({viewport,week,day,a}));
+                    if(week<=8)assert(a.art.length===1&&a.art[0].w>=viewport.width-36&&a.art[0].h>=(viewport.width-36)*.75-1,JSON.stringify({viewport,week,day,a}));
+                    const diary=a.controls.find(n=>n.text.includes('食事を記録する'))||(week===12&&day===7?a.controls.find(n=>n.text.includes('食事アプリを開く')):null);
+                    assert(diary&&diary.box.h>=43,JSON.stringify({viewport,week,day,a}));
+                    rows.push({week,day,...a});
+                    if(day===1)await page.screenshot({path:'screenshots/'+phase+'-'+viewport.width+'x'+viewport.height+'-w'+week+'.png',fullPage:true});
+                    if(day<7)await page.locator('#next:visible').click();
+                  }
+                }
+                await ctx.close();return {viewport,rows};
+              }));
+              const ref=results[0].rows;
+              for(const {viewport,rows} of results){
+                assert.equal(rows.length,84);
+                for(let i=0;i<rows.length;i++){
+                  const a=rows[i],b=ref[i];
+                  assert.equal(a.title,b.title);
+                  assert.equal(a.art.length,b.art.length);
+                  for(let j=0;j<a.art.length;j++)for(const k of ['w','h'])assert(a.art[j][k]>=b.art[j][k]-5,JSON.stringify({reason:'Diagram reduced at short height',viewport,week:a.week,day:a.day,art:a.art,reference:b.art}));
+                  assert(Math.abs(a.card.h-b.card.h)<6,JSON.stringify({reason:'Card height differs',viewport,week:a.week,day:a.day,a:a.card,b:b.card}));
+                }
+                console.log(JSON.stringify({phase,viewport,verified:rows.length,first:rows[0].art,firstButtons:rows[0].controls}));
+              }
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node verify.cjs staged
+          stage="/home/rakudadou/equineris-deploy-backups/viewport-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" "mkdir -p '$stage/original' '$stage/staged'"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes original/*.html "$host:$stage/original/"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes staged/*.html "$host:$stage/staged/"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" sh -s -- "$BASE" "$stage" <<'SH'
+          set -eu
+          for f in week.html week-compact.html week-eleven.html; do
+            test ! -L "$1/$f"
+            cmp "$1/$f" "$2/original/$f"
+          done
+          for f in week-compact.html week-eleven.html week.html; do
+            chmod 644 "$2/staged/$f"
+            mv "$2/staged/$f" "$1/$f"
+          done
+          SH
+          for f in week.html week-compact.html week-eleven.html; do
+            curl -fsS --retry 2 --max-time 45 "$PUBLIC/$f?v=$GITHUB_SHA" -o "live-$f"
+            cmp "staged/$f" "live-$f"
+          done
+          node verify.cjs live
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: equineris-short-viewport-screenshots
+          path: screenshots/
+          retention-days: 3
