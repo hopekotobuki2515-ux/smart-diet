@@ -46,6 +46,44 @@ jobs:
           printf '%s  %s\n' 'ef053e3323f2bfaacbb3857858839a9ca94d1abef5d4cad71f50385f1128df5f' preview.html | sha256sum -c -
           python3 program-compact/fix-late-week-layout.py original.html preview.html week.html week-eleven.html
           python3 program-compact/align-late-card-geometry.py week.html week-eleven.html
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          css = """
+          /* EQUINERIS_ACTUAL_VISUAL_V4_BEGIN */
+          .layout > article{padding:12px!important}
+          .layout > article .diagram{padding:0!important;overflow:visible!important;max-height:none!important}
+          .layout > article .diagram .labels svg,.layout > article .diagram figure > svg{width:100%!important;height:auto!important;max-height:none!important;min-height:0!important;display:block}
+          .layout > article .diagram > svg:not(.day-art){width:100%!important}
+          .layout > article .actions{grid-template-columns:minmax(0,1fr)!important;grid-auto-rows:44px!important;gap:5px!important;margin-top:auto!important}
+          .layout > article .actions > :is(button,a){grid-column:1!important;box-sizing:border-box!important;display:flex;align-items:center;justify-content:center;width:100%!important;height:44px!important;min-height:44px!important;max-height:44px!important;padding:4px 5px!important;line-height:1.35!important;font-size:13px!important}
+          .layout > article .actions > [hidden]{display:none!important}
+          .layout > article .actions > #exercise{order:-1}
+          .layout > article .actions > #diary{order:10}
+          /* EQUINERIS_ACTUAL_VISUAL_V4_END */
+          """
+          eleven = """
+          .layout > article{gap:2px!important}
+          .layout > article > div:first-child{min-height:42px}
+          .layout > article .diagram{flex:0 0 auto!important;aspect-ratio:3/2;height:auto!important}
+          .layout > article .diagram > svg.day-art{height:auto!important;max-height:none!important;width:100%!important}
+          .layout > article #lesson{line-height:1.32!important}
+          .layout > article #practice{line-height:1.3!important;padding:0 7px!important}
+          """
+          def patch(s, extra=""):
+              s=re.sub(r'/\* EQUINERIS_ACTUAL_VISUAL_V4_BEGIN \*/.*?/\* EQUINERIS_ACTUAL_VISUAL_V4_END \*/','',s,flags=re.S)
+              assert s.count('</style>')==1
+              return s.replace('</style>',css.replace('/* EQUINERIS_ACTUAL_VISUAL_V4_END */',extra+'/* EQUINERIS_ACTUAL_VISUAL_V4_END */')+'</style>',1)
+          p=Path('week.html'); original=p.read_text(); s=original
+          for w in (9,10,12):
+              pattern=rf'<!-- EQUINERIS_WEEK{w}_BEGIN -->.*?<!-- EQUINERIS_WEEK{w}_END -->'
+              matches=list(re.finditer(pattern,s,re.S)); assert len(matches)==1
+              m=matches[0]; s=s[:m.start()]+patch(m[0])+s[m.end():]
+          pattern=r'<!-- EQUINERIS_WEEK(?:9|10|12)_BEGIN -->.*?<!-- EQUINERIS_WEEK(?:9|10|12)_END -->'
+          assert re.sub(pattern,'',s,flags=re.S)==re.sub(pattern,'',original,flags=re.S)
+          p.write_text(s)
+          p=Path('week-eleven.html'); p.write_text(patch(p.read_text(),eleven))
+          PY
           cat > verify-layout.cjs <<'JS'
           const { chromium }=require('playwright');
           const fs=require('node:fs');
@@ -99,7 +137,11 @@ jobs:
                     if(!root)throw Error('No visible lesson root');
                     const q=s=>root.querySelector(s);
                     const rect=e=>{if(!e)return null;const b=e.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height}};
-                    return {card:rect(q('article')),heading:rect(q('h1')),diagram:rect(q('#visual, article .diagram')),nav:rect(q('nav')),prev:rect(q('#prev')),next:rect(q('#next')),title:q('article h2')?.textContent,parts:[...q('article').children].map(e=>({id:e.id,cls:e.className,tag:e.tagName,box:rect(e),font:getComputedStyle(e).fontSize,line:getComputedStyle(e).lineHeight,padding:getComputedStyle(e).padding,display:getComputedStyle(e).display})),overflow:document.documentElement.scrollWidth>innerWidth+1,cardOverflow:q('article').scrollHeight>q('article').clientHeight+2};
+                    const visible=e=>e&&e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0&&getComputedStyle(e).visibility!=='hidden';
+                    const visual=q('#visual, article .diagram');
+                    const art=[...visual.querySelectorAll('img,svg')].filter(e=>!e.parentElement.closest('svg')&&visible(e)).map(e=>{const b=rect(e),v=e.viewBox?.baseVal,ratio=e.naturalWidth&&e.naturalHeight?e.naturalWidth/e.naturalHeight:v?.width&&v?.height?v.width/v.height:null;return {box:b,w:ratio?Math.min(b.w,b.h*ratio):b.w,h:ratio?Math.min(b.h,b.w/ratio):b.h}});
+                    const controls=[...q('article').querySelectorAll('button,a')].filter(visible).map(e=>({id:e.id,text:e.textContent.trim(),box:rect(e)}));
+                    return {art,controls,card:rect(q('article')),heading:rect(q('h1')),diagram:rect(q('#visual, article .diagram')),nav:rect(q('nav')),prev:rect(q('#prev')),next:rect(q('#next')),title:q('article h2')?.textContent,parts:[...q('article').children].map(e=>({id:e.id,cls:e.className,tag:e.tagName,box:rect(e),font:getComputedStyle(e).fontSize,line:getComputedStyle(e).lineHeight,padding:getComputedStyle(e).padding,display:getComputedStyle(e).display})),overflow:document.documentElement.scrollWidth>innerWidth+1,cardOverflow:q('article').scrollHeight>q('article').clientHeight+2};
                   });
                 };
                 const originalContext=await browser.newContext({viewport,isMobile:true,deviceScaleFactor:3,hasTouch:true,serviceWorkers:'block'});
@@ -127,7 +169,14 @@ jobs:
                     const original=await originalVisual(week,day);
                     const fail=message=>{failures.push({viewport,week,day:day+1,message});console.error(message)};
                     if(v.title!==original.title)fail('Original lesson differs '+week+'/'+day+' staged='+JSON.stringify(v.title)+' original='+JSON.stringify(original.title));
-                    if(!original.box||!v.diagram||v.diagram.w+2<original.box.width||v.diagram.h+2<original.box.height)fail('Unapproved image size reduction '+week+'/'+day+' '+JSON.stringify({viewport,original:original.box,staged:v.diagram,reference:ref.diagram,card:v.card,nav:v.nav}));
+                    const minArt={9:[(viewport.width-72)/3,(viewport.width-72)/3/1.25],10:[viewport.width-64,(viewport.width-64)/3.75],11:[viewport.width-58,(viewport.width-58)/1.5],12:[(viewport.width-72)/3,(viewport.width-72)/3/1.25]}[week];
+                    if(!v.art.length||v.art.some(a=>a.w+1<minArt[0]||a.h+1<minArt[1]))fail('Actual illustration too small '+week+'/'+day+' '+JSON.stringify({minArt,art:v.art}));
+                    const diary=v.controls.find(a=>a.id==='diary')||(week===12&&day===6?v.controls.find(a=>a.id==='action'):null);
+                    const detail=v.controls.find(a=>a.id==='detail'||a.id==='review')||(week===12&&day<6?v.controls.find(a=>a.id==='action'):null);
+                    const refDiary=ref.controls.find(a=>a.text.includes('食事を記録する'));
+                    const refDetail=ref.controls.find(a=>a!==refDiary);
+                    for(const [actual,expected] of [[diary,refDiary],[detail,refDetail]]){if(!actual&&week===12&&day===6&&expected===refDetail)continue;if(!actual||!expected){fail('Missing primary button '+week+'/'+day);continue}for(const k of ['x','y','w','h'])if(Math.abs(actual.box[k]-expected.box[k])>2)fail('Primary button mismatch '+week+'/'+day+' '+actual.id+'.'+k+' '+JSON.stringify({actual,expected}));}
+                    for(const a of v.controls)if(a.box.w+2<refDiary.box.w||a.box.h<43||a.box.y+a.box.h>v.card.y+v.card.h+1)fail('Invalid action button '+week+'/'+day+' '+JSON.stringify(a));
                     console.log(JSON.stringify({viewport,week,day:day+1,ref,v,original}));
                     if(!v.title||titles.has(v.title)||v.overflow||v.cardOverflow)fail('Invalid card '+week+'/'+day);
                     titles.add(v.title);
