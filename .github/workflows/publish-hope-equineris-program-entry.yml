@@ -44,9 +44,26 @@ jobs:
           anchor='<a class="hope-btn" href="sato-12-weeks.html">佐藤さんの12週間を読む ›</a>'
           def patch(s,enc):
               raw=anchor.encode(enc)
-              assert s.count(raw)==1,'Expected existing program card link not unique'
               assert target.encode() not in s,'Program already linked'
-              out=s.replace(raw,raw+link.encode(enc),1)
+              if s.count(raw)==1:
+                  out=s.replace(raw,raw+link.encode(enc),1)
+              else:
+                  # Validate the actual production section rather than overwriting with repository HTML.
+                  src=s.decode(enc)
+                  matches=list(re.finditer(r'<section\b[^>]*\bid=["\x27]hope-smart["\x27][^>]*>.*?</section\s*>',src,re.S|re.I))
+                  assert len(matches)==1, 'Existing EQUINERIS section not uniquely identified'
+                  m=matches[0]
+                  block=m.group()
+                  assert 'EQUINERIS' in block or 'エクイネリス' in block
+                  assert 'hope-btn' in src
+                  print('Existing EQUINERIS section:',re.sub(r'<[^>]*>',' ',block)[:600])
+                  cards=list(re.finditer(r'<div\b[^>]*\bclass=["\x27][^"\x27]*\bhope-equineris-program\b[^"\x27]*["\x27][^>]*>[^<]*(?:(?!<div\b|</div\s*>).)*</div\s*>',block,re.S|re.I))
+                  if len(cards)==1:
+                      pos=m.start()+cards[0].end()-len('</div>')
+                  else:
+                      pos=m.start()+block.rfind('</section')
+                  assert pos>=m.start()
+                  out=(src[:pos]+link+src[pos:]).encode(enc)
               assert out.replace(link.encode(enc),b'',1)==s
               return out
           p=Path('original/mobile.html').read_bytes()
@@ -63,7 +80,7 @@ jobs:
               f=matched[0]
               if target.encode() in pc:
                   Path('pc-route').write_text('already')
-              elif anchor.encode() in pc:
+              elif anchor.encode() in pc or b'id="hope-smart"' in pc:
                   Path('staged',f).write_bytes(patch(pc,'utf-8'))
                   Path('pc-route').write_text(f)
               else:
