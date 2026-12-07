@@ -46,7 +46,7 @@ jobs:
           source = 'data:image/png;base64,' + base64.b64encode(artwork).decode('ascii')
           marker = 'let current=0,pi=0;'
           assert s.count(marker) == 1
-          s = s.replace(marker, 'const dayArtwork=' + repr(source) + ';\n' + "function illustration(x,y,w,h,label){return `<svg class=\"day-art\" viewBox=\"${x} ${y} ${w} ${h}\" role=\"img\" aria-label=\"${label}\"><svg x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" viewBox=\"${x} ${y} ${w} ${h}\" overflow=\"hidden\"><image href=\"${dayArtwork}\" width=\"1086\" height=\"1448\"/></svg></svg>`;}\n" + marker, 1)
+          s = s.replace(marker, 'const dayArtwork=' + repr(source) + ';\n' + "function illustration(x,y,w,h,label){return `<svg class=\"day-art\" viewBox=\"${x} ${y} ${w} ${h}\" role=\"img\" aria-label=\"${label}\"><clipPath id=\"art-${x}-${y}-${w}\"><rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\"/></clipPath><image clip-path=\"url(#art-${x}-${y}-${w})\" href=\"${dayArtwork}\" width=\"1086\" height=\"1448\"/></svg>`;}\n" + marker, 1)
           start = s.index("$('diagram').innerHTML=labels.map") + len("$('diagram').innerHTML=")
           end = s.index("$('count').textContent", start)
           s = s[:start] + "illustration(current%2*543,Math.floor(current/2)*362,543,362,labels.join('・'))+labels.map(label=>'<strong>'+label+'</strong>').join('');" + s[end:]
