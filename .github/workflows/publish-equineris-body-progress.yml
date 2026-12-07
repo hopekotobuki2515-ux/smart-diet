@@ -1,0 +1,62 @@
+name: Publish EQUINERIS body progress
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'program-compact/body-progress.html'
+      - 'program-compact/add-progress-link.py'
+      - '.github/workflows/publish-equineris-body-progress.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: equineris-week-list
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+      SAKURA_USER: ${{ vars.SAKURA_USER }}
+      BASE: /home/rakudadou/www/smart-diet/equineris-program
+      PUBLIC: https://rakudadou.sakura.ne.jp/smart-diet/equineris-program
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish chart and add its link above the weekly grid
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$SAKURA_HOST" && test -n "$SAKURA_USER" && test -n "$SSH_KEY"
+          install -d -m 700 ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          chmod 600 ~/.ssh/id_sakura
+          ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null
+          ssh-keyscan -H -T 10 "$SAKURA_HOST" >> ~/.ssh/known_hosts
+          host="$SAKURA_USER@$SAKURA_HOST"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes "$host:$BASE/weeks.html" weeks.html
+          cp weeks.html original-weeks.html
+          python3 program-compact/add-progress-link.py weeks.html
+          stage="/home/rakudadou/equineris-deploy-backups/body-progress-$GITHUB_SHA"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" "mkdir -p '$stage'"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes original-weeks.html weeks.html program-compact/body-progress.html "$host:$stage/"
+          sha256sum weeks.html program-compact/body-progress.html
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" sh -s -- "$BASE" "$stage" <<'SH'
+          set -eu
+          base=$1
+          stage=$2
+          test ! -L "$base"
+          test ! -L "$base/weeks.html"
+          test ! -L "$base/body-progress.html"
+          cmp -s "$base/weeks.html" "$stage/original-weeks.html"
+          if [ -f "$base/body-progress.html" ]; then cp -p "$base/body-progress.html" "$stage/body-progress.previous"; fi
+          install -m 644 "$stage/body-progress.html" "$stage/body-progress.tmp"
+          install -m 644 "$stage/weeks.html" "$stage/weeks.tmp"
+          mv -f "$stage/body-progress.tmp" "$base/body-progress.html"
+          mv -f "$stage/weeks.tmp" "$base/weeks.html"
+          SH
+          curl -fsS --retry 2 --max-time 30 "$PUBLIC/body-progress.html?v=$GITHUB_SHA" -o live-progress.html
+          curl -fsS --retry 2 --max-time 30 "$PUBLIC/weeks.html?v=$GITHUB_SHA" -o live-weeks.html
+          cmp program-compact/body-progress.html live-progress.html
+          cmp weeks.html live-weeks.html
