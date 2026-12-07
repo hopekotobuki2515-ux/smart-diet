@@ -1,0 +1,58 @@
+name: Publish EQUINERIS weeks nine through twelve layout
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'program-compact/fix-late-week-layout.py'
+      - '.github/workflows/publish-equineris-late-week-layout.yml'
+permissions:
+  contents: read
+concurrency:
+  group: equineris-late-week-layout
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+      SAKURA_USER: ${{ vars.SAKURA_USER }}
+      BASE: /home/rakudadou/www/smart-diet/equineris-program
+      PUBLIC: https://rakudadou.sakura.ne.jp/smart-diet/equineris-program
+    steps:
+      - uses: actions/checkout@v4
+      - name: Promote verified week eleven and align the card buttons
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$SAKURA_HOST" && test -n "$SAKURA_USER" && test -n "$SSH_KEY"
+          install -d -m 700 ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          chmod 600 ~/.ssh/id_sakura
+          ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null
+          ssh-keyscan -H -T 10 "$SAKURA_HOST" >> ~/.ssh/known_hosts
+          host="$SAKURA_USER@$SAKURA_HOST"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes "$host:$BASE/week.html" original.html
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes "$host:$BASE/week-eleven-preview.html" preview.html
+          printf '%s  %s\n' 'ef053e3323f2bfaacbb3857858839a9ca94d1abef5d4cad71f50385f1128df5f' preview.html | sha256sum -c -
+          python3 program-compact/fix-late-week-layout.py original.html preview.html week.html week-eleven.html
+          original=$(sha256sum original.html | cut -d ' ' -f1)
+          stage="/home/rakudadou/equineris-deploy-backups/week-layout-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" "mkdir -p '$stage'"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes week.html week-eleven.html "$host:$stage/"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" sh -s -- "$BASE" "$stage" "$original" <<'SH'
+          set -eu
+          test ! -L "$1/week.html"
+          test ! -L "$1/week-eleven.html"
+          test "$(sha256 -q "$1/week.html")" = "$3"
+          cp -p "$1/week.html" "$2/original.html"
+          if [ -f "$1/week-eleven.html" ]; then cp -p "$1/week-eleven.html" "$2/previous-eleven.html"; fi
+          chmod 644 "$2/week.html" "$2/week-eleven.html"
+          mv "$2/week-eleven.html" "$1/week-eleven.html"
+          mv "$2/week.html" "$1/week.html"
+          SH
+          curl -fsS --retry 2 --max-time 45 "$PUBLIC/week.html?week=11&v=$GITHUB_SHA" -o live-week.html
+          curl -fsS --retry 2 --max-time 45 "$PUBLIC/week-eleven.html?week=11&v=$GITHUB_SHA" -o live-eleven.html
+          cmp week.html live-week.html
+          cmp week-eleven.html live-eleven.html
