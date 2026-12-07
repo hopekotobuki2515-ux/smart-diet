@@ -49,15 +49,21 @@ route = r'''<!-- EQUINERIS_WEEK11_ROUTE -->
 <script>
 (() => {
   const url = new URL(location.href);
-  if (url.searchParams.get('week') !== '11') return;
-  url.pathname = url.pathname.replace(/week\.html$/, 'week-eleven.html');
+  const week = url.searchParams.get('week');
+  const compact = /^[1-8]$/.test(week) && url.searchParams.get('view') !== 'detail';
+  if (!compact && week !== '11') return;
+  url.pathname = url.pathname.replace(/week\.html$/, compact ? 'week-compact.html' : 'week-eleven.html');
   location.replace(url.href);
 })();
 </script>
 '''
 if route not in shared:
-    assert '<!-- EQUINERIS_WEEK11_ROUTE -->' not in shared
-    shared = once(shared,'</head>',route+'</head>')
+    previous = route.replace(
+        "  const week = url.searchParams.get('week');\n  const compact = /^[1-8]$/.test(week) && url.searchParams.get('view') !== 'detail';\n  if (!compact && week !== '11') return;\n  url.pathname = url.pathname.replace(/week\\.html$/, compact ? 'week-compact.html' : 'week-eleven.html');",
+        "  if (url.searchParams.get('week') !== '11') return;\n  url.pathname = url.pathname.replace(/week\\.html$/, 'week-eleven.html');",
+    )
+    assert previous != route
+    shared = once(shared, previous, route) if previous in shared else once(shared,'</head>',route+'</head>')
 eleven = align(preview.read_text(),11)
 eleven = once(eleven,'<meta name="robots" content="noindex,nofollow">','')
 eleven = once(eleven,'第11週 確認用 | EQUINERIS','第11週 ダイエットを楽しむために | EQUINERIS')
