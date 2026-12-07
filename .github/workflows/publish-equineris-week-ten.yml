@@ -1,0 +1,201 @@
+name: Publish EQUINERIS week ten
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-equineris-week-ten.yml'
+      - 'program-compact/week-ten.fragment.html'
+      - 'program-compact/week-ten-assets/**'
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: equineris-week-ten
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+      SAKURA_USER: ${{ vars.SAKURA_USER }}
+      TARGET: /home/rakudadou/www/smart-diet/equineris-program/week.html
+      PUBLIC_URL: https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare current Sakura page and browser
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$SAKURA_HOST" && test -n "$SAKURA_USER" && test -n "$SSH_KEY"
+          mkdir -m 700 -p ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          chmod 600 ~/.ssh/id_sakura
+          ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" >> ~/.ssh/known_hosts
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes "$SAKURA_USER@$SAKURA_HOST:$TARGET" original.html
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          python3 -m pip install --disable-pip-version-check Pillow
+      - name: Build only the week ten replacement
+        run: |
+          set -euo pipefail
+          cp program-compact/week-ten.fragment.html week-ten.fragment
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          original = Path('original.html').read_bytes()
+          fragment = Path('week-ten.fragment').read_bytes()
+          import base64, io
+          from PIL import Image
+          assets = Path('program-compact/week-ten-assets')
+          for i, name in enumerate(['summary','artery','glucose','fat','weight','habits','summary'], 1):
+              im = Image.open(assets / (name+'.png')).convert('RGB')
+              if i == 1:
+                  x,y = im.size
+                  im = im.crop((0,0,round(x*0.5),round(y*0.296)))
+              if i == 7:
+                  x,y = im.size
+                  im = im.crop((0,round(y*0.803),round(x*0.83),y))
+              buf=io.BytesIO()
+              im.save(buf, format='WEBP', quality=88, method=6)
+              marker = ('@@DAY%d@@'%i).encode()
+              assert fragment.count(marker)==1
+              fragment = fragment.replace(marker, b'data:image/webp;base64,'+base64.b64encode(buf.getvalue()))
+          assert b'@@DAY' not in fragment
+          guard = b'<!-- EQUINERIS_WEEK10_BEGIN -->'
+          block = rb'<!-- EQUINERIS_WEEK10_BEGIN -->.*?<!-- EQUINERIS_WEEK10_END -->\r?\n?'
+          baseline, replaced = re.subn(block, b'', original, flags=re.S)
+          assert replaced <= 1 and guard not in baseline
+          closing = list(re.finditer(rb'</body\s*>', baseline, flags=re.I))
+          assert len(closing) == 1
+          at = closing[0].start()
+          output = baseline[:at] + fragment + baseline[at:]
+          assert re.sub(block, b'', output, flags=re.S) == baseline
+          Path('week.html').write_bytes(output)
+          PY
+      - name: Verify all cards at mobile sizes before publishing
+        run: |
+          set -euo pipefail
+          cat > verify.cjs <<'JS'
+          const {chromium} = require('playwright');
+          const assert = require('node:assert/strict');
+          (async () => {
+            const browser=await chromium.launch();
+            try {
+              const base=process.env.TEST_URL;
+              for(const [width,height] of [[320,568],[390,844],[430,932],[1280,900]]){
+                const p=await browser.newPage({viewport:{width,height},hasTouch:width<500,isMobile:width<500});
+                await p.goto(base+'?week=10&card=0');
+                const host=p.locator('#equineris-week-ten');
+                await host.getByRole('heading',{name:'第10週 これからも健康で過ごすために'}).waitFor();
+                let size;
+                for(let i=0;i<7;i++){
+                  assert.equal(await host.locator('#day-label').innerText(),'DAY '+(i+1));
+                  const card=host.locator('article');
+                  const bounds=await card.boundingBox();
+                  size??=[bounds.width,bounds.height];
+                  assert.deepEqual([bounds.width,bounds.height],size);
+                  const [sh,ch]=await card.evaluate(a=>[a.scrollHeight,a.clientHeight]);
+                  assert.ok(sh<=ch+1,'DAY '+(i+1)+' width '+width+': '+sh+' > '+ch);
+                  await card.locator('img').evaluate(img=>img.decode());
+                  assert.ok(await card.locator('img').evaluate(img=>img.naturalWidth>0&&img.naturalHeight>0));
+                  assert.equal(await card.locator('.labels strong').count(),3);
+                  await card.getByRole('button',{name:'詳しく学ぶ'}).click();
+                  const detail=host.getByRole('dialog',{name:/^DAY /});
+                  assert.equal(await detail.getByRole('heading',{level:3}).count(),3);
+                  await detail.getByRole('button',{name:'教材に戻る'}).click();
+                  await card.getByRole('button',{name:/食事を記録する/}).click();
+                  const diary=host.getByRole('dialog',{name:'食事ダイアリー'});
+                  assert.equal(await diary.getByRole('link').count(),3);
+                  if(process.env.LIVE_CHECK&&i===0&&width===390){
+                    for(const a of await diary.getByRole('link').all()){
+                      const href=await a.getAttribute('href');
+                      assert.ok((await p.request.get(new URL(href,base).href)).ok());
+                    }
+                  }
+                  await diary.getByRole('button',{name:'教材に戻る'}).click();
+                  if(i===5){
+                    await host.getByRole('button',{name:'習慣チェック'}).click();
+                    const d=host.getByRole('dialog',{name:'今日からできる健康習慣'});
+                    assert.equal(await d.getByRole('checkbox').count(),7);
+                    await d.getByRole('checkbox').first().check();
+                    await d.getByRole('button',{name:'教材に戻る'}).click();
+                  }
+                  if(i===6){
+                    await host.getByRole('button',{name:'理解度チェック'}).click();
+                    const q=host.getByRole('dialog',{name:'第10週 理解度チェック'});
+                    assert.equal(await q.getByRole('radio').count(),10);
+                    for(const [j,v] of ['×','○','○','×','○'].entries())await q.locator('.quiz-item').nth(j).getByRole('radio',{name:v,exact:true}).check();
+                    assert.match(await q.locator('#quiz-score').innerText(),/5 \/ 5点/);
+                    await q.getByRole('button',{name:'教材に戻る'}).click();
+                    await p.reload();
+                    await host.getByRole('button',{name:'理解度チェック'}).click();
+                    assert.match(await q.locator('#quiz-score').innerText(),/5 \/ 5点/);
+                    await q.getByRole('button',{name:'教材に戻る'}).click();
+                    await host.getByRole('button',{name:'第11週へ進む ›'}).click();
+                    await p.waitForURL(url=>url.searchParams.get('week')==='11');
+                    assert.equal(await p.locator('#equineris-week-ten').count(),0);
+                  }else{
+                    await host.getByRole('button',{name:/次へ/}).click();
+                  }
+                }
+                if(width<500){
+                  await p.goto(base+'?week=10&card=0');
+                  const cdp=await p.context().newCDPSession(p);
+                  const b=await host.locator('article').boundingBox(),y=Math.round(b.y+b.height/2);
+                  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:Math.round(width*.75),y}]});
+                  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:Math.round(width*.25),y}]});
+                  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+                  await p.waitForURL('**/*week=10&card=1');
+                }
+                await p.goto(base+'?week=9&card=0');
+                assert.equal(await p.locator('#equineris-week-ten').count(),0);
+                await p.close();
+              }
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/week-ten-http.log 2>&1 &
+          curl -fsS --retry 4 --retry-connrefused http://127.0.0.1:8765/week.html >/dev/null
+          TEST_URL=http://127.0.0.1:8765/week.html node verify.cjs
+      - name: Publish to Sakura and confirm live results
+        run: |
+          set -euo pipefail
+          host="$SAKURA_USER@$SAKURA_HOST"
+          key="$HOME/.ssh/id_sakura"
+          original="$(sha256sum original.html | cut -d' ' -f1)"
+          updated="$(sha256sum week.html | cut -d' ' -f1)"
+          deploy_dir=/home/rakudadou/equineris-deploy-backups
+          staging="$deploy_dir/week-ten-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT.tmp"
+          backup="$deploy_dir/week-before-10-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT.html"
+          ssh -i "$key" -o BatchMode=yes "$host" sh -s -- "$deploy_dir" <<'SH'
+          set -eu
+          umask 077
+          mkdir -p "$1"
+          SH
+          scp -i "$key" -o BatchMode=yes week.html "$host:$staging"
+          ssh -i "$key" -o BatchMode=yes "$host" sh -s -- "$TARGET" "$original" "$backup" "$staging" <<'SH'
+          set -eu
+          target=$1
+          test -f "$target"
+          test ! -L "$target"
+          test "$(sha256 -q "$target")" = "$2"
+          cp -p "$target" "$3"
+          chmod 644 "$4"
+          mv "$4" "$target"
+          SH
+          if curl -fsS --retry 2 --max-time 40 "$PUBLIC_URL?week=10&v=$GITHUB_SHA" -o published.html && cmp week.html published.html && TEST_URL="$PUBLIC_URL" LIVE_CHECK=1 node verify.cjs; then
+            exit 0
+          fi
+          ssh -i "$key" -o BatchMode=yes "$host" sh -s -- "$TARGET" "$updated" "$backup" "$staging" <<'SH'
+          set -eu
+          test "$(sha256 -q "$1")" = "$2"
+          cp -p "$3" "$4"
+          mv "$4" "$1"
+          SH
+          exit 1

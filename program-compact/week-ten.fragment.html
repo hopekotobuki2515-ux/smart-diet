@@ -1,0 +1,174 @@
+<!-- EQUINERIS_WEEK10_BEGIN -->
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  if (Number(params.get('week')) !== 10) return;
+  const days = [["生活習慣病ってどんな病気？","食事や運動、睡眠などの習慣は、長い時間をかけて身体の健康状態に影響します。体質や加齢なども発症に関係します。","食生活","身体活動","睡眠・健診","自分の健康を守るために、食事以外で気をつけたい生活習慣を一つ考えましょう。"],["血管の健康を守ろう","血管の弾力が失われたり、内側に脂質などがたまったりすることで、動脈硬化が進みます。","健康な血管","動脈硬化","血管への負担","食事の際に、調味料の使いすぎや塩分の多い食品に注意してみましょう。"],["血糖値と身体の関係","インスリンは、血液中のブドウ糖を細胞へ取り込ませ、血糖値を調整する働きを持っています。","食事をする","血糖値が上昇","インスリンが働く","水や無糖のお茶を選ぶなど、飲み物を意識してみましょう。"],["内臓脂肪が身体に与える影響","脂肪には身体を守る役割があります。ただし、内臓の周囲に脂肪が過剰に蓄積すると、健康への影響が大きくなります。","皮下脂肪","内臓脂肪","腹囲を確認","へその高さで腹囲を測定しましょう。息を自然に吐いた状態で測ります。"],["なぜ適正体重が大切なの？","BMIは身長と体重の関係を示す指標です。筋肉量や体脂肪量を直接表すものではありません。","体重","身長・BMI","適正体重の維持","現在のBMIを確認し、健康を維持するための目安として活用しましょう。"],["毎日の生活が将来の健康をつくる","これまで学んできた食事管理は、体重管理だけでなく生活習慣病の予防にもつながります。","食生活","身体活動","睡眠・健診","自分が今日意識できる項目を選んでみましょう。すべてを一度に変える必要はありません。"],["自分の健康を知ろう","自覚症状だけでは分からない身体の変化を、検査によって確認できます。","血圧測定","健診結果","医療機関・健康管理","これからも健康で過ごすために、定期的な健康診断を受ける習慣をつくりましょう。"]];
+  const details = [[["毎日の積み重ねが身体をつくる","食事や運動、睡眠などの習慣は、長い時間をかけて身体の健康状態に影響します。体質や加齢なども発症に関係します。食べすぎ・偏り、運動不足、睡眠不足、飲酒・喫煙などは生活習慣病のリスクに関係します。"],["代表的な生活習慣病","高血圧：血管に高い圧力がかかり続ける状態。2型糖尿病：血糖値が高い状態が続く病気。脂質異常症：血液中の脂質のバランスが崩れた状態。これらは初期には自覚症状が少なく、気づかないうちに進行することがあります。"],["症状がないから大丈夫？","元気に生活できていても、血圧や血糖値に異常がある場合があります。定期的な健康診断と生活習慣の改善を組み合わせることが大切です。"]],[["血管は身体中に栄養を届ける","血管の弾力が失われたり、内側に脂質などがたまったりすることで、動脈硬化が進みます。図の左は健康な血管、右は動脈硬化により血液の通り道が狭くなった血管の模式図です。"],["血管に負担をかけるもの","高血圧は血管の壁に負担をかけます。LDLコレステロールの増加は動脈硬化を進める要因になり、高血糖は血管を傷つける要因になります。動脈硬化が進むと、心筋梗塞や脳梗塞などの発症リスクが高くなります。"],["血管を守る食生活","魚や野菜を取り入れて食事のバランスを整える。塩分をとりすぎないよう、麺類の汁を残すなどの工夫をしましょう。"]],[["食べたものはエネルギーになる","食事をすると炭水化物などからブドウ糖が血液に入り、血糖値が上昇します。インスリンは、血液中のブドウ糖を細胞へ取り込ませ、血糖値を調整する働きを持っています。図の黄色はブドウ糖、緑色はインスリンの模式図です。"],["血糖値が高い状態が続くと？","インスリンの量や働きが不十分になると、血糖値が下がりにくくなります。高血糖が長く続くと、目・腎臓・神経・血管などに障害が起こることがあります。"],["血糖値を意識した食べ方","適量を食べ、四群を意識して食品を選び、甘い飲み物を習慣的に飲みすぎないようにします。炭水化物を完全に抜く必要はありません。適切な量と食事全体のバランスが大切です。"]],[["脂肪がつく場所の違い","皮下脂肪は皮膚の下、内臓脂肪は内臓の周囲に蓄積します。脂肪には身体を守る役割があります。ただし、内臓の周囲に脂肪が過剰に蓄積すると、健康への影響が大きくなります。"],["内臓脂肪と生活習慣病","内臓脂肪の蓄積に血圧・血糖・脂質の異常が複数重なった状態を、メタボリックシンドロームと呼びます。動脈硬化などのリスクと関係します。"],["体重だけでは分からないこと","同じ体重でも、筋肉量や脂肪の分布は人によって異なります。体重に加えて、お腹まわりや健康診断の結果にも関心を持ちましょう。"]],[["体重は健康管理の一つの指標","BMI＝体重（kg）÷身長（m）÷身長（m）。成人では18.5未満が低体重、18.5以上25未満が普通体重、25以上が肥満です。BMI 22は標準体重の目安です。BMIは筋肉量や体脂肪量を直接表すものではありません。"],["年齢に合わせた体重管理","日本人の食事摂取基準（2025年版）の目標BMIの範囲は、18〜49歳：18.5〜24.9、50〜64歳：20.0〜24.9、65歳以上：21.5〜24.9です。体重は少なければ少ないほど健康というわけではありません。年齢や身体の状態を考慮し、必要な筋肉や栄養を維持することも大切です。"],["減らすことから維持することへ","健康的な体重管理と適正体重の維持は、将来の健康リスクを減らすことにつながります。減量が必要な場合も、無理な食事制限ではなく、長く続けられる方法で取り組みましょう。"]],[["食生活でできる予防","食事量：食べすぎを防ぐ。栄養：四群を意識する。塩分：調味料を計量する。間食：量や頻度を考える。飲酒：飲む量を減らす。これまで学んできた食事管理は、体重管理だけでなく生活習慣病の予防にもつながります。"],["食事以外の生活習慣も大切","身体を動かす：歩く時間を増やし、座りっぱなしを減らす。睡眠を確保する：睡眠不足を避け、身体を休ませる。喫煙を避ける：禁煙や受動喫煙の防止を意識する。一つの習慣だけではなく、生活全体を整えることが重要です。"],["今日からできる健康習慣","適量の食事、野菜や魚、塩分のとりすぎ防止、身体活動、十分な睡眠、飲酒量を控える、喫煙を避ける。自分が今日意識できる項目を選んでみましょう。すべてを一度に変える必要はありません。"]],[["健康診断で何が分かるの？","血圧は血管への圧力、血糖・HbA1cは血糖の状態、LDL・HDLはコレステロールの状態、中性脂肪は血液中の脂質、BMI・腹囲は体格・内臓脂肪蓄積の目安です。自覚症状だけでは分からない身体の変化を、検査によって確認できます。"],["健康診断を受けた後が大切","健康診断を受ける→検査結果と判定を確認する→必要に応じて医療機関を受診する→適切な健康管理を続ける。要受診などの案内があれば放置せず、その指示に従いましょう。"],["健康だからこそ楽しめること","好きな場所へ出かける。趣味を楽しむ。家族や友人と楽しい時間を過ごす。仕事や日常生活を元気に送る。健康管理は、こうした生活を長く楽しむためのものです。体重を減らすことはゴールではありません。適正体重を維持し、健康的な生活習慣を身につけることで、これからの人生をより充実させていきましょう。"]]];
+  const questions = [["生活習慣病は初期から必ず自覚症状がある。","×","自覚症状が少ない病気もあります。"],["高血圧や高血糖は血管に負担をかける要因になる。","○","血管の健康を守ることが大切です。"],["内臓脂肪の過剰な蓄積は生活習慣病と関係する。","○","血圧・血糖・脂質の異常と関係します。"],["体重は減らせば減らすほど健康になる。","×","適正体重と筋肉量の維持が大切です。"],["健康診断は自覚症状がなくても受ける意味がある。","○","身体の異常に早く気づく機会になります。"]];
+  const habits = ["適量の食事を心がける","野菜や魚などを取り入れる","塩分をとりすぎない","日常生活で身体を動かす","十分な睡眠をとる","飲酒量を控える","喫煙を避ける"];
+  const host = document.createElement('main');
+  host.id = 'equineris-week-ten';
+  const root = host.attachShadow({mode:'open'});
+  root.innerHTML = `
+    <style>
+      :host{display:block;min-height:100svh;background:#f9f8ef;color:#234739;font:15px/1.52 system-ui,sans-serif}
+      *{box-sizing:border-box} [hidden]{display:none!important}
+      .layout{width:min(100% - 24px,440px);margin:auto;padding:8px 0}
+      header{text-align:center;border-bottom:1px solid #d6ddcb;padding-bottom:6px}
+      .brand{font:28px Georgia,serif;letter-spacing:.08em} small{display:block;letter-spacing:.09em}
+      h1{font-size:clamp(15px,4vw,19px);margin:12px 0;text-align:center}
+      h2{font-size:clamp(16px,4.5vw,21px);margin:0;line-height:1.25}
+      article{height:clamp(330px,calc(100svh - 203px),500px);display:grid;grid-template-rows:auto minmax(64px,1fr) auto auto auto;gap:9px;padding:13px;border:1px solid #d9e0d0;border-radius:16px;background:#fff;touch-action:pan-y}
+      article.slide{animation:slide-in .22s ease-out}@keyframes slide-in{from{opacity:.65;transform:translateX(var(--offset,16px))}to{opacity:1;transform:none}}
+      @media(prefers-reduced-motion:reduce){article.slide{animation:none}}
+      @media(max-width:360px){
+        article{grid-template-rows:auto minmax(52px,1fr) auto auto auto;gap:6px;padding:10px;font-size:14px}
+        .actions button{padding:6px 3px;font-size:12px}
+      }
+      .label{color:#735b3b;font-size:12px;font-weight:700;letter-spacing:.1em}
+      .diagram{display:grid;grid-template-rows:minmax(0,1fr) auto;grid-template-columns:1fr;gap:5px;padding:5px;min-height:0;text-align:center;background:#fbfaf4;border-radius:12px}
+      .diagram figure{margin:0;min-width:0;min-height:0;display:grid;grid-template-rows:auto minmax(16px,1fr) auto;align-items:center;gap:3px}
+      .diagram strong{border-radius:9px;background:#edf0e1;color:#415e32;padding:2px 1px;font-size:clamp(10px,2.8vw,13px);line-height:1.2}
+      .diagram svg{display:block;width:100%;height:100%;max-height:108px;min-height:0}
+      .diagram figcaption{color:#294332;font-size:clamp(10px,2.8vw,13px);line-height:1.2}
+      .diagram img{width:100%;height:100%;min-height:0;max-height:100%;object-fit:contain;display:block}.diagram .labels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.diagram .labels strong{padding:3px}.quiz-item{border-bottom:1px solid #d9e0d0;padding:8px 0}.quiz-item label{display:inline-block;margin-right:14px}.quiz-item output{font-size:13px} p{margin:0}.practice{border:1px dashed #b97537;border-radius:8px;background:#fffbef;padding:5px 7px;font-size:13px}
+      button, a.action, summary{font:inherit;font-weight:650;color:#234739;border:1px solid #c7d5c4;background:#e8f1e6;border-radius:9px;padding:7px;text-align:center;cursor:pointer}
+      a{color:#215941}button:disabled{opacity:.38;cursor:default}
+      .actions,nav{display:flex;gap:7px}.actions>*{flex:1;font-size:13px}nav{align-items:center;justify-content:space-between;margin-top:8px}
+      nav button{min-width:90px}nav button:last-child{background:#234739;color:white}footer{text-align:center;font-size:12px;margin-top:5px}footer .footer-links{display:flex;justify-content:space-between;gap:8px}footer a{display:block;min-height:26px;padding:5px 0;text-decoration:none}footer a:hover{text-decoration:underline}
+      dialog{color:inherit;width:min(92vw,390px);max-height:85svh;border:1px solid #c7d5c4;border-radius:14px;padding:16px;background:#fff}
+      dialog section{margin:12px 0}dialog section h3{font-size:15px;margin:0 0 3px}dialog section p{font-size:14px;line-height:1.65}
+      dialog::backdrop{background:#15372877}dialog h2{margin-bottom:8px}dialog label,dialog output,dialog a.action{display:block;margin:7px 0}
+      dialog input[type=number]{display:block;width:100%;font:inherit;padding:4px;border:1px solid #8b9e8c;border-radius:5px}
+      dialog form{margin-top:10px}dialog output{font-weight:650}
+    </style>
+    <div class="layout">
+      <header><div class="brand">EQUINERIS</div><small>12-WEEK NUTRITION PROGRAM</small></header>
+      <h1>第10週 これからも健康で過ごすために</h1>
+      <article aria-labelledby="day-title">
+        <div><div class="label" id="day-label"></div><h2 id="day-title" aria-live="polite"></h2></div>
+        <div class="diagram"></div>
+        <p id="lesson"></p><p class="practice" id="practice"></p>
+        <div class="actions"><button id="detail" type="button">詳しく学ぶ</button><button id="diary" type="button">食事を記録する ›</button><button id="exercise" type="button" hidden></button></div>
+      </article>
+      <nav aria-label="教材のページ"><button id="prev" type="button">‹ 前へ</button><span id="count"></span><button id="next" type="button">次へ ›</button></nav>
+      <footer><p>左右にスワイプ</p><div class="footer-links"><a href="weeks.html">12週間プログラム一覧に戻る</a><a href="index.html">ホームに戻る</a></div></footer>
+    </div>
+    <dialog id="details" aria-labelledby="detail-title">
+      <h2 id="detail-title"></h2>
+      <div id="detail-content"></div>
+      <p id="detail-source"><a href="https://kennet.mhlw.go.jp/information/information/metabolic/m-01-001.html">厚生労働省：生活習慣病・メタボ</a> ／ <a href="https://kennet.mhlw.go.jp/information/information/food/e-02-009.html">体重管理と予防</a> ／ <a href="https://kennet.mhlw.go.jp/information/information/metabolic/m-04-005">健診の検査項目</a></p>
+      <form method="dialog"><button>教材に戻る</button></form>
+    </dialog>
+    <dialog id="diary-panel" aria-label="食事ダイアリー">
+      <h2>食事ダイアリー</h2>
+      <a class="action" href="diary-step1.html?card=7">ステップ1：食事・食品群の記録 ›</a>
+      <a class="action" href="/smart-diet/equineris/diary-step2.html">ステップ2：食品名・分量の記録 ›</a>
+      <a class="action" href="/smart-diet/equineris/diary-step3.html">ステップ3：食品選択・点数計算 ›</a>
+      <form method="dialog"><button>教材に戻る</button></form>
+    </dialog>
+    <dialog id="rules" aria-label="今日からできる健康習慣">
+      <h2>今日からできる健康習慣</h2><div id="habits"></div>
+      <form method="dialog"><button>教材に戻る</button></form>
+    </dialog>
+    <dialog id="quiz" aria-label="第10週 理解度チェック">
+      <h2>第10週 理解度チェック</h2><div id="questions"></div>
+      <output id="quiz-score" aria-live="polite">0 / 5問回答</output>
+      <button id="reset-quiz" type="button">もう一度確認する</button>
+      <form method="dialog"><button>教材に戻る</button></form>
+    </dialog>`;
+  const $ = id => root.getElementById(id);
+  const card = root.querySelector('article');
+  const images = ["@@DAY1@@","@@DAY2@@","@@DAY3@@","@@DAY4@@","@@DAY5@@","@@DAY6@@","@@DAY7@@"];
+  const alts = ["食事・身体活動・睡眠・健康診断のイラスト","健康な血管と動脈硬化が進んだ血管の比較","食事から血糖値が上昇しインスリンが働く仕組み","皮下脂肪と内臓脂肪の模式図","食事・体重・身長と適正体重管理のイラスト","食生活・身体活動・睡眠・健診のイラスト","血圧測定、健診結果と医療機関、健康的な生活"];
+  let current;
+  function show(index, animate = false) {
+    const next = Math.min(days.length - 1, Math.max(0, index));
+    const [title, lesson, first, second, third, practice] = days[next];
+    $('day-label').textContent = 'DAY ' + (next + 1);
+    $('day-title').textContent = title;
+    $('lesson').textContent = lesson;
+    $('practice').textContent = '今日の実践　' + practice;
+    const picture=document.createElement('img');
+    picture.src=images[next];picture.alt=alts[next];
+    const labels=document.createElement('div');labels.className='labels';
+    for(const label of [first,second,third]){const strong=document.createElement('strong');strong.textContent=label;labels.append(strong);}
+    root.querySelector('.diagram').replaceChildren(picture,labels);
+    $('count').textContent = (next + 1) + ' / ' + days.length;
+    $('prev').disabled = next === 0;
+    $('next').textContent = next === days.length - 1 ? '第11週へ進む ›' : '次へ ›';
+    $('exercise').hidden = next !== 5 && next !== 6;
+    $('exercise').textContent = next === 5 ? '習慣チェック' : '理解度チェック';
+    if (animate && next !== current) {
+      card.style.setProperty('--offset', next > current ? '16px' : '-16px');
+      card.classList.remove('slide');
+      void card.offsetWidth;
+      card.classList.add('slide');
+    }
+    current = next;
+    const url = new URL(location.href);
+    url.searchParams.set('card', String(current));
+    history.replaceState(history.state, '', url);
+    document.title = '第10週 DAY' + (next + 1) + ' | EQUINERIS';
+  }
+  $('prev').onclick = () => show(current - 1, true);
+  $('next').onclick = () => {
+    if (current === days.length - 1) {
+      location.assign('?week=11');
+      return;
+    }
+    show(current + 1, true);
+  };
+  $('detail').onclick = () => {
+    $('detail-title').textContent = 'DAY ' + (current + 1) + ' ' + days[current][0];
+    const sections = details[current].map(([heading, copy]) => {
+      const section = document.createElement('section');
+      const title = document.createElement('h3');
+      const paragraph = document.createElement('p');
+      title.textContent = heading;
+      paragraph.textContent = copy;
+      section.append(title, paragraph);
+      return section;
+    });
+    $('detail-content').replaceChildren(...sections);
+    $('detail-source').hidden = false;
+    $('details').showModal();
+  };
+  $('diary').onclick = () => $('diary-panel').showModal();
+  $('exercise').onclick = () => $(current === 5 ? 'rules' : 'quiz').showModal();
+  let start;
+  card.addEventListener('touchstart', event => {start = event.changedTouches[0]}, {passive:true});
+  card.addEventListener('touchend', event => {
+    if (!start) return;
+    const end = event.changedTouches[0];
+    const horizontal = end.clientX - start.clientX;
+    const vertical = end.clientY - start.clientY;
+    if (Math.abs(horizontal) >= 45 && Math.abs(horizontal) > Math.abs(vertical)) show(current + (horizontal < 0 ? 1 : -1), true);
+    start = undefined;
+  }, {passive:true});
+  const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}};
+  const save=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value))}catch{}};
+  const habitState=read('equineris-week10-habits',{});
+  habits.forEach((habit,i)=>{const label=document.createElement('label');const box=document.createElement('input');box.type='checkbox';box.checked=!!habitState[i];box.onchange=()=>{habitState[i]=box.checked;save('equineris-week10-habits',habitState)};label.append(box,' '+habit);$('habits').append(label);});
+  let answers=read('equineris-week10-answers',{});
+  function renderQuiz(){
+    const nodes=questions.map(([question,correct,explanation],i)=>{const section=document.createElement('section');section.className='quiz-item';
+      const p=document.createElement('p');p.textContent=(i+1)+'. '+question;section.append(p);
+      for(const value of ['○','×']){const label=document.createElement('label'),input=document.createElement('input');input.type='radio';input.name='w10-q'+i;input.value=value;input.checked=answers[i]===value;input.onchange=()=>{answers[i]=value;save('equineris-week10-answers',answers);renderQuiz()};label.append(input,' '+value);section.append(label);}
+      if(answers[i]){const out=document.createElement('output');out.textContent=(answers[i]===correct?'正解':'正解は '+correct)+'。'+explanation;section.append(out);}return section;});
+    $('questions').replaceChildren(...nodes);
+    const n=questions.filter((q,i)=>answers[i]==='○'||answers[i]==='×').length;
+    $('quiz-score').textContent=n===questions.length?questions.filter((q,i)=>answers[i]===q[1]).length+' / 5点　理解度チェック終了':n+' / 5問回答';
+  }
+  $('reset-quiz').onclick=()=>{answers={};save('equineris-week10-answers',answers);renderQuiz()};renderQuiz();
+  const mark = document.createElement('style');
+  mark.textContent = 'body[data-equineris-week-ten]{display:block!important;margin:0!important;padding:0!important}body[data-equineris-week-ten]>:not(#equineris-week-ten){display:none!important}';
+  document.head.append(mark);
+  document.body.append(host);
+  document.body.dataset.equinerisWeekTen = '';
+  const initial = Number(params.get('card'));
+  show(Number.isInteger(initial) ? initial : 0);
+})();
+</script>
+<!-- EQUINERIS_WEEK10_END -->
