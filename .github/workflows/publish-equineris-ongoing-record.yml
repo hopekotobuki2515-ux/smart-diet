@@ -1,0 +1,119 @@
+name: Publish ongoing EQUINERIS food recording entry
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-equineris-ongoing-record.yml']
+permissions:
+  contents: read
+concurrency:
+  group: equineris-late-week-layout
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+      SAKURA_USER: ${{ vars.SAKURA_USER }}
+      PUBLIC: https://rakudadou.sakura.ne.jp/smart-diet/equineris
+      BASE: /home/rakudadou/www/smart-diet/equineris
+    steps:
+      - name: Change only the ongoing recording entrance
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 2 "$PUBLIC/index.html?v=$GITHUB_SHA" -o original.html
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('original.html').read_bytes().decode('utf-8')
+          def replace(a,b):
+              global p
+              assert p.count(a)==1,a
+              p=p.replace(a,b,1)
+          replace('<span class="orbit-number">1</span><span class="orbit-unit">DAY</span>','<span class="tagline">食事記録</span><span class="orbit-unit">FOOD RECORD</span>')
+          replace('12週間のプログラムを終えた方へ。<br>これからも食事と体重の記録を<br>続けていきましょう。','これからも食事と体重の記録を<br>無理なく続けていきましょう。')
+          replace('修了後の食事・体重管理にご利用ください。','今日の記録や前回の続きを入力できます。')
+          replace('>食事記録を始める</a>','>今日の食事記録を始める</a>\n        <a class="continue-program" id="resumeRecordLink" href="./record.html?mode=record-only">続きから始める</a>')
+          replace('</body>', '''<script>
+          (()=>{
+            const link=document.getElementById('resumeRecordLink');
+            function refresh(){
+              const url=new URL('./record.html',location.href);
+              url.searchParams.set('mode','record-only');
+              try{
+                const stage=localStorage.getItem('equineris:diary:input-stage:v1');
+                const date=localStorage.getItem('equineris:diary:selected-date:v1');
+                if(['1','2','3'].includes(stage))url.searchParams.set('stage',stage);
+                if(date&&/^\\d{4}-\\d{2}-\\d{2}$/.test(date)){
+                  const t=Date.parse(date+'T00:00:00Z');
+                  if(Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===date)url.searchParams.set('date',date);
+                }
+              }catch(e){}
+              link.href=url.href;
+            }
+            refresh();
+            link.addEventListener('click',refresh);
+            window.addEventListener('pageshow',refresh);
+          })();
+          </script></body>''')
+          assert 'id="startButton"' not in p and 'id="continueProgramLink"' not in p
+          Path('staged.html').write_bytes(p.encode('utf-8'))
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify mobile entrance and saved-stage resume, then publish
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch();
+            try{
+              const ctx=await browser.newContext({viewport:{width:393,height:852},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+              if(process.argv[2]==='staged')await ctx.route('**/equineris/index.html*',r=>r.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync('staged.html')}));
+              const page=await ctx.newPage(),errors=[];
+              page.on('pageerror',e=>errors.push(String(e)));
+              const home=process.env.PUBLIC+'/index.html?v='+process.env.GITHUB_SHA;
+              await page.goto(home);
+              assert.equal(await page.locator('.orbit-core').innerText(),'食事記録\nFOOD RECORD');
+              assert.equal(await page.locator('#startButton,#continueProgramLink').count(),0);
+              assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+              await page.evaluate(()=>{
+                localStorage.setItem('equineris:diary:input-stage:v1','3');
+                localStorage.setItem('equineris:diary:selected-date:v1','2026-12-06');
+              });
+              await page.reload();
+              await Promise.all([page.waitForURL('**/record.html?**'),page.locator('#resumeRecordLink').click()]);
+              await page.locator('#recordFrame').waitFor();
+              await page.waitForFunction(()=>document.querySelector('[data-view="3"]').getAttribute('aria-selected')==='true');
+              assert.equal(await page.locator('#recordDate').inputValue(),'2026-12-06');
+              await page.goto(home);
+              await Promise.all([page.waitForURL('**/record.html?**'),page.locator('#recordOnlyLink').click()]);
+              await page.waitForFunction(()=>document.querySelector('[data-view="1"]').getAttribute('aria-selected')==='true');
+              assert.equal(new URL(page.url()).searchParams.get('mode'),'record-only');
+              assert.deepEqual(errors,[]);
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node verify.cjs staged
+          install -d -m 700 ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          chmod 600 ~/.ssh/id_sakura
+          ssh-keyscan -H -T 10 "$SAKURA_HOST" >> ~/.ssh/known_hosts
+          host="$SAKURA_USER@$SAKURA_HOST"
+          stage="/home/rakudadou/equineris-deploy-backups/ongoing-record-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" "mkdir -p '$stage'"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes original.html staged.html "$host:$stage/"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" sh -s -- "$BASE" "$stage" <<'SH'
+          set -eu
+          cmp "$1/index.html" "$2/original.html"
+          chmod 644 "$2/staged.html"
+          mv "$2/staged.html" "$1/index.html"
+          SH
+          curl -fsS --retry 2 "$PUBLIC/index.html?v=$GITHUB_SHA" -o live.html
+          cmp staged.html live.html
+          node verify.cjs live
