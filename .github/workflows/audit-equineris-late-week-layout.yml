@@ -1,0 +1,61 @@
+name: Measure EQUINERIS weeks 9 through 12
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audit-equineris-late-week-layout.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install headless browser
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+      - name: Read-only measurement of all 28 live cards
+        run: |
+          cat > audit.cjs <<'JS'
+          const {chromium}=require('playwright');
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            let failed=0, rows=[];
+            try {
+              for(const viewport of [{width:393,height:852},{width:390,height:844}]){
+                const ctx=await browser.newContext({viewport,isMobile:true,deviceScaleFactor:3,hasTouch:true,reducedMotion:'reduce'});
+                const page=await ctx.newPage();
+                for(let week=9;week<=12;week++){
+                  for(let day=0;day<7;day++){
+                    const url='https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html?week='+week+'&card='+day+'&audit='+Date.now();
+                    try{
+                      const response=await page.goto(url,{waitUntil:'domcontentloaded',timeout:25000});
+                      if(!response?.ok()) throw Error('HTTP '+response?.status());
+                      await page.locator('article .diagram').waitFor({state:'visible',timeout:12000});
+                      await page.evaluate(()=>document.fonts.ready);
+                      const row=await page.evaluate(()=>{
+                        const roots=[document,...Array.from(document.querySelectorAll('*')).map(e=>e.shadowRoot).filter(Boolean)];
+                        const root=roots.find(r=>r.querySelector('article .diagram')&&r.querySelector('#next'));
+                        if(!root)throw Error('lesson root missing');
+                        const q=s=>root.querySelector(s);
+                        const rect=e=>{if(!e)return null;const b=e.getBoundingClientRect(),c=getComputedStyle(e);return {x:+b.x.toFixed(2),y:+b.y.toFixed(2),w:+b.width.toFixed(2),h:+b.height.toFixed(2),display:c.display,overflow:e.scrollHeight>e.clientHeight+1}};
+                        return {url:location.pathname+location.search,title:q('#day-title')?.textContent||q('article h2')?.textContent,label:q('#day-label')?.textContent,count:q('#count')?.textContent,heading:rect(q('.layout h1')||q('h1')),card:rect(q('article')),diagram:rect(q('.diagram')),art:[...q('.diagram').querySelectorAll('img,svg,canvas')].map(e=>({tag:e.tagName,box:rect(e),loaded:e.tagName!=='IMG'||(e.complete&&e.naturalWidth>0)})),actions:rect(q('.actions')),diary:rect(q('#diary')),prev:rect(q('#prev')),next:rect(q('#next')),horizontal:document.documentElement.scrollWidth>innerWidth+1};
+                      });
+                      row.week=week;row.day=day+1;row.viewport=viewport.width+'x'+viewport.height;
+                      if(!row.card||!row.next||!row.title||row.horizontal||row.art.some(a=>!a.loaded))failed++;
+                      rows.push(row); console.log(JSON.stringify(row));
+                    }catch(e){failed++;console.log(JSON.stringify({week,day:day+1,viewport,error:String(e)}))}
+                  }
+                }
+                await ctx.close();
+              }
+            }finally{await browser.close()}
+            console.log('AUDIT_SUMMARY rows='+rows.length+' errors='+failed);
+            if(rows.length!==56||failed)process.exitCode=1;
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          node audit.cjs
