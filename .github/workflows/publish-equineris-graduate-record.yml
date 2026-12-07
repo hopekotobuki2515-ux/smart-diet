@@ -1,0 +1,123 @@
+name: Publish EQUINERIS graduate recording entry
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-equineris-graduate-record.yml']
+permissions:
+  contents: read
+concurrency:
+  group: equineris-late-week-layout
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+      SAKURA_USER: ${{ vars.SAKURA_USER }}
+      PUBLIC: https://rakudadou.sakura.ne.jp/smart-diet
+      BASE: /home/rakudadou/www/smart-diet
+    steps:
+      - name: Patch only the final navigation and old app entrance
+        run: |
+          set -euo pipefail
+          mkdir -p original staged
+          curl -fsS --retry 2 "$PUBLIC/equineris-program/week-unified.html?v=$GITHUB_SHA" -o original/week-unified.html
+          curl -fsS --retry 2 "$PUBLIC/equineris/index.html?v=$GITHUB_SHA" -o original/index.html
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(s,a,b):
+              assert s.count(a)==1, a
+              return s.replace(a,b,1)
+          p=Path('original/week-unified.html').read_bytes().decode('utf-8')
+          q=replace(p,"$('next').disabled=at===days.length-1;","$('next').disabled=false;")
+          q=replace(q,"'第12週の終了'","'食事記録へ ›'")
+          q=replace(q,"$('next').onclick=()=>{if(at<days.length-1){at++;render()}};","$('next').onclick=()=>{if(at<days.length-1){at++;render()}else{location.assign('../equineris/record.html?stage=1&mode=record-only')}};")
+          Path('staged/week-unified.html').write_bytes(q.encode('utf-8'))
+          p=Path('original/index.html').read_bytes().decode('utf-8')
+          q=replace(p,'12-WEEK NUTRITION PROGRAM','DAILY FOOD RECORD')
+          q=replace(q,'食事で整えて、理想の自分に近づく12週間のデジタルノートプログラム。','12週間のプログラム修了後に食事と体重を記録するアプリ。')
+          q=replace(q,'知ることから始まる、新しい食習慣。','学んだ食習慣を、これからも。')
+          q=replace(q,'<span class="orbit-number">12</span><span class="orbit-unit">WEEKS</span>','<span class="orbit-number">1</span><span class="orbit-unit">DAY</span>')
+          q=replace(q,'食事で整えて、<br>理想の自分に近づく<br>12週間のデジタルノート<br>プログラムです。','12週間のプログラムを終えた方へ。<br>これからも食事と体重の記録を<br>続けていきましょう。')
+          start=q.index('        <button class="start" id="startButton"')
+          end=q.index('        <a class="record-only" id="recordOnlyLink"',start)
+          assert 'id="continueProgramLink"' in q[start:end]
+          q=q[:start]+q[end:]
+          q=replace(q,'記録だけ始める','食事記録を始める')
+          q=replace(q,'プログラムや初回登録なしで、食事・体重の記録を始められます。','修了後の食事・体重管理にご利用ください。')
+          start=q.index('  <dialog id="nextStepDialog"')
+          end=q.index('</script>',start)+len('</script>')
+          assert 'startButton' in q[start:end] and 'continueProgramLink' in q[start:end]
+          q=q[:start]+q[end:]
+          assert 'id="startButton"' not in q and 'id="continueProgramLink"' not in q
+          Path('staged/index.html').write_bytes(q.encode('utf-8'))
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test final navigation and standalone entry before and after deployment
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:assert/strict');
+          const base=process.env.PUBLIC;
+          (async()=>{
+            const browser=await chromium.launch();
+            try{
+              const ctx=await browser.newContext({viewport:{width:393,height:852},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+              if(process.argv[2]==='staged'){
+                await ctx.route('**/equineris-program/week-unified.html*',r=>r.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync('staged/week-unified.html')}));
+                await ctx.route('**/equineris/index.html*',r=>r.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync('staged/index.html')}));
+              }
+              const page=await ctx.newPage(),errors=[];
+              page.on('pageerror',e=>errors.push(String(e)));
+              await page.goto(base+'/equineris-program/week.html?week=1&v='+process.env.GITHUB_SHA);
+              await page.locator('#weekselect').waitFor();
+              await page.selectOption('#weekselect','11');
+              await page.selectOption('#jump','7');
+              await page.locator('#next').click();
+              assert.equal(await page.locator('#daylabel').innerText(),'DAY 1');
+              assert.equal(await page.locator('#weekselect').inputValue(),'12');
+              await page.selectOption('#jump','6');
+              await page.locator('#next').click();
+              assert.equal(await page.locator('#daylabel').innerText(),'DAY 7');
+              assert.equal(await page.locator('#next').innerText(),'食事記録へ ›');
+              await Promise.all([page.waitForURL('**/equineris/record.html?**'),page.locator('#next').click()]);
+              assert.equal(new URL(page.url()).searchParams.get('mode'),'record-only');
+              await page.locator('#recordFrame').waitFor();
+              await page.goto(base+'/equineris/index.html?v='+process.env.GITHUB_SHA);
+              assert.equal(await page.locator('#startButton,#continueProgramLink').count(),0);
+              await Promise.all([page.waitForURL('**/equineris/record.html?**'),page.locator('#recordOnlyLink').click()]);
+              assert.equal(new URL(page.url()).searchParams.get('mode'),'record-only');
+              assert.deepEqual(errors,[]);
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node verify.cjs staged
+          install -d -m 700 ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          chmod 600 ~/.ssh/id_sakura
+          ssh-keyscan -H -T 10 "$SAKURA_HOST" >> ~/.ssh/known_hosts
+          host="$SAKURA_USER@$SAKURA_HOST"
+          stage="/home/rakudadou/equineris-deploy-backups/graduate-record-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" "mkdir -p '$stage/original' '$stage/staged'"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes original/*.html "$host:$stage/original/"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes staged/*.html "$host:$stage/staged/"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" sh -s -- "$BASE" "$stage" <<'SH'
+          set -eu
+          cmp "$1/equineris-program/week-unified.html" "$2/original/week-unified.html"
+          cmp "$1/equineris/index.html" "$2/original/index.html"
+          chmod 644 "$2/staged/"*.html
+          mv "$2/staged/week-unified.html" "$1/equineris-program/week-unified.html"
+          mv "$2/staged/index.html" "$1/equineris/index.html"
+          SH
+          curl -fsS --retry 2 "$PUBLIC/equineris-program/week-unified.html?v=$GITHUB_SHA" -o live-week.html
+          curl -fsS --retry 2 "$PUBLIC/equineris/index.html?v=$GITHUB_SHA" -o live-index.html
+          cmp staged/week-unified.html live-week.html
+          cmp staged/index.html live-index.html
+          node verify.cjs live
