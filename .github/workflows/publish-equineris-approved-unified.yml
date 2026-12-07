@@ -1,0 +1,203 @@
+name: Publish exactly the approved unified EQUINERIS template
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-equineris-approved-unified.yml']
+permissions:
+  contents: read
+concurrency:
+  group: equineris-late-week-layout
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+      SAKURA_USER: ${{ vars.SAKURA_USER }}
+      BASE: /home/rakudadou/www/smart-diet/equineris-program
+      PUBLIC: https://rakudadou.sakura.ne.jp/smart-diet/equineris-program
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare exact approved files
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p original staged screenshots
+          install -d -m 700 ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          chmod 600 ~/.ssh/id_sakura
+          ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null
+          ssh-keyscan -H -T 10 "$SAKURA_HOST" >> ~/.ssh/known_hosts
+          host="$SAKURA_USER@$SAKURA_HOST"
+          for f in week.html week-compact.html week-eleven.html; do
+            scp -i ~/.ssh/id_sakura -o BatchMode=yes "$host:$BASE/$f" "original/$f"
+          done
+          cp program-compact/week-unified.html staged/week-unified.html
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,json,ast,hashlib
+          approved=Path('program-compact/approved-week1-unified.html').read_bytes()
+          unified=Path('staged/week-unified.html').read_bytes()
+          assert hashlib.sha256(approved).hexdigest()=='c2e31ead81aba3d6b55dc7fcc22170399db63a12517bbab32559ea1a1d380261'
+          assert hashlib.sha256(unified).hexdigest()=='33bf9d8ed29c80292c3f943422646c93c083f8ed2a443e6f83d75c67071db6ea'
+          a=approved.decode();u=unified.decode()
+          assert re.search(r'<style>(.*?)</style>',a,re.S)[1]==re.search(r'<style>(.*?)</style>',u,re.S)[1]
+          def extract(s):
+              m=re.search(r'const days=(\[.*?\]),\s*weekNames=(\[.*?\]),',s,re.S)
+              return json.loads(m[1]),json.loads(m[2])
+          rows,names=extract(u)
+          original_rows,original_names=extract(Path('original/week-compact.html').read_text())
+          first,first_names=extract(a)
+          assert rows[:56]==original_rows and names[:8]==original_names
+          assert rows[:7]==first and names[:1]==first_names
+          assert len(rows)==84 and len(names)==12
+          old=Path('original/week.html').read_text()
+          eleven=Path('original/week-eleven.html').read_text()
+          def array(s):
+              start=re.search(r'const days\s*=\s*\[',s).end()-1
+              depth=0;quote=None;escape=False
+              for end in range(start,len(s)):
+                  ch=s[end]
+                  if quote:
+                      if escape:escape=False
+                      elif ch=='\\':escape=True
+                      elif ch==quote:quote=None
+                  elif ch in ('"',"'"):quote=ch
+                  elif ch=='[':depth+=1
+                  elif ch==']':
+                      depth-=1
+                      if depth==0:return ast.literal_eval(s[start:end+1])
+              raise ValueError('unterminated days')
+          for w in range(9,13):
+              page=eleven if w==11 else old.split(f'<!-- EQUINERIS_WEEK{w}_BEGIN -->')[1].split(f'<!-- EQUINERIS_WEEK{w}_END -->')[0]
+              for i,r in enumerate(array(page)):
+                  d=rows[(w-1)*7+i]
+                  assert d['title']==r[0] and d['short']==r[4 if w==11 else 3 if w==12 else 5] and d['card']==i
+          # Only an early navigation script is added; the original detailed lessons and logic remain byte-for-byte intact.
+          for f in ('week.html','week-compact.html','week-eleven.html'):
+              s=Path('original',f).read_text()
+              assert s.count('<head>')==1 and 'EQUINERIS_APPROVED_UNIFIED_ROUTE' not in s
+              default='11' if f=='week-eleven.html' else '1'
+              route="""<!-- EQUINERIS_APPROVED_UNIFIED_ROUTE --><script>(()=>{const u=new URL(location.href);if(u.searchParams.get('view')==='detail')return;if(!/^(?:[1-9]|1[012])$/.test(u.searchParams.get('week')||''))u.searchParams.set('week','DEFAULT');u.pathname=u.pathname.replace(/(?:week|week-compact|week-eleven)\.html$/,'week-unified.html');location.replace(u.href)})();</script>""".replace('DEFAULT',default)
+              t=s.replace('<head>','<head>'+route,1)
+              assert t.replace(route,'',1)==s
+              Path('staged',f).write_text(t)
+          print('Approved source hash, exact CSS, 84 original lesson titles, and existing detail files verified')
+          PY
+      - name: Install browser
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+      - name: Verify staged and published cards
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright');
+          const fs=require('fs'),assert=require('node:assert/strict');
+          const base=process.env.PUBLIC,phase=process.argv[2];
+          const files=['week.html','week-compact.html','week-eleven.html','week-unified.html'];
+          const viewports=[{width:393,height:852},{width:390,height:600},{width:360,height:500}];
+          (async()=>{
+            const browser=await chromium.launch();
+            try{
+              await Promise.all(viewports.map(async viewport=>{
+                const context=await browser.newContext({viewport,isMobile:true,hasTouch:true,deviceScaleFactor:1,serviceWorkers:'block'});
+                if(phase==='staged')await context.route('**/equineris-program/week*.html*',r=>{
+                  const f=new URL(r.request().url()).pathname.split('/').pop();
+                  return files.includes(f)?r.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync('staged/'+f)}):r.continue();
+                });
+                const page=await context.newPage(),errors=[];
+                page.on('pageerror',e=>errors.push(String(e)));
+                await page.goto(base+'/week.html?week=1&v='+process.env.GITHUB_SHA);
+                await page.locator('#weekselect').waitFor();
+                assert(new URL(page.url()).pathname.endsWith('/week-unified.html'));
+                await page.evaluate(()=>document.fonts.ready);
+                let ref,count=0;
+                for(let w=1;w<=12;w++){
+                  await page.selectOption('#weekselect',String(w));
+                  for(let d=1;d<=7;d++){
+                    if(d>1)await page.locator('#next').evaluate(n=>n.click());
+                    const a=await page.evaluate(()=>{
+                      const $=id=>document.getElementById(id),box=e=>{let r=e.getBoundingClientRect();return [r.x,r.y+scrollY,r.width,r.height]},svg=$('visual').querySelector('svg');
+                      return {day:$('daylabel').textContent,week:$('weekselect').value,title:$('daytitle').textContent,card:box(document.querySelector('article')),visual:box($('visual')),svg:box(svg),titleHeight:$('daytitle').getBoundingClientRect().height,shortHeight:$('short').scrollHeight,actions:[...$('actions').children].map(box),nav:box(document.querySelector('nav')),prev:$('prev').disabled,next:$('next').disabled,sw:document.documentElement.scrollWidth,graphic:svg.outerHTML.length,detail:$('actions').firstElementChild.getAttribute('href')};
+                    });
+                    if(!ref)ref=a;
+                    for(const k of ['card','visual','svg','actions','nav'])assert.deepEqual(a[k],ref[k],JSON.stringify({viewport,w,d,k}));
+                    assert(a.day==='DAY '+d&&a.week===String(w)&&a.graphic>1000&&a.sw<=viewport.width&&a.titleHeight<=52&&a.shortHeight<=66&&a.prev===(d===1)&&a.next===(d===7),JSON.stringify({viewport,w,d,a}));
+                    if(w!==1||d!==1)assert(a.detail.includes('view=detail&week='+w+'&card='));
+                    if(d===1&&viewport.width===393)await page.screenshot({path:'screenshots/'+phase+'-week'+w+'.png',fullPage:true});
+                    count++;
+                  }
+                }
+                assert.equal(count,84);
+                assert.equal(errors.length,0,JSON.stringify(errors));
+                await page.selectOption('#weekselect','1');
+                await page.locator('#actions button').first().click();
+                assert(await page.locator('#reasonDialog').evaluate(n=>n.open));
+                await page.locator('#height').fill('170');await page.locator('#weight').fill('65');
+                assert.equal(await page.locator('#bmi').textContent(),'BMI：22.5');
+                await page.locator('#reasonDialog').evaluate(n=>n.close());
+                await page.locator('#actions button').last().click();
+                assert(await page.locator('#diaryDialog').evaluate(n=>n.open));
+                await page.locator('#diaryDialog').evaluate(n=>n.close());
+                await page.selectOption('#weekselect','3');
+                await page.locator('#actions button').last().click();
+                assert(await page.locator('#diaryChoices').evaluate(n=>n.open));
+                assert.equal(await page.locator('#diaryChoices a').count(),3);
+                console.log(JSON.stringify({phase,viewport,verified:count,diagram:ref.svg,buttons:ref.actions}));
+                await context.close();
+              }));
+              // Verify all old detail routes are still reachable without being redirected to the unified summary.
+              const ctx=await browser.newContext({viewport:{width:393,height:852},isMobile:true});
+              if(phase==='staged')await ctx.route('**/equineris-program/week*.html*',r=>{
+                const f=new URL(r.request().url()).pathname.split('/').pop();
+                return files.includes(f)?r.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync('staged/'+f)}):r.continue();
+              });
+              const page=await ctx.newPage();
+              for(let w=1;w<=12;w++){
+                const card=w===1?8:0;
+                const response=await page.goto(base+'/week.html?view=detail&week='+w+'&card='+card,{waitUntil:'domcontentloaded'});
+                assert(response&&response.ok());
+                assert(!new URL(page.url()).pathname.endsWith('/week-unified.html'));
+              }
+              await ctx.close();
+              console.log(phase+' all 252 lesson views and 12 preserved detail routes verified');
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node verify.cjs staged
+          host="$SAKURA_USER@$SAKURA_HOST"
+          stage="/home/rakudadou/equineris-deploy-backups/approved-unified-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" "mkdir -p '$stage/original' '$stage/staged'"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes original/*.html "$host:$stage/original/"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes staged/*.html "$host:$stage/staged/"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" sh -s -- "$BASE" "$stage" <<'SH'
+          set -eu
+          test ! -e "$1/week-unified.html"
+          for f in week.html week-compact.html week-eleven.html; do
+            test ! -L "$1/$f"
+            cmp "$1/$f" "$2/original/$f"
+          done
+          for f in week-unified.html week-compact.html week-eleven.html week.html; do
+            chmod 644 "$2/staged/$f"
+            mv "$2/staged/$f" "$1/$f"
+          done
+          SH
+          for f in week-unified.html week-compact.html week-eleven.html week.html; do
+            curl -fsS --retry 2 --max-time 45 "$PUBLIC/$f?v=$GITHUB_SHA" -o "live-$f"
+            cmp "staged/$f" "live-$f"
+          done
+          node verify.cjs live
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: approved-unified-screens
+          path: screenshots/
+          retention-days: 7
