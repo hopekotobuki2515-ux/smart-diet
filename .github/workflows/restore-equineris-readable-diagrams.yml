@@ -1,0 +1,155 @@
+name: Restore readable EQUINERIS diagrams and verify all 12 weeks
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/restore-equineris-readable-diagrams.yml']
+permissions:
+  contents: read
+concurrency:
+  group: equineris-late-week-layout
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+      SAKURA_USER: ${{ vars.SAKURA_USER }}
+      BASE: /home/rakudadou/www/smart-diet/equineris-program
+      PUBLIC: https://rakudadou.sakura.ne.jp/smart-diet/equineris-program
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install browser
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+      - name: Prepare and verify only the affected HTML
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p screenshots
+          install -d -m 700 ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          chmod 600 ~/.ssh/id_sakura
+          ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null
+          ssh-keyscan -H -T 10 "$SAKURA_HOST" >> ~/.ssh/known_hosts
+          host="$SAKURA_USER@$SAKURA_HOST"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes "$host:$BASE/week.html" original.html
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes "$host:$BASE/week-compact.html" compact.html
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes "$host:$BASE/week-eleven.html" eleven.html
+          printf '%s  %s\n' 03602e4ebc6aea4fcaf48e1eb2237e721f8a3082153afbd973b031712bbab7a1 original.html 49f40cec0116afafa49ecbefed62412b650785904283f5cc154eee929ac45d47 eleven.html c0fb75ccd487be7d58ab76f590594f435ee2bcbd5176932dd6e0c573fdd95d66 compact.html | sha256sum -c -
+          python3 program-compact/restore-readable-diagrams.py original.html week.html
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright');
+          const fs=require('node:fs');
+          const assert=require('node:assert/strict');
+          const base=process.env.PUBLIC;
+          const staged=process.argv[2]==='staged';
+          const phase=staged?'staged':'live';
+          const near=(a,b,t=2)=>Math.abs(a-b)<=t;
+          (async()=>{
+            const browser=await chromium.launch();
+            const errors=[];
+            try{
+              await Promise.all([{width:393,height:852},{width:390,height:844}].map(async viewport=>{
+                const ctx=await browser.newContext({viewport,isMobile:true,deviceScaleFactor:1,hasTouch:true,serviceWorkers:'block'});
+                if(staged)await ctx.route('**/equineris-program/week.html?*',r=>{
+                  const u=new URL(r.request().url());const w=Number(u.searchParams.get('week'));
+                  return [9,10,12].includes(w)&&u.searchParams.get('view')!=='detail'?r.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync('week.html')}):r.continue();
+                });
+                const page=await ctx.newPage();
+                const pageErrors=[];
+                page.on('pageerror',e=>pageErrors.push(String(e)));
+                let ref;
+                for(let week=1;week<=12;week++){
+                  await page.goto(base+'/week.html?week='+week+'&card=0&v='+process.env.GITHUB_SHA,{waitUntil:'domcontentloaded'});
+                  for(let day=1;day<=7;day++){
+                    const visual=page.locator('#visual:visible,article .diagram:visible').first();
+                    await visual.waitFor({state:'visible'});
+                    await page.evaluate(()=>document.fonts.ready);
+                    await page.waitForFunction(()=>{
+                      const roots=[document,...Array.from(document.querySelectorAll('*')).map(e=>e.shadowRoot).filter(Boolean)];
+                      return roots.flatMap(r=>[...r.querySelectorAll('#visual img,article .diagram img')]).every(e=>e.complete&&e.naturalWidth>0);
+                    },{},{timeout:15000});
+                    await page.waitForTimeout(300);
+                    const a=await visual.evaluate(e=>{
+                      const a=e.closest('article'),root=e.getRootNode();
+                      const b=n=>{if(!n)return null;const r=n.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}};
+                      const visible=n=>n&&n.getBoundingClientRect().width>0&&n.getBoundingClientRect().height>0&&getComputedStyle(n).visibility!=='hidden';
+                      const art=[...e.querySelectorAll('img,svg')].filter(n=>!n.parentElement.closest('svg')&&visible(n)).map(n=>{
+                        const r=b(n),v=n.viewBox?.baseVal,ratio=n.naturalWidth&&n.naturalHeight?n.naturalWidth/n.naturalHeight:v?.width/v?.height;
+                        return {box:r,w:ratio?Math.min(r.w,r.h*ratio):r.w,h:ratio?Math.min(r.h,r.w/ratio):r.h,source:n.tagName==='IMG'?n.getAttribute('src').slice(0,35):null};
+                      });
+                      const controls=[...a.querySelectorAll('button,a')].filter(visible).map(n=>({id:n.id,text:n.textContent.trim(),href:n.getAttribute('href'),box:b(n)}));
+                      return {title:a.querySelector('h2').textContent,label:a.querySelector('#daylabel,#day-label')?.textContent,card:b(a),diagram:b(e),art,controls,practice:a.querySelector('#practice')?.textContent,lesson:a.querySelector('#lesson')?.textContent,heading:b(root.querySelector('h1')),nav:b(root.querySelector('nav')),prev:b(root.querySelector('#prev')),next:b(root.querySelector('#next')),overflow:a.scrollHeight>a.clientHeight+2,docOverflow:document.documentElement.scrollWidth>innerWidth+1};
+                    });
+                    const fail=m=>errors.push({phase,viewport,week,day,message:m});
+                    if(week===1&&day===1)ref=a;
+                    if(!a.title||a.label!=='DAY '+day||a.overflow||a.docOverflow)fail('Card label/overflow');
+                    if(!a.art.length||a.art.some(t=>!Number.isFinite(t.w)||!Number.isFinite(t.h)||t.w<=0||t.h<=0))fail('Missing art');
+                    for(const k of ['card','heading','nav','prev','next'])if(!a[k]||!ref[k]||Object.keys(ref[k]).some(q=>!near(a[k][q],ref[k][q])))fail('Geometry '+k);
+                    const diary=a.controls.find(n=>n.text.includes('食事を記録する'))||(week===12&&day===7?a.controls.find(n=>n.id==='action'):null);
+                    const primary=a.controls.find(n=>n.id==='detail'||n.id==='review')||(week===12&&day<7?a.controls.find(n=>n.id==='action'):null)||(week<=8?a.controls.find(n=>n!==diary):null);
+                    const rd=ref.controls.find(n=>n.text.includes('食事を記録する'));const rp=ref.controls.find(n=>n!==rd);
+                    if(!diary||Object.keys(rd.box).some(k=>!near(diary.box[k],rd.box[k])))fail('Diary button position');
+                    if(!(week===12&&day===7)&&(!primary||Object.keys(rp.box).some(k=>!near(primary.box[k],rp.box[k]))))fail('Primary button position');
+                    for(const c of a.controls){if(c.box.w+2<rd.box.w||c.box.h<43||c.box.y+c.box.h>a.card.y+a.card.h+1)fail('Button size '+c.text);}
+                    if(week<=8&&a.art.some(t=>t.w<viewport.width-57||t.h<(viewport.width-57)*.75-1))fail('Earlier diagram reduced');
+                    if(week===9||week===12){
+                      if(a.art.length!==3||a.art.some(t=>t.w<viewport.width*.29||t.h<viewport.width*.23))fail('Illustrations too small');
+                      if(!a.practice||!a.lesson)fail('Missing lesson/practice');
+                    }
+                    if(week===10){
+                      if(a.art.length!==1||a.art[0].w<viewport.width-65||a.art[0].h<110)fail('Original image too small');
+                      if(day<7&&a.art[0].source!=='data:image/webp;base64,'&&!(a.art[0].source||'').startsWith('data:image/webp;base64,'))fail('Original image not restored');
+                      if(day===7&&!await page.locator('.wide-original image').count())fail('Wide original missing');
+                      if(day===1||day===7){await visual.locator('img[role=button],svg[role=button]').first().click();await page.locator('#illustration-zoom[open]').waitFor();await page.locator('#illustration-zoom form button').click();}
+                    }
+                    if(week===11&&a.art.some(t=>t.w<viewport.width-57||t.h<(viewport.width-57)/1.5-1))fail('Week eleven art reduced');
+                    console.log(JSON.stringify({phase,viewport,week,day,...a}));
+                    if(viewport.width===393&&(week>=9||day===1))await page.screenshot({path:'screenshots/'+phase+'-w'+week+'-d'+day+'.png'});
+                    if(week>=9&&week<=11&&(day===1||day===7)){
+                      await page.locator('#detail').click();assert(await page.locator('dialog[open]').count());await page.locator('dialog[open]').evaluate(d=>d.close());
+                      await page.locator('#diary').click();assert(await page.locator('dialog[open]').count());await page.locator('dialog[open]').evaluate(d=>d.close());
+                      const ex=page.locator('#exercise:visible');if(await ex.count()){await ex.click();assert(await page.locator('dialog[open]').count());await page.locator('dialog[open]').evaluate(d=>d.close());}
+                    }
+                    if(week===12&&day<5){await page.locator('#review').click();assert(await page.locator('dialog[open]').count());await page.locator('dialog[open]').evaluate(d=>d.close());}
+                    if(day<7)await page.locator('#next:visible').click();
+                  }
+                }
+                if(pageErrors.length)errors.push({phase,viewport,pageErrors});
+                await ctx.close();
+              }));
+              if(errors.length)throw Error(JSON.stringify(errors));
+              console.log(phase+' 168 screens verified');
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node verify.cjs staged
+          original=$(sha256sum original.html | cut -d ' ' -f1)
+          stage="/home/rakudadou/equineris-deploy-backups/readable-art-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" "mkdir -p '$stage'"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes week.html "$host:$stage/"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" sh -s -- "$BASE" "$stage" "$original" <<'SH'
+          set -eu
+          test ! -L "$1/week.html"
+          test "$(sha256 -q "$1/week.html")" = "$3"
+          test "$(sha256 -q "$1/week-compact.html")" = c0fb75ccd487be7d58ab76f590594f435ee2bcbd5176932dd6e0c573fdd95d66
+          test "$(sha256 -q "$1/week-eleven.html")" = 49f40cec0116afafa49ecbefed62412b650785904283f5cc154eee929ac45d47
+          cp -p "$1/week.html" "$2/original.html"
+          chmod 644 "$2/week.html"
+          mv "$2/week.html" "$1/week.html"
+          SH
+          curl -fsS --retry 2 --max-time 45 "$PUBLIC/week.html?week=10&v=$GITHUB_SHA" -o live.html
+          cmp week.html live.html
+          node verify.cjs live
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: equineris-readable-art-verification
+          path: screenshots/
+          retention-days: 3
