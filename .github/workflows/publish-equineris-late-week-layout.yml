@@ -105,7 +105,7 @@ jobs:
                     const v=await inspect(week,day);
                     const original=await originalVisual(week,day);
                     if(v.title!==original.title)throw Error('Original lesson differs '+week+'/'+day+' staged='+JSON.stringify(v.title)+' original='+JSON.stringify(original.title));
-                    if(!original.box||!v.diagram||v.diagram.w+2<original.box.width||v.diagram.h+2<original.box.height)throw Error('Unapproved image size reduction '+week+'/'+day);
+                    if(!original.box||!v.diagram||v.diagram.w+2<original.box.width||v.diagram.h+2<original.box.height)throw Error('Unapproved image size reduction '+week+'/'+day+' '+JSON.stringify({viewport,original:original.box,staged:v.diagram,reference:ref.diagram,card:v.card,nav:v.nav}));
                     console.log(JSON.stringify({viewport,week,day:day+1,ref,v}));
                     if(!v.title||titles.has(v.title)||v.overflow||v.cardOverflow)throw Error('Invalid card '+week+'/'+day);
                     titles.add(v.title);
