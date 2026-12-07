@@ -62,7 +62,14 @@ def apply(s, week, select, jump):
     s=strip_css(s)
     s=replace_once(s,'</style>',CSS+'</style>')
     if week==11:
-        return s
+        # Approved preview diagram: 343 x 257.328px at 393 x 852.
+        # Recover space from padding, gaps and reserved heading space.
+        # Keep the shared outer card and navigation dimensions unchanged.
+        week11_css = '''
+.layout > article{padding:10px!important;gap:3px!important}
+.layout > article > div:first-child{min-height:46px}
+'''
+        return replace_once(s,'</style>',week11_css+'</style>')
     if 'id="week-select"' not in s:
         options=re.sub(r'\sselected(?=[\s>])','',select)
         options=replace_once(options,'value="'+str(week)+'"','value="'+str(week)+'" selected')
