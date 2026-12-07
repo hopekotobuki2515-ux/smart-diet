@@ -15,7 +15,7 @@ CSS = """
 .layout > article > div:first-child{flex:none;min-height:50px}
 .layout > article .label{font-size:12px;line-height:1.35;font-weight:750;letter-spacing:1.5px}
 .layout > article h2{font-size:19px;line-height:1.35;margin:0;overflow-wrap:break-word}
-.layout > article .diagram{box-sizing:border-box;flex:0 0 clamp(125px,calc(100svh - 700px),200px);height:clamp(125px,calc(100svh - 700px),200px)!important;min-height:0!important;max-height:none!important;width:100%;margin:0;padding:5px;gap:4px;overflow:hidden}
+.layout > article .diagram{box-sizing:border-box;flex:1 1 0px;height:auto!important;min-height:0!important;max-height:none!important;width:100%;margin:0;padding:5px;gap:4px;overflow:hidden}
 .layout > article .diagram figure{min-height:0;min-width:0;margin:0}
 .layout > article .diagram > img,.layout > article .diagram > svg.day-art{box-sizing:border-box;display:block;width:100%;height:100%;min-height:0;max-height:100%;object-fit:contain}
 .layout > article .diagram svg.day-art svg{width:revert;height:revert;max-height:none;min-height:0;display:inline;overflow:hidden}
