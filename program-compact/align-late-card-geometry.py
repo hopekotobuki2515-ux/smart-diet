@@ -66,8 +66,14 @@ def apply(s, week, select, jump):
         # Recover space from padding, gaps and reserved heading space.
         # Keep the shared outer card and navigation dimensions unchanged.
         week11_css = '''
-.layout > article{padding:10px!important;gap:3px!important}
-.layout > article > div:first-child{min-height:46px}
+.layout > article{padding:10px!important;gap:2px!important}
+.layout > article > div:first-child{min-height:44px}
+.layout > article .diagram{flex:0 0 auto;aspect-ratio:4/3;height:auto!important;padding:0 4px 4px}
+.layout > article #lesson{line-height:1.4}
+.layout > article #practice{line-height:1.35;padding:0 7px}
+.layout > article .actions:has(> :not(#diary):not([hidden]) ~ :not(#diary):not([hidden])){grid-template-columns:repeat(2,minmax(0,1fr))}
+.layout > article .actions > #diary{grid-column:1/-1}
+.layout > article .actions > :is(button,a){padding:3px 5px;min-height:44px}
 '''
         return replace_once(s,'</style>',week11_css+'</style>')
     if 'id="week-select"' not in s:
