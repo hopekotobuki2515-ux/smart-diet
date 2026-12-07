@@ -1,0 +1,101 @@
+name: Deploy EQUINERIS week eleven review only
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/preview-equineris-week-eleven.yml'
+      - 'program-compact/week-eleven-preview-parts/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: equineris-week-eleven-preview
+  cancel-in-progress: false
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+      SAKURA_USER: ${{ vars.SAKURA_USER }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble unchanged review page
+        run: |
+          set -euo pipefail
+          test "$(find program-compact/week-eleven-preview-parts -name '*.part' | wc -l)" -eq 16
+          cat program-compact/week-eleven-preview-parts/*.part > week-eleven-preview.html
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, base64
+          s = Path('week-eleven-preview.html').read_text()
+          assert s.startswith('<!doctype html>') and s.endswith('</html>')
+          assert 'noindex,nofollow' in s
+          assert '壁腕立て伏せ' not in s
+          photos = re.findall(r'data:image/[^;]+;base64,([A-Za-z0-9+/=]+)', s)
+          assert len(photos) == 14
+          assert all(len(base64.b64decode(x, validate=True)) > 1000 for x in photos)
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Browser verification
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const b=await chromium.launch();
+            try {
+              for(const [width,height] of [[390,844],[1280,900]]) {
+                const p=await b.newPage({viewport:{width,height}});
+                await p.goto(process.env.TEST_URL);
+                for(let i=0;i<7;i++){
+                  assert.equal(await p.locator('#day-label').innerText(),'DAY '+(i+1));
+                  if(i===4){
+                    await p.locator('#exercise').click();
+                    for(let j=0;j<14;j++){
+                      await p.locator('#photo').evaluate(img=>img.decode());
+                      assert.equal(await p.locator('#photo-count').innerText(),(j+1)+' / 14');
+                      if(j<13)await p.locator('#photo-next').click();
+                    }
+                    await p.locator('#stretches').getByRole('button',{name:'教材に戻る'}).click();
+                  }
+                  if(i<6)await p.locator('#next').click();
+                }
+                await p.close();
+              }
+            } finally { await b.close(); }
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/equineris-preview-http.log 2>&1 &
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8765/week-eleven-preview.html >/dev/null
+          TEST_URL=http://127.0.0.1:8765/week-eleven-preview.html node verify.cjs
+      - name: Upload standalone preview without modifying existing lessons
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$SAKURA_HOST" && test -n "$SAKURA_USER" && test -n "$SSH_KEY"
+          mkdir -m 700 -p ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          chmod 600 ~/.ssh/id_sakura
+          ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" >> ~/.ssh/known_hosts
+          host="$SAKURA_USER@$SAKURA_HOST"
+          target=/home/rakudadou/www/smart-diet/equineris-program/week-eleven-preview.html
+          staging="/home/rakudadou/equineris-deploy-backups/week-eleven-preview-$GITHUB_SHA.tmp"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" 'mkdir -p /home/rakudadou/equineris-deploy-backups'
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes week-eleven-preview.html "$host:$staging"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" sh -s -- "$target" "$staging" <<'SH'
+          set -eu
+          test ! -L "$1"
+          if test -e "$1"; then cmp "$1" "$2"; rm "$2"; else chmod 644 "$2"; mv "$2" "$1"; fi
+          SH
+          url=https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week-eleven-preview.html
+          curl -fsS --retry 3 --max-time 40 "$url?v=$GITHUB_SHA" -o live-preview.html
+          cmp week-eleven-preview.html live-preview.html
+          TEST_URL="$url?v=$GITHUB_SHA" node verify.cjs
