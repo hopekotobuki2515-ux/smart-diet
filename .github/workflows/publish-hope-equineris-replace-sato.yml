@@ -1,0 +1,150 @@
+name: Replace Sato example with EQUINERIS program
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-equineris-replace-sato.yml']
+permissions:
+  contents: read
+concurrency:
+  group: rakudadou-desktop-content
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+      SAKURA_USER: ${{ vars.SAKURA_USER }}
+      TARGET: https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/
+    steps:
+      - name: Read existing production pages and stage a link-only change
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p ~/.ssh original staged
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          chmod 600 ~/.ssh/id_sakura
+          ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > ~/.ssh/known_hosts
+          host="$SAKURA_USER@$SAKURA_HOST"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" 'cat /home/rakudadou/www/hope-mobile/index.html' > original/mobile.html
+          curl -fsSL --max-time 25 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0' "https://www.rakudadou.jp/?equineris=$GITHUB_SHA" -o original/pc-public.html
+          for f in index.htm index.html; do
+            ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" "test ! -L /home/rakudadou/www/$f && test -f /home/rakudadou/www/$f && cat /home/rakudadou/www/$f" > "original/$f" || rm -f "original/$f"
+          done
+          curl -fsSL --max-time 25 "$TARGET" -o target.html
+          grep -q 'EQUINERIS' target.html
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,os
+          p=Path('original/mobile.html').read_bytes()
+          s=p.decode('utf-8')
+          target=os.environ['TARGET']
+          old='架空の参加者・佐藤さんの12週間を通して、サポートの流れをご覧いただけます。'
+          new='12週間の教材を通して食事管理を学び、食事・体重・腹囲を記録できます。'
+          label='佐藤さんの12週間を読む ›'
+          newlabel='12週間プログラムを開く ›'
+          assert s.count(old)==1 and s.count(label)==1,'Existing Sato text not unique'
+          pattern=r'<a\b[^>]*\bhref\s*=\s*(["\x27])(?:\./)?sato-12-weeks\.html\1[^>]*>\s*'+re.escape(label)+r'\s*</a\s*>'
+          hits=list(re.finditer(pattern,s,re.I))
+          assert len(hits)==1,'Existing Sato card anchor not unique'
+          a=hits[0].group()
+          a2=re.sub(r'(\bhref\s*=\s*)(["\x27])(?:\./)?sato-12-weeks\.html\2',lambda x:x[1]+x[2]+target+x[2],a,count=1,flags=re.I).replace(label,newlabel,1)
+          assert target in a2
+          out=s.replace(a,a2,1).replace(old,new,1)
+          assert out.replace(a2,a,1).replace(new,old,1).encode('utf-8')==p
+          assert out.count(target)==1 and label not in out and old not in out
+          Path('staged/mobile.html').write_bytes(out.encode('utf-8'))
+          pc=Path('original/pc-public.html').read_bytes()
+          assert pc==p,'Desktop source differs: no overwrite'
+          Path('pc-route').write_text('mobile')
+          print('PASS only existing Sato card content and destination changed; same desktop/mobile source.')
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify link display and destination, publish only staged pages
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:assert/strict');
+          (async()=>{
+            const b=await chromium.launch();
+            try {
+              const mobile='https://www.rakudadou.jp/hope-mobile/';
+              const pc='https://www.rakudadou.jp/';
+              const target=process.env.TARGET;
+              const mode=fs.readFileSync('pc-route','utf8');
+              const cases=[{url:mobile,file:'mobile.html',width:393,height:852,mobile:true}];
+              if(mode!=='unmatched')cases.push({url:pc,file:mode==='mobile'?'mobile.html':mode==='already'?null:mode,width:1366,height:900,mobile:false});
+              for(const c of cases){
+                const ctx=await b.newContext({viewport:{width:c.width,height:c.height},isMobile:c.mobile,hasTouch:c.mobile,serviceWorkers:'block'});
+                const p=await ctx.newPage();
+                if(process.argv[2]==='staged'&&c.file){
+                  await ctx.route(u=>u.origin==='https://www.rakudadou.jp'&&(u.pathname===(c.mobile?'/hope-mobile/':'/')||u.pathname==='/hope-mobile/index.html'),r=>r.fulfill({contentType:'text/html; charset='+((c.file==='index.htm'&&!fs.readFileSync('staged/'+c.file).toString('utf8').includes('charset="utf-8"'))?'Shift_JIS':'UTF-8'),body:fs.readFileSync('staged/'+c.file)}));
+                }
+                await p.goto(c.url+'?equineris='+process.env.GITHUB_SHA,{waitUntil:'domcontentloaded'});
+                const link=p.locator('a[href="'+target+'"]').filter({hasText:'12週間プログラムを開く'});
+                assert.equal(await link.count(),1);
+                assert.equal(await p.getByText('佐藤さんの12週間を読む ›',{exact:true}).count(),0);
+                if(!await link.isVisible()){
+                  const menu=p.locator('a[href="#hope-smart"]:visible').first();
+                  if(await menu.count())await menu.click();
+                  if(!await link.isVisible()){
+                    const summary=p.locator('summary:visible').first();
+                    if(await summary.count()){
+                      await summary.click();
+                      const entry=p.locator('a[href="#hope-smart"]:visible').first();
+                      if(await entry.count())await entry.click();
+                    }
+                  }
+                }
+                if(!await link.isVisible()){
+                  if(c.mobile)throw Error('Mobile replacement not visible');
+                  console.log('PC existing card hidden by existing layout; source link updated, click not verified');
+                }else{
+                  await link.scrollIntoViewIfNeeded({timeout:5000});
+                  const rect=await link.boundingBox();
+                  assert(rect&&rect.width>0&&rect.x>=-1&&rect.x+rect.width<=c.width+1);
+                  await Promise.all([p.waitForURL(u=>u.href.startsWith(target),{timeout:15000}),link.click()]);
+                  assert((await p.locator('body').innerText()).includes('12週間'));
+                  console.log('PASS clicked actual program on '+c.width+'px '+process.argv[2]);
+                }
+                await ctx.close();
+                console.log('SOURCE PASS',c.url,process.argv[2]);
+              }
+            }finally{await b.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node verify.cjs staged
+          host="$SAKURA_USER@$SAKURA_HOST"
+          stage="/home/rakudadou/hope-equineris-entry-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" "umask 077; mkdir -p '$stage/original' '$stage/staged'"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes original/* "$host:$stage/original/"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes staged/* "$host:$stage/staged/"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" sh -s -- "$stage" <<'REMOTE'
+          set -eu
+          root=/home/rakudadou/www
+          stage="$1"
+          cmp "$root/hope-mobile/index.html" "$stage/original/mobile.html"
+          for n in index.htm index.html; do
+            if test -f "$stage/staged/$n"; then cmp "$root/$n" "$stage/original/$n"; fi
+          done
+          chmod 644 "$stage/staged/"*
+          cp "$stage/staged/mobile.html" "$root/hope-mobile/.equineris-entry-stage-$PPID"
+          mv "$root/hope-mobile/.equineris-entry-stage-$PPID" "$root/hope-mobile/index.html"
+          cmp "$root/hope-mobile/index.html" "$stage/staged/mobile.html"
+          for n in index.htm index.html; do
+            if test -f "$stage/staged/$n"; then
+              cp "$stage/staged/$n" "$root/.equineris-entry-stage-$PPID"
+              mv "$root/.equineris-entry-stage-$PPID" "$root/$n"
+              cmp "$root/$n" "$stage/staged/$n"
+            fi
+          done
+          REMOTE
+          node verify.cjs live
+          echo "PC route: $(cat pc-route)"
