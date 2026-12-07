@@ -1,0 +1,78 @@
+name: Verify EQUINERIS 84-day record continuity
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-equineris-84-day-records.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify 84 dates, meal records, photos and body measurements on production
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+          cat > check.cjs <<'JS'
+          const {chromium}=require('playwright'),assert=require('node:assert/strict');
+          const base='https://rakudadou.sakura.ne.jp/smart-diet';
+          (async()=>{
+            const browser=await chromium.launch();
+            try{
+              const ctx=await browser.newContext({viewport:{width:393,height:852},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+              const p=await ctx.newPage();
+              await p.goto(base+'/equineris-program/diary-step1.html?card=7');
+              const dates=Array.from({length:84},(_,i)=>new Date(Date.UTC(2026,8,1+i)).toISOString().slice(0,10));
+              const snapshots=await p.evaluate(async dates=>{
+                const body={};
+                for(const [i,d] of dates.entries()){
+                  localStorage.setItem('equineris:diary-step1:v1:entry:'+d+':breakfast-meal','検証朝食 '+i);
+                  localStorage.setItem('equineris:diary-step2:v1:entry:'+d+':memo:lunch','検証昼食 '+i);
+                  localStorage.setItem('equineris:diary-step3:v1:entry:'+d+':memo:dinner','検証夕食 '+i);
+                  body[d]={weight:70+i/10,waist:80+i/10};
+                }
+                localStorage.setItem('equineris:body-measurements:v1',JSON.stringify(body));
+                await new Promise((ok,fail)=>{
+                  const req=indexedDB.open('equineris-paper-first3-photos-v1',1);
+                  req.onupgradeneeded=()=>req.result.createObjectStore('photos',{keyPath:'id'});
+                  req.onerror=()=>fail(req.error);
+                  req.onsuccess=()=>{
+                    const db=req.result,tx=db.transaction('photos','readwrite');
+                    for(const d of dates)tx.objectStore('photos').put({id:d+':breakfast',file:new Blob([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf2sAAAAASUVORK5CYII='),c=>c.charCodeAt(0))],{type:'image/png'})});
+                    tx.oncomplete=()=>{db.close();ok()};tx.onerror=()=>fail(tx.error);
+                  };
+                });
+                return Object.fromEntries(Object.entries(localStorage).filter(([k])=>k.startsWith('equineris:diary-')||k==='equineris:body-measurements:v1'));
+              },dates);
+              await p.goto(base+'/equineris-program/week.html?week=12');
+              await p.locator('#weekselect').waitFor();
+              await p.selectOption('#weekselect','12');
+              await p.selectOption('#jump','7');
+              await Promise.all([p.waitForURL('**/equineris/record.html?**'),p.locator('#next').click()]);
+              await p.locator('[data-view="history"]').click();
+              const f=p.frameLocator('#recordFrame');
+              await f.locator('#reviewDate:not([disabled])').waitFor();
+              const actual=await f.locator('#reviewDate option').evaluateAll(es=>es.map(e=>e.value));
+              assert.deepEqual(actual,dates.slice().reverse());
+              for(const [i,d] of dates.entries()){
+                await f.locator('#reviewDate').selectOption(d);
+                const detail=f.locator('#reviewDetail');
+                await detail.getByText('検証朝食 '+i,{exact:true}).waitFor();
+                await detail.getByText('検証昼食 '+i,{exact:true}).waitFor();
+                await detail.getByText('検証夕食 '+i,{exact:true}).waitFor();
+                await detail.getByText('体重 '+(70+i/10).toFixed(1)+' kg ／ 腹囲 '+(80+i/10).toFixed(1)+' cm',{exact:true}).waitFor();
+                await detail.locator('img.review-photo').first().waitFor({state:'attached'});
+              }
+              const after=await p.evaluate(keys=>Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)])),Object.keys(snapshots));
+              assert.deepEqual(after,snapshots);
+              console.log('PASS: all 84 dated records, three meal stages, photos, body measurements, final-day navigation; source records unchanged. Synthetic isolated browser only.');
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node check.cjs
