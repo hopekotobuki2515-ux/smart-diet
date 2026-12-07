@@ -1,0 +1,180 @@
+<!-- EQUINERIS_WEEK12_BEGIN -->
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  if (params.get('week') !== '12') return;
+  const days = [
+    ['最初に立てた目標を思い出そう','第1週に始めた理由と、第2週に決めた目標体重を振り返ります。できるようになりたかったことも思い出しましょう。',['始めた理由','目標体重','目指した生活'],'最初に大切にしていたことを一つ確認しましょう。','最初の目標を見る'],
+    ['体重と腹囲の変化を確かめよう','開始時と12週間の最後の記録を見比べます。体重も腹囲も、1回の値だけで判断せず、グラフで変化の流れを見ましょう。',['開始時','12週間の推移','最後の記録'],'体重と腹囲で、それぞれどんな変化があったか確認しましょう。','測定結果を比べる'],
+    ['数字に出ない変化も見つけよう','献立が立てやすくなった、間食を選びやすくなったなど、食べ方や暮らしの変化も12週間の成果です。',['食事の選び方','量の決め方','続けやすさ'],'12週間前より自然にできるようになったことを一つ挙げましょう。','振り返りを記録する'],
+    ['続けることと見直すことを決めよう','目標との距離を確認し、続けられた工夫を一つ残しましょう。難しかったことは、生活の中で試せる小さな行動に置き換えます。',['目標との差','残したい習慣','次の一歩'],'来週の生活で実行できることを一つ決めましょう。','次の一歩を記録する'],
+    ['終了後のエネルギー量を確認しよう','体重を維持するときのエネルギー量は、年齢や身体活動量などで変わります。既存の計算ページで目安を確認しましょう。',['年齢などの条件','活動量','維持の目安'],'減量中の摂取量と、維持の目安を見比べましょう。','維持期のエネルギー量を確認する ›'],
+    ['維持期の食事に切り替えよう','続けやすかった食べ方を土台に、四群の配分と食べる量を見直します。維持期の目標を確認したら、食事アプリの点数計算に反映できます。',['四群の配分','目標を確認','アプリに反映'],'普段の献立を一つ選び、維持期の目安と見比べましょう。','維持期の目標を食事アプリに設定する ›'],
+    ['食事アプリで記録を続けよう','12週間で身につけた工夫を、これからの食事に活かしましょう。エクイネリス食事アプリを開き、いつもの食事を1食分記録してみましょう。',['食事を記録','点数を確認','習慣を続ける'],'続けやすい記録のタイミングを一つ決めましょう。','エクイネリス食事アプリを開く ›']
+  ];
+@@LESSON_ART@@
+  const pictures = [
+    ['notebook','body-scale','shirt'],
+    ['body-scale','chart','tape'],
+    ['meal','plate','notebook'],
+    ['chart','notebook','stairs'],
+    ['notebook','exercise','chart'],
+    ['meal','plate','phone'],
+    ['phone','chart','notebook']
+  ];
+  const app = '../equineris/';
+  const host = document.createElement('main');
+  host.id = 'equineris-week-twelve';
+  const root = host.attachShadow({mode:'open'});
+  root.innerHTML = `
+    <style>@@LESSON_STYLE@@
+      article{grid-template-rows:auto minmax(90px,1fr) auto auto auto;height:auto;min-height:clamp(330px,calc(100svh - 203px),500px)}
+      .diagram{min-height:65px;align-content:center;grid-template-rows:auto}.diagram .labels strong{padding:4px 3px}.diagram .labels svg{height:68px}.actions a{display:block;text-decoration:none}.actions button,.actions a{min-height:44px}p{margin:0}
+      textarea{width:100%;min-height:85px;font:inherit;border:1px solid #9db8a5;border-radius:8px;padding:8px}.summary{white-space:pre-line}.footer-links{margin-top:6px}
+    </style>
+    <div class="layout">
+      <header><div class="brand">EQUINERIS</div><small>12-WEEK NUTRITION PROGRAM</small></header>
+      <h1>第12週 3か月を振り返って、これからにつなげよう</h1>
+      <article aria-labelledby="day-title">
+        <div><div class="label" id="day-label"></div><h2 id="day-title" aria-live="polite"></h2></div>
+        <div class="diagram"><div class="labels" id="labels"></div></div>
+        <p id="lesson"></p><p id="practice"></p>
+        <div class="actions"><button id="review" type="button"></button><a id="action" class="action" hidden></a></div>
+      </article>
+      <nav aria-label="教材のページ"><button id="prev" type="button">‹ 前へ</button><span id="count"></span><button id="next" type="button">次へ ›</button></nav>
+      <footer><p>左右にスワイプ</p><div class="footer-links"><a href="weeks.html">12週間プログラム一覧に戻る</a><a href="${app}diary-step1.html">食事を記録する ›</a></div></footer>
+    </div>
+    <dialog id="details" aria-labelledby="detail-title">
+      <h2 id="detail-title"></h2>
+      <p id="summary" class="summary"></p>
+      <a id="graph" class="action" href="body-progress.html" hidden>12週間の体重・腹囲グラフを見る ›</a>
+      <a id="measure" class="action" href="${app}measurements.html" hidden>体重・腹囲を記録する ›</a>
+      <form id="reflection" hidden>
+        <label for="notes">振り返りメモ</label>
+        <textarea id="notes"></textarea>
+        <button type="submit">メモを保存する</button><output id="status" role="status"></output>
+      </form>
+      <form method="dialog"><button>教材に戻る</button></form>
+    </dialog>`;
+  const $ = id => root.getElementById(id);
+  const read = key => {try {return JSON.parse(localStorage.getItem(key));} catch {return null;}};
+  const valid = (v,min,max) => v !== null && v !== '' && Number.isFinite(Number(v)) && Number(v)>=min && Number(v)<=max;
+  const value = (v,unit) => Number(v).toFixed(1)+' '+unit;
+  const goal = () => read('equineris:week1:goal:v1') || {};
+  function measurementSummary() {
+    const rows = Object.entries(read('equineris:body-measurements:v1') || {})
+      .filter(([date,row])=>{
+        const time = Date.parse(date+'T00:00:00Z');
+        return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(time) &&
+          new Date(time).toISOString().slice(0,10)===date && row &&
+          (valid(row.weight,10,500)||valid(row.waist,20,300));
+      }).sort(([a],[b])=>a.localeCompare(b));
+    const firstDay = Date.parse(rows[0]?.[0]+'T00:00:00Z');
+    const periodRows = rows.filter(([date])=>Date.parse(date+'T00:00:00Z')-firstDay<84*86400000);
+    let latestWeight;
+    function metric(key,label,unit,min,max) {
+      const eligible = periodRows.filter(([,row])=>valid(row[key],min,max));
+      if (!eligible.length) return label+'：記録がありません';
+      const [firstDate,first] = eligible[0], [lastDate,last] = eligible.at(-1);
+      if(key==='weight') latestWeight=Number(last[key]);
+      if(eligible.length===1) return label+'：'+value(first[key],unit)+'（'+firstDate+'、1件）';
+      const diff=Number(last[key])-Number(first[key]);
+      return label+'：'+value(first[key],unit)+' → '+value(last[key],unit)+'（'+firstDate+' ～ '+lastDate+'、変化 '+(diff>0?'+':'')+value(diff,unit)+'）';
+    }
+    const result=[metric('weight','体重','kg',10,500),metric('waist','腹囲','cm',20,300)];
+    const target=goal().goalWeightKg;
+    if(valid(target,1,500)&&latestWeight!==undefined){
+      const diff=latestWeight-Number(target);
+      result.push('目標体重：'+value(target,'kg')+'／最後の記録との差 '+(diff>0?'+':'')+value(diff,'kg'));
+    }
+    return result.join('\n');
+  }
+  const reasonKey='equineris-program:week1:reason:v1';
+  function goalSummary(){
+    const saved=goal();
+    let reason='';
+    try{reason=localStorage.getItem(reasonKey)||'';}catch{}
+    return [
+      '始めた理由：'+(reason.trim()||'保存された記録がありません'),
+      '開始時の体重：'+(valid(saved.startWeightKg,10,500)?value(saved.startWeightKg,'kg'):'保存された記録がありません'),
+      '目標体重：'+(valid(saved.goalWeightKg,1,500)?value(saved.goalWeightKg,'kg'):'保存された記録がありません')
+    ].join('\n');
+  }
+  let current;
+  const card=root.querySelector('article');
+  function show(index){
+    const next=Math.max(0,Math.min(days.length-1,index));
+    const [title,lesson,labels,practice,action]=days[next];
+    $('day-label').textContent='DAY '+(next+1);
+    $('day-title').textContent=title;
+    $('lesson').textContent=lesson;
+    $('practice').textContent='今日の実践　'+practice;
+    $('labels').replaceChildren(...labels.map((text,i)=>{
+      const figure=document.createElement('figure');
+      figure.innerHTML=illustration(pictures[next][i],i);
+      const label=document.createElement('strong');
+      label.textContent=text;
+      figure.append(label);
+      return figure;
+    }));
+    $('count').textContent=(next+1)+' / '+days.length;
+    $('prev').disabled=next===0;
+    $('next').textContent=next===6?'一覧に戻る ›':'次へ ›';
+    $('review').hidden=next>=4;
+    $('review').textContent=action;
+    $('action').hidden=next<4;
+    $('action').textContent=action;
+    $('action').href=app+(next===6?'diary-step1.html':'maintenance-energy.html');
+    if(current!==undefined&&current!==next){
+      card.style.setProperty('--offset',next>current?'16px':'-16px');
+      card.classList.remove('slide');
+      void card.offsetWidth;
+      card.classList.add('slide');
+    }
+    current=next;
+    const url=new URL(location.href);
+    url.searchParams.set('card',String(current));
+    history.replaceState(history.state,'',url);
+  }
+  const reflectionKey='equineris-program:week12:reflection:v1';
+  $('review').onclick=()=>{
+    const note=current===2||current===3;
+    $('detail-title').textContent=days[current][4];
+    $('summary').textContent=current===0?goalSummary():current===1?measurementSummary():days[current][3];
+    $('graph').hidden=$('measure').hidden=current!==1;
+    $('reflection').hidden=!note;
+    $('notes').value=note?(read(reflectionKey)?.[current]||''):'';
+    $('status').textContent='';
+    $('details').showModal();
+  };
+  $('reflection').onsubmit=event=>{
+    event.preventDefault();
+    try{
+      localStorage.setItem(reflectionKey,JSON.stringify({...read(reflectionKey),[current]:$('notes').value}));
+      $('status').textContent='メモを保存しました。';
+    }catch{
+      $('status').textContent='メモを保存できませんでした。';
+    }
+  };
+  $('prev').onclick=()=>show(current-1);
+  $('next').onclick=()=>current===6?location.assign('weeks.html'):show(current+1);
+  let touch;
+  card.addEventListener('touchstart',event=>{touch=event.changedTouches[0];},{passive:true});
+  card.addEventListener('touchend',event=>{
+    if(!touch)return;
+    const x=event.changedTouches[0].clientX-touch.clientX;
+    const y=event.changedTouches[0].clientY-touch.clientY;
+    touch=undefined;
+    if(Math.abs(x)>=45&&Math.abs(x)>Math.abs(y))show(current+(x<0?1:-1));
+  },{passive:true});
+  const style=document.createElement('style');
+  style.textContent='body[data-equineris-week-twelve]{display:block!important;margin:0!important;padding:0!important}body[data-equineris-week-twelve]>:not(#equineris-week-twelve){display:none!important}';
+  document.head.append(style);
+  document.body.append(host);
+  document.body.dataset.equinerisWeekTwelve='';
+  document.title='第12週 3か月を振り返って、これからにつなげよう | EQUINERIS';
+  const initial=Number(params.get('card'));
+  show(Number.isInteger(initial)?initial:0);
+})();
+</script>
+<!-- EQUINERIS_WEEK12_END -->

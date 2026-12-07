@@ -1,0 +1,54 @@
+name: Publish EQUINERIS week twelve
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'program-compact/week-twelve.fragment.html'
+      - 'program-compact/build-week-twelve.py'
+      - '.github/workflows/publish-equineris-week-twelve.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: equineris-week-twelve
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+      SAKURA_USER: ${{ vars.SAKURA_USER }}
+      TARGET: /home/rakudadou/www/smart-diet/equineris-program/week.html
+      PUBLIC: https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week.html
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update only the week twelve lesson on Sakura
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$SAKURA_HOST" && test -n "$SAKURA_USER" && test -n "$SSH_KEY"
+          install -d -m 700 ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          chmod 600 ~/.ssh/id_sakura
+          ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null
+          ssh-keyscan -H -T 10 "$SAKURA_HOST" >> ~/.ssh/known_hosts
+          host="$SAKURA_USER@$SAKURA_HOST"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes "$host:$TARGET" original.html
+          python3 program-compact/build-week-twelve.py original.html week.html
+          original=$(sha256sum original.html | cut -d ' ' -f1)
+          stage="/home/rakudadou/equineris-deploy-backups/week-twelve-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" "mkdir -p '$stage'"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes week.html "$host:$stage/"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" sh -s -- "$TARGET" "$stage" "$original" <<'SH'
+          set -eu
+          test -f "$1"
+          test ! -L "$1"
+          test "$(sha256 -q "$1")" = "$3"
+          cp -p "$1" "$2/week-before-twelve.html"
+          chmod 644 "$2/week.html"
+          mv "$2/week.html" "$1"
+          SH
+          curl -fsS --retry 2 --max-time 35 "$PUBLIC?week=12&v=$GITHUB_SHA" -o published.html
+          cmp week.html published.html
