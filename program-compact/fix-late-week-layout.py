@@ -34,12 +34,30 @@ def align(source, week):
         source = once(source, "$('action').hidden=next<4;", "$('action').hidden=next<4;\n    $('diary').hidden=next===6;")
     return source
 
+
+# Keep the card frame and navigation geometry consistent with weeks 9 and 10.
+def align_frame(source):
+    css = """
+      /* EQUINERIS_LATE_FRAME_V2 */
+      .layout{width:min(100% - 24px,440px);margin:auto;padding:8px 0}
+      .layout h1{font-size:clamp(15px,4vw,19px);margin:12px 0;text-align:center}
+      .layout article{box-sizing:border-box;height:clamp(330px,calc(100svh - 203px),500px);min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto auto;gap:9px;padding:13px}
+      .layout article .diagram{min-height:0;overflow:hidden}
+      .layout article .actions{align-self:end;min-width:0}
+      .layout > nav{display:flex;align-items:center;justify-content:space-between;gap:7px;margin-top:8px}
+      .layout > nav button{min-width:90px;min-height:44px}
+      @media(max-width:360px){.layout article{gap:6px;padding:10px;font-size:14px}}
+    """
+    if 'EQUINERIS_LATE_FRAME_V2' in source:
+        return source
+    return once(source, '</style>', css + '</style>')
+
 def late_week(source, word, number):
     marker = rf'<!-- EQUINERIS_WEEK{number}_BEGIN -->.*?<!-- EQUINERIS_WEEK{number}_END -->'
     matches = list(re.finditer(marker, source,re.S))
     assert len(matches) == 1, word
     match = matches[0]
-    return source[:match.start()] + align(match[0],word) + source[match.end():]
+    return source[:match.start()] + align_frame(align(match[0],word)) + source[match.end():]
 
 original, preview, shared_out, eleven_out = map(Path,sys.argv[1:])
 shared = original.read_text()
@@ -64,7 +82,7 @@ if route not in shared:
     )
     assert previous != route
     shared = once(shared, previous, route) if previous in shared else once(shared,'</head>',route+'</head>')
-eleven = align(preview.read_text(),11)
+eleven = align_frame(align(preview.read_text(),11))
 eleven = once(eleven,'<meta name="robots" content="noindex,nofollow">','')
 eleven = once(eleven,'第11週 確認用 | EQUINERIS','第11週 ダイエットを楽しむために | EQUINERIS')
 eleven = once(eleven,'<div id="note">確認用プレビュー・未公開</div>','')
