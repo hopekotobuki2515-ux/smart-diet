@@ -51,7 +51,19 @@ jobs:
           end = s.index("$('count').textContent", start)
           s = s[:start] + "illustration(current%2*543,Math.floor(current/2)*362,543,362,labels.join('・'))+labels.map(label=>'<strong>'+label+'</strong>').join('');" + s[end:]
           s = s.replace("art('squat');$('he').innerHTML=art('heel')", "illustration(543,362,272,362,'椅子を使ったスクワット');$('he').innerHTML=illustration(815,362,271,362,'かかとを上げた足元')", 1)
-          s = s.replace('</style>', '.diagram{grid-template-rows:minmax(0,1fr) auto}.diagram .day-art{grid-column:1/-1;display:block;width:100%;height:100%;max-height:none}.diagram>strong{align-content:center}.day-art{display:block;width:100%}</style>', 1)
+          s = s.replace('</style>', ".week-select{display:block;width:100%;height:46px;margin:10px 0 18px;padding:0 13px;border:1px solid #cbd8cd;border-radius:9px;background:#fff;color:#40594f;font:15px/1.4 system-ui,sans-serif}h1{margin:0 0 18px;font-size:19px;min-height:0;text-align:center}article{height:clamp(420px,calc(100svh - 270px),540px);grid-template-rows:auto minmax(165px,1fr) auto auto auto;padding:14px;border-radius:15px;gap:8px}.diagram{grid-template-rows:minmax(0,1fr) auto;min-height:165px;padding:0 4px 4px}.diagram .day-art{grid-column:1/-1;display:block;width:100%;height:100%;max-height:none}.diagram>strong{align-content:center;min-height:25px}.day-art{display:block;width:100%}#lesson,.practice{font-size:15px;line-height:1.65}.practice{border:0;background:transparent;padding:0}.actions{display:grid;grid-template-columns:1fr;gap:6px}.actions>*{width:100%;min-height:44px;padding:9px 8px;background:#eaf3e8!important;color:#183e38!important;border:1px solid #9db8a5!important;border-radius:10px}nav{grid-template-columns:minmax(0,1fr) 72px minmax(0,1.45fr);margin-top:8px}nav button{padding:9px 7px}nav #next{background:#20503e;color:#fff;border:1px solid #20503e;border-radius:9px;font-weight:700}#jump{display:block;width:72px;height:42px;padding:0 6px;border:1px solid #cbd8cd;border-radius:8px;background:#fff;color:#40594f;text-align:center}footer{margin-top:3px}footer>p{margin:3px 0}@media(max-width:420px){.layout{padding:8px 12px}.week-select{margin-bottom:12px}h1{margin-bottom:12px;font-size:17px}article{height:clamp(410px,calc(100svh - 248px),520px);padding:12px}#lesson,.practice{font-size:14px;line-height:1.55}}</style>", 1)
+          assert s.count('</header><h1>') == 1
+          s = s.replace('</header><h1>', '</header>' + "<select id=\"week-select\" class=\"week-select\" aria-label=\"週を選択\"><option value=\"1\">第1週　まず今の自分を知ろう</option><option value=\"2\">第2週　あなたに合った減量目標を決めよう</option><option value=\"3\">第3週　四群点数法を使った食事管理を学ぼう</option><option value=\"4\">第4週　献立の立て方と点数計算を学ぼう</option><option value=\"5\">第5週　点数計算の考え方を身につけよう</option><option value=\"6\">第6週　食べたものが、あなたの身体を変えていく</option><option value=\"7\">第7週　おいしく食べながら、食事を整えよう</option><option value=\"8\">第8週　変化が見えない時こそ、大切なこと</option><option value=\"9\">第9週　会食や外食とうまく付き合おう</option><option value=\"10\">第10週　これからも健康で過ごすために</option><option value=\"11\" selected>第11週　ダイエットを楽しむために</option><option value=\"12\">第12週　3か月を振り返って、これからにつなげよう</option></select>" + '<h1>', 1)
+          old_nav = '<nav><button id="prev">‹ 前へ</button><span id="count"></span><button id="next">次へ ›</button></nav>'
+          assert s.count(old_nav) == 1
+          s = s.replace(old_nav, '<nav><button id="prev">‹ 前へ</button>' + "<select id=\"jump\" aria-label=\"日を選択\"><option value=\"1\">1 / 7</option><option value=\"2\">2 / 7</option><option value=\"3\">3 / 7</option><option value=\"4\">4 / 7</option><option value=\"5\">5 / 7</option><option value=\"6\">6 / 7</option><option value=\"7\">7 / 7</option></select>" + '<button id="next">次に進む ›</button></nav>', 1)
+          old_count = "$('count').textContent=(current+1)+' / 7';"
+          assert s.count(old_count) == 1
+          s = s.replace(old_count, "$('jump').value=String(current+1);", 1)
+          hook = "$('prev').onclick=()=>show(current-1);"
+          assert s.count(hook) == 1
+          behavior = "$('week-select').onchange=e=>{const w=Number(e.target.value);if(w===11)return;location.href=w<=8?'week-compact.html?week='+w:'week.html?week='+w;};$('jump').onchange=e=>show(Number(e.target.value)-1);"
+          s = s.replace(hook, behavior + hook, 1)
           page.write_text(s, encoding='utf-8')
           PY
       - uses: actions/setup-node@v4
@@ -71,6 +83,10 @@ jobs:
               for(const [width,height] of [[390,844],[1280,900]]) {
                 const p=await b.newPage({viewport:{width,height}});
                 await p.goto(process.env.TEST_URL);
+                assert.equal(await p.locator('#week-select').inputValue(),'11');
+                assert.equal(await p.locator('#jump option').count(),7);
+                assert.equal(await p.locator('.actions').evaluate(el=>getComputedStyle(el).display),'grid');
+                assert.equal(await p.locator('#next').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(32, 80, 62)');
                 const card=await p.locator('article').boundingBox();
                 assert.equal(card.width, Math.min(width,510)-28);
                 for(let i=0;i<7;i++){
@@ -85,6 +101,7 @@ jobs:
                     if(picture.naturalWidth!==1086 || picture.naturalHeight!==1448) throw Error('Unexpected illustration dimensions');
                   });
                   assert.equal(await p.locator('#day-label').innerText(),'DAY '+(i+1));
+                  assert.equal(await p.locator('#jump').inputValue(),String(i+1));
                   if(i===4){
                     await p.locator('#exercise').click();
                     for(let j=0;j<14;j++){
