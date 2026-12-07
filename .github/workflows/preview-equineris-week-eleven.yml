@@ -104,7 +104,7 @@ jobs:
                   assert.equal(await p.locator('#jump').inputValue(),String(i+1));
                   const articleBox=await p.locator('article').boundingBox();
                   const actionsBox=await p.locator('.actions').boundingBox();
-                  const navBox=await p.locator('nav').boundingBox();
+                  const navBox=await p.locator('main.layout > nav').boundingBox();
                   const footerBox=await p.locator('footer').boundingBox();
                   assert.ok(actionsBox.y+actionsBox.height <= articleBox.y+articleBox.height+1);
                   assert.ok(articleBox.y+articleBox.height <= navBox.y+1);
