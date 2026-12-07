@@ -1,0 +1,137 @@
+name: Publish verified navigation-only correction
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-equineris-navigation.yml']
+permissions:
+  contents: read
+concurrency:
+  group: equineris-late-week-layout
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+      SAKURA_USER: ${{ vars.SAKURA_USER }}
+      BASE: /home/rakudadou/www/smart-diet/equineris-program
+      PUBLIC: https://rakudadou.sakura.ne.jp/smart-diet/equineris-program
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact final artifact and original public file
+        run: |
+          set -euo pipefail
+          mkdir -p staged screenshots
+          cp program-compact/week-unified.html staged/week-unified.html
+          git show 1b6723f06c52432d49c7ec37541a3aa44e81fbdc:program-compact/week-unified.html > expected-original.html
+          curl -fsS --retry 2 --max-time 45 "$PUBLIC/week-unified.html?v=$GITHUB_SHA" -o original.html
+          cmp expected-original.html original.html
+          python3 - <<'PY'
+          from pathlib import Path
+          old=Path('original.html').read_text()
+          new=Path('staged/week-unified.html').read_text()
+          patches=[
+            ("$('prev').disabled=d.day===1;$('next').disabled=d.day===7;$('next').textContent=d.day===7?'第'+d.week+'週の終了':'次に進む ›';","$('prev').disabled=at===0;$('prev').textContent=d.day===1&&at>0?'‹ 第'+(d.week-1)+'週へ':'‹ 前へ';$('next').disabled=at===days.length-1;$('next').textContent=d.day===7?(d.week<12?'第'+(d.week+1)+'週へ ›':'第12週の終了'):'次に進む ›';"),
+            ("$('prev').onclick=()=>{if(days[at].day>1){at--;render()}};$('next').onclick=()=>{if(days[at].day<7){at++;render()}};","$('prev').onclick=()=>{if(at>0){at--;render()}};$('next').onclick=()=>{if(at<days.length-1){at++;render()}};"),
+            ("</style></head>","/* Suppress rapid-tap zoom on navigation only; retain pinch zoom. */\nnav.controls button{touch-action:manipulation}\n</style></head>")]
+          for a,b in patches:
+              assert old.count(a)==1
+              old=old.replace(a,b)
+          assert old==new
+          PY
+      - name: Install browser
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+      - name: Validate all 84 days at three mobile sizes and publish only the single file
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:assert/strict');
+          const phase=process.argv[2],base=process.env.PUBLIC;
+          const viewports=[{width:393,height:852},{width:390,height:600},{width:360,height:500}];
+          (async()=>{
+            const browser=await chromium.launch();
+            try{
+              await Promise.all(viewports.map(async viewport=>{
+                const ctx=await browser.newContext({viewport,isMobile:true,hasTouch:true,deviceScaleFactor:1,serviceWorkers:'block'});
+                if(phase==='staged')await ctx.route('**/equineris-program/week-unified.html*',r=>r.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync('staged/week-unified.html')}));
+                const page=await ctx.newPage(),errors=[];
+                page.on('pageerror',e=>errors.push(String(e)));
+                await page.goto(base+'/week.html?week=1&v='+process.env.GITHUB_SHA);
+                await page.locator('#weekselect').waitFor();
+                await page.evaluate(()=>document.fonts.ready);
+                let ref,count=0,checkedArt=0;
+                for(let w=1;w<=12;w++){
+                  if(w===1)await page.selectOption('#weekselect','1');
+                  for(let d=1;d<=7;d++){
+                    if(d>1||w>1)await page.locator('#next').tap();
+                    const a=await page.evaluate(async()=>{
+                      const $=id=>document.getElementById(id),box=e=>{const r=e.getBoundingClientRect();return [r.x,r.y+scrollY,r.width,r.height]},svg=$('visual').querySelector('svg');
+                      const imgs=[...svg.querySelectorAll('image')];
+                      const valid=await Promise.all(imgs.map(n=>new Promise(resolve=>{const im=new Image();im.onload=()=>resolve(im.naturalWidth>0&&im.naturalHeight>0);im.onerror=()=>resolve(false);im.src=n.getAttribute('href');})));
+                      return {day:$('daylabel').textContent,week:$('weekselect').value,card:box(document.querySelector('article')),visual:box($('visual')),svg:box(svg),actions:[...$('actions').children].map(box),nav:box(document.querySelector('nav')),titleHeight:$('daytitle').getBoundingClientRect().height,shortHeight:$('short').scrollHeight,sw:document.documentElement.scrollWidth,prev:$('prev').disabled,next:$('next').disabled,art:svg.outerHTML.length,images:imgs.length,valid:valid.every(Boolean),over:[...svg.querySelectorAll(':scope > text')].map(n=>{const r=n.getBBox();return [r.x,r.y,r.x+r.width,r.y+r.height]}).filter(r=>r[0]<-1||r[1]<-1||r[2]>401||r[3]>301)};
+                    });
+                    if(!ref)ref=a;
+                    for(const k of ['card','visual','svg','actions','nav'])assert.deepEqual(a[k],ref[k],JSON.stringify({viewport,w,d,k}));
+                    assert(a.day==='DAY '+d&&a.week===String(w)&&a.art>1000&&a.sw<=viewport.width&&a.titleHeight<=52&&a.shortHeight<=66&&a.prev===(w===1&&d===1)&&a.next===(w===12&&d===7)&&a.valid&&!a.over.length,JSON.stringify({viewport,w,d,a}));
+                    if(w===10||w===11){assert(a.images>0);checkedArt++;if(viewport.width===393)await page.screenshot({path:'screenshots/'+phase+'-w'+w+'-d'+d+'.png',fullPage:true});}
+                    count++;
+                  }
+                }
+                assert.equal(count,84);
+                for(let i=82;i>=0;i--){await page.locator('#prev').tap();assert.equal(await page.locator('#weekselect').inputValue(),String(Math.floor(i/7)+1));assert.equal(await page.locator('#daylabel').textContent(),'DAY '+(i%7+1));}
+                assert.equal(await page.evaluate(()=>visualViewport.scale),1);
+                assert.equal(await page.locator('#next').evaluate(n=>getComputedStyle(n).touchAction),'manipulation');assert.equal(checkedArt,14);assert.deepEqual(errors,[]);
+                await page.selectOption('#weekselect','1');
+                await page.locator('#actions button').first().click();
+                assert(await page.locator('#reasonDialog').evaluate(n=>n.open));
+                await page.locator('#reasonDialog').evaluate(n=>n.close());
+                await page.locator('#actions button').last().click();
+                assert(await page.locator('#diaryDialog').evaluate(n=>n.open));
+                await page.locator('#diaryDialog').evaluate(n=>n.close());
+                await page.selectOption('#weekselect','10');
+                await page.locator('#actions button').last().click();
+                assert(await page.locator('#diaryChoices').evaluate(n=>n.open));
+                assert.equal(await page.locator('#diaryChoices a').count(),3);
+                console.log(JSON.stringify({phase,viewport,verified:count,corrected:checkedArt,diagram:ref.svg,buttons:ref.actions}));
+                await ctx.close();
+              }));
+              console.log(phase+' 252 cards passed, all 42 corrected-diagram displays passed');
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node verify.cjs staged
+          install -d -m 700 ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          chmod 600 ~/.ssh/id_sakura
+          ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null
+          ssh-keyscan -H -T 10 "$SAKURA_HOST" >> ~/.ssh/known_hosts
+          host="$SAKURA_USER@$SAKURA_HOST"
+          stage="/home/rakudadou/equineris-deploy-backups/navigation-only-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" "mkdir -p '$stage'"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes original.html staged/week-unified.html "$host:$stage/"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" sh -s -- "$BASE" "$stage" <<'SH'
+          set -eu
+          test ! -L "$1/week-unified.html"
+          cmp "$1/week-unified.html" "$2/original.html"
+          chmod 644 "$2/week-unified.html"
+          mv "$2/week-unified.html" "$1/week-unified.html"
+          SH
+          curl -fsS --retry 2 --max-time 45 "$PUBLIC/week-unified.html?v=$GITHUB_SHA" -o live.html
+          cmp staged/week-unified.html live.html
+          node verify.cjs live
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: equineris-navigation-screens
+          path: screenshots/
+          retention-days: 7
