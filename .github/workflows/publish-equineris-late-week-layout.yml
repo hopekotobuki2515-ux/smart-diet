@@ -63,12 +63,18 @@ jobs:
           /* EQUINERIS_ACTUAL_VISUAL_V4_END */
           """
           eleven = """
-          .layout > article{gap:2px!important}
-          .layout > article > div:first-child{min-height:42px}
-          .layout > article .diagram{flex:0 0 auto!important;aspect-ratio:3/2;height:auto!important}
-          .layout > article .diagram > svg.day-art{height:auto!important;max-height:none!important;width:100%!important}
-          .layout > article #lesson{line-height:1.32!important}
-          .layout > article #practice{line-height:1.3!important;padding:0 7px!important}
+          .layout > article{gap:0!important}
+          .layout > article > div:first-child{min-height:40px}
+          .layout > article h2{line-height:1.25}
+          .layout > article .diagram{flex:0 0 auto!important;aspect-ratio:3/2;height:auto!important;grid-template-rows:minmax(0,1fr)!important;gap:4px}
+          .layout > article .diagram > svg.day-art{height:auto!important;max-height:none!important;width:100%!important;grid-row:1;grid-column:1/-1;align-self:start}
+          .layout > article .diagram > strong{grid-row:1;align-self:end;z-index:1;min-height:25px}
+          .layout > article .diagram > strong:nth-child(2){grid-column:1}
+          .layout > article .diagram > strong:nth-child(3){grid-column:2}
+          .layout > article .diagram > strong:nth-child(4){grid-column:3}
+          .layout > article .diagram > strong:nth-child(5){grid-column:4}
+          .layout > article #lesson{line-height:1.27!important}
+          .layout > article #practice{line-height:1.25!important;padding:0 7px!important}
           """
           def patch(s, extra=""):
               s=re.sub(r'/\* EQUINERIS_ACTUAL_VISUAL_V4_BEGIN \*/.*?/\* EQUINERIS_ACTUAL_VISUAL_V4_END \*/','',s,flags=re.S)
@@ -170,6 +176,7 @@ jobs:
                     const fail=message=>{failures.push({viewport,week,day:day+1,message});console.error(message)};
                     if(v.title!==original.title)fail('Original lesson differs '+week+'/'+day+' staged='+JSON.stringify(v.title)+' original='+JSON.stringify(original.title));
                     const minArt={9:[(viewport.width-72)/3,(viewport.width-72)/3/1.25],10:[viewport.width-64,(viewport.width-64)/3.75],11:[viewport.width-58,(viewport.width-58)/1.5],12:[(viewport.width-72)/3,(viewport.width-72)/3/1.25]}[week];
+                    if(v.art.some(a=>a.box.y+1<v.diagram.y||a.box.y+a.box.h>v.diagram.y+v.diagram.h+1))fail('Illustration outside its diagram '+week+'/'+day);
                     if(!v.art.length||v.art.some(a=>a.w+1<minArt[0]||a.h+1<minArt[1]))fail('Actual illustration too small '+week+'/'+day+' '+JSON.stringify({minArt,art:v.art}));
                     const diary=v.controls.find(a=>a.id==='diary')||(week===12&&day===6?v.controls.find(a=>a.id==='action'):null);
                     const detail=v.controls.find(a=>a.id==='detail'||a.id==='review')||(week===12&&day<6?v.controls.find(a=>a.id==='action'):null);
