@@ -61,6 +61,23 @@ jobs:
                 await context.route('**/equineris-program/week-eleven.html?*',r=>r.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync('week-eleven.html')}));
                 const page=await context.newPage();
                 const base=process.env.PUBLIC;
+                const settle=async(locator)=>{
+                  return locator.evaluate(async e=>{
+                    const box=()=>{const b=e.getBoundingClientRect();return [b.x,b.y,b.width,b.height]};
+                    const before=box();
+                    let last=before,stable=0;
+                    const deadline=performance.now()+5000;
+                    while(performance.now()<deadline){
+                      await new Promise(requestAnimationFrame);
+                      const now=box();
+                      const moving=e.getAnimations({subtree:true}).some(a=>a.playState==='running'&&Number.isFinite(a.effect?.getComputedTiming().endTime));
+                      stable=!moving&&now.every((v,i)=>Math.abs(v-last[i])<0.1)?stable+1:0;
+                      last=now;
+                      if(stable>=5)return {before,after:now};
+                    }
+                    throw Error('Lesson geometry did not settle');
+                  });
+                };
                 const inspect=async(week,day)=>{
                   const visual=week<=8?'#visual':'article .diagram';
                   const url=base+(week<=8?'/week-compact.html':'/week.html')+'?week='+week+'&card=0';
@@ -73,6 +90,8 @@ jobs:
                     const root=roots.find(r=>r.querySelector('#visual, article .diagram')&&r.querySelector('#next'));
                     return !!root&&[...root.querySelectorAll('#visual img, article .diagram img')].every(e=>e.complete&&e.naturalWidth>0);
                   },{},{timeout:15000});
+                  const settled=await settle(page.locator('article:visible').first());
+                  console.log(JSON.stringify({week,day:day+1,settled}));
                   return page.evaluate(()=>{
                     const roots=[document,...Array.from(document.querySelectorAll('*')).map(e=>e.shadowRoot).filter(Boolean)];
                     const root=roots.find(r=>{const e=r.querySelector('#visual, article .diagram');return e&&e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0&&r.querySelector('#next')});
@@ -96,6 +115,7 @@ jobs:
                   const diagram=originalPage.locator('article .diagram:visible').first();
                   await diagram.waitFor({state:'visible'});
                   await originalPage.evaluate(()=>document.fonts.ready);
+                  await settle(originalPage.locator('article:visible').first());
                   return {title:await diagram.evaluate(e=>e.closest('article').querySelector('h2').textContent),box:await diagram.boundingBox()};
                 };
                 const ref=await inspect(8,0);
