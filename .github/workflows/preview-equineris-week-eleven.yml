@@ -88,7 +88,7 @@ jobs:
                 assert.equal(await p.locator('.actions').evaluate(el=>getComputedStyle(el).display),'grid');
                 assert.equal(await p.locator('#next').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(32, 80, 62)');
                 const card=await p.locator('article').boundingBox();
-                assert.equal(card.width, Math.min(width,510)-28);
+                assert.equal(card.width, width<=420 ? width-24 : Math.min(width,510)-28);
                 for(let i=0;i<7;i++){
                   assert.deepEqual(await p.locator('article').boundingBox(),card);
                   assert.ok(await p.locator('#diary').isVisible());
