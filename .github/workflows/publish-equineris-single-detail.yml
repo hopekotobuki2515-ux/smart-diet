@@ -1,0 +1,204 @@
+name: Publish single-day EQUINERIS practice pages
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-equineris-single-detail.yml']
+permissions:
+  contents: read
+concurrency:
+  group: equineris-late-week-layout
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+      SAKURA_USER: ${{ vars.SAKURA_USER }}
+      BASE: /home/rakudadou/www/smart-diet/equineris-program
+      PUBLIC: https://rakudadou.sakura.ne.jp/smart-diet/equineris-program
+    steps:
+      - name: Read current public source and apply only the conditional detail navigation
+        run: |
+          set -euo pipefail
+          mkdir -p original staged
+          for f in week.html week-eleven.html week-unified.html; do
+            curl -fsS --retry 2 --max-time 45 "$PUBLIC/$f?v=$GITHUB_SHA" -o "original/$f"
+          done
+          cat > detail.html <<'DETAIL'
+          <script id="equineris-single-detail-v1">
+          (()=>{
+           const p=new URLSearchParams(location.search);
+           if(p.get('view')!=='detail')return;
+           const w=Number(p.get('week')),c=Number(p.get('card'));
+           const returnUrl=new URL('week.html',location.href);
+           returnUrl.searchParams.set('week',String(w));
+           returnUrl.searchParams.set('card',String(c));
+           function back(){
+             const a=document.createElement('a');
+             a.id='single-detail-return';a.className='btn';a.textContent='‹ 教材に戻る';a.href=returnUrl.href;
+             a.style.cssText='display:block;text-align:center;margin:12px 0 0;padding:12px;border:1px solid #9db8a5;border-radius:12px;background:#eaf3e8;color:#183e38;font-weight:650;text-decoration:none;touch-action:manipulation';
+             a.addEventListener('click',e=>{e.preventDefault();if(history.length<=1){window.close();setTimeout(()=>location.replace(returnUrl.href),150)}else location.replace(returnUrl.href)});
+             return a;
+           }
+           function stopSwipe(node){
+             if(!node)return;
+             for(const event of ['touchstart','touchmove','touchend','touchcancel']){
+               node.addEventListener(event,e=>e.stopImmediatePropagation(),{capture:true,passive:true});
+             }
+           }
+           function hide(el){if(el)el.style.setProperty('display','none','important')}
+           requestAnimationFrame(()=>{
+             if(w>=1&&w<=8){
+               const study=document.getElementById('study'),t=document.getElementById('track');
+               const selected=t.children[current];
+               if(!selected||cardOrder[current]!==c)throw Error('Single detail day mismatch');
+               selected.dataset.singleDetailDay='true';
+               const style=document.createElement('style');
+               style.textContent='main.program-card-screen,main.week-one-screen{height:auto!important;min-height:100svh!important;overflow:visible!important}main.program-card-screen #study:not([hidden]),main.week-one-screen #study:not([hidden]){display:block!important;height:auto!important;overflow:visible!important}#track{display:block!important;overflow:visible!important;height:auto!important;max-height:none!important;min-height:0!important;touch-action:pan-y!important;scroll-snap-type:none!important}#track>article:not([data-single-detail-day]){display:none!important}#track>article[data-single-detail-day]{height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important;width:100%!important;touch-action:pan-y!important}#study>nav.controls,#study>p,#studyWeeksBack,#studyHomeBack,#weekOneFinish,#referenceNext{display:none!important}';
+               document.head.append(style);
+               stopSwipe(t);
+               const measure=document.getElementById('measurementScreen');
+               if(measure)for(const b of measure.querySelectorAll('button'))if(b.textContent.trim()==='次に進む ›')hide(b);
+               study.append(back());
+             }else{
+               const names={9:'equineris-week-nine',10:'equineris-week-ten',12:'equineris-week-twelve'};
+               const root=w===11?document:document.getElementById(names[w])?.shadowRoot;
+               if(!root)throw Error('Single detail root missing');
+               const prev=root.querySelector('#prev'),article=root.querySelector('article'),footer=root.querySelector('footer');
+               if(!prev||!article||!footer)throw Error('Single detail controls missing');
+               if(root.querySelector('#day-label')?.textContent.trim()!=='DAY '+(c+1))throw Error('Single detail day mismatch');
+               hide(prev.parentElement);hide(root.querySelector('#week-select'));
+               for(const n of footer.children)hide(n);
+               stopSwipe(article);
+               footer.append(back());
+             }
+             document.documentElement.dataset.singleDetailReady='true';
+           });
+          })();
+          </script>
+          DETAIL
+          python3 - <<'PY'
+          from pathlib import Path
+          patch=Path('detail.html').read_bytes()
+          for f in ('week.html','week-eleven.html'):
+              old=Path('original',f).read_bytes()
+              marker=b'</body></html>'
+              assert old.count(marker)==1 and b'equineris-single-detail-v1' not in old
+              new=old.replace(marker,patch+marker)
+              assert new.replace(patch,b'',1)==old
+              Path('staged',f).write_bytes(new)
+          print('Only two detail-conditional additions; main unified file untouched.')
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install browser
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+      - name: Test all original practice links, then atomically publish only detail files
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:assert/strict');
+          const base=process.env.PUBLIC,phase=process.argv[2];
+          const names={9:'equineris-week-nine',10:'equineris-week-ten',12:'equineris-week-twelve'};
+          (async()=>{
+            const browser=await chromium.launch();
+            try{
+              const ctx=await browser.newContext({viewport:{width:393,height:852},isMobile:true,hasTouch:true});
+              if(phase==='staged')for(const f of ['week.html','week-eleven.html']){
+                await ctx.route('**/equineris-program/'+f+'*',route=>route.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync('staged/'+f)}));
+              }
+              const main=await ctx.newPage();
+              await main.goto(base+'/week.html?week=1&v='+process.env.GITHUB_SHA);
+              await main.locator('#weekselect').waitFor();
+              const links=[];
+              for(let w=1;w<=12;w++){
+                await main.selectOption('#weekselect',String(w));
+                for(let d=1;d<=7;d++){
+                  if(d>1)await main.selectOption('#jump',String(d));
+                  const a=main.locator('#actions a').filter({hasText:'実践例を見る'});
+                  if(w===1&&d===1){assert.equal(await a.count(),0);continue;}
+                  assert.equal(await a.count(),1);
+                  links.push({w,d,url:await a.getAttribute('href')});
+                }
+              }
+              assert.equal(links.length,83);
+              let checked=0;
+              await Promise.all(Array.from({length:6},async(_,worker)=>{
+                const page=await ctx.newPage();
+                for(const {w,d,url} of links.filter((_,i)=>i%6===worker)){
+                  await page.goto(url+'&v='+process.env.GITHUB_SHA,{waitUntil:'domcontentloaded'});
+                  await page.waitForFunction(()=>document.documentElement.dataset.singleDetailReady==='true',{timeout:20000});
+                  const result=await page.evaluate(({w,names})=>{
+                    const root=w<=8||w===11?document:document.getElementById(names[w]).shadowRoot;
+                    const vis=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
+                    const articles=w<=8?[...document.querySelectorAll('#track>article')].filter(vis):[root.querySelector('article')].filter(vis);
+                    const a=articles[0];
+                    return {count:articles.length,day:(w<=8?a?.querySelector('.program-day'):root.querySelector('#day-label'))?.textContent.trim(),back:root.querySelector('#single-detail-return')?.href,nav:vis(root.querySelector('#prev')),next:vis(root.querySelector('#next')),week:vis(root.querySelector('#week-select')),jump:vis(root.querySelector('#jump')),width:document.documentElement.scrollWidth,text:a?.innerText.length};
+                  },{w,names});
+                  assert.equal(result.count,1,JSON.stringify({w,d,result}));
+                  assert.equal(result.day,'DAY '+d,JSON.stringify({w,d,result}));
+                  assert(!result.nav&&!result.next&&!result.week&&!result.jump&&result.text>20&&result.width<=393,JSON.stringify({w,d,result}));
+                  const dest=new URL(result.back),src=new URL(url);
+                  assert.equal(dest.searchParams.get('week'),src.searchParams.get('week'));
+                  assert.equal(dest.searchParams.get('card'),src.searchParams.get('card'));
+                  assert(!dest.searchParams.has('view'));
+                  await page.evaluate(({w,names})=>{
+                    const r=w<=8||w===11?document:document.getElementById(names[w]).shadowRoot;
+                    const el=w<=8?r.getElementById('track'):r.querySelector('article');
+                    const target=el.querySelector('h2')||el;
+                    const touch=(type,x)=>{const t=new Touch({identifier:1,target,clientX:x,clientY:200});target.dispatchEvent(new TouchEvent(type,{bubbles:true,composed:true,changedTouches:[t],touches:type==='touchend'?[]:[t]}));};
+                    touch('touchstart',320);touch('touchend',40);
+                  },{w,names});
+                  const after=await page.evaluate(({w,names})=>w<=8?document.querySelector('[data-single-detail-day] .program-day').textContent.trim():(w===11?document:document.getElementById(names[w]).shadowRoot).querySelector('#day-label').textContent.trim(),{w,names});
+                  assert.equal(after,'DAY '+d);
+                  checked++;
+                }
+                await page.close();
+              }));
+              assert.equal(checked,83);
+              await main.selectOption('#weekselect','1');await main.selectOption('#jump','2');
+              const [popup]=await Promise.all([main.waitForEvent('popup'),main.locator('#actions a').filter({hasText:'実践例を見る'}).click()]);
+              await popup.waitForFunction(()=>document.documentElement.dataset.singleDetailReady==='true');
+              await popup.locator('#single-detail-return').click();
+              await Promise.race([popup.waitForEvent('close',{timeout:5000}).catch(()=>{}),popup.waitForURL('**/week-unified.html?**',{timeout:5000}).catch(()=>{})]);
+              assert(popup.isClosed()||popup.url().includes('week-unified.html'));
+              assert.equal(await main.locator('#daylabel').innerText(),'DAY 2');
+              console.log(phase+' 83 single-day pages passed; return and swipe checked; main unchanged.');
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node verify.cjs staged
+          install -d -m 700 ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          chmod 600 ~/.ssh/id_sakura
+          ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null
+          ssh-keyscan -H -T 10 "$SAKURA_HOST" >> ~/.ssh/known_hosts
+          host="$SAKURA_USER@$SAKURA_HOST"
+          stage="/home/rakudadou/equineris-deploy-backups/single-detail-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" "mkdir -p '$stage/original' '$stage/staged'"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes original/*.html "$host:$stage/original/"
+          scp -i ~/.ssh/id_sakura -o BatchMode=yes staged/*.html "$host:$stage/staged/"
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" sh -s -- "$BASE" "$stage" <<'SH'
+          set -eu
+          for f in week.html week-eleven.html week-unified.html; do
+            test ! -L "$1/$f"
+            cmp "$1/$f" "$2/original/$f"
+          done
+          for f in week.html week-eleven.html; do
+            chmod 644 "$2/staged/$f"
+            mv "$2/staged/$f" "$1/$f"
+          done
+          SH
+          for f in week.html week-eleven.html; do
+            curl -fsS --retry 2 --max-time 45 "$PUBLIC/$f?v=$GITHUB_SHA" -o "live-$f"
+            cmp "staged/$f" "live-$f"
+          done
+          curl -fsS --retry 2 --max-time 45 "$PUBLIC/week-unified.html?v=$GITHUB_SHA" -o live-unified.html
+          cmp original/week-unified.html live-unified.html
+          node verify.cjs live
