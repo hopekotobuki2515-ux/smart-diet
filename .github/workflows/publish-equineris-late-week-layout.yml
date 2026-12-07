@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'program-compact/fix-late-week-layout.py'
+      - 'program-compact/align-late-card-geometry.py'
       - '.github/workflows/publish-equineris-late-week-layout.yml'
 permissions:
   contents: read
@@ -21,6 +22,13 @@ jobs:
       PUBLIC: https://rakudadou.sakura.ne.jp/smart-diet/equineris-program
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install browser for staged verification
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
       - name: Promote verified week eleven and align the card buttons
         env:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
@@ -37,6 +45,59 @@ jobs:
           scp -i ~/.ssh/id_sakura -o BatchMode=yes "$host:$BASE/week-eleven-preview.html" preview.html
           printf '%s  %s\n' 'ef053e3323f2bfaacbb3857858839a9ca94d1abef5d4cad71f50385f1128df5f' preview.html | sha256sum -c -
           python3 program-compact/fix-late-week-layout.py original.html preview.html week.html week-eleven.html
+          python3 program-compact/align-late-card-geometry.py week.html week-eleven.html
+          cat > verify-layout.cjs <<'JS'
+          const { chromium }=require('playwright');
+          const fs=require('node:fs');
+          (async()=>{
+            const browser=await chromium.launch();
+            try {
+              for(const viewport of [{width:393,height:852},{width:390,height:844}]){
+                const context=await browser.newContext({viewport,isMobile:true,deviceScaleFactor:3,hasTouch:true});
+                await context.route('**/equineris-program/week.html?*',r=>{
+                  const w=Number(new URL(r.request().url()).searchParams.get('week'));
+                  return w>=9&&w<=12?r.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync('week.html')}):r.continue();
+                });
+                await context.route('**/equineris-program/week-eleven.html?*',r=>r.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync('week-eleven.html')}));
+                const page=await context.newPage();
+                const base=process.env.PUBLIC;
+                const inspect=async(week,day)=>{
+                  await page.goto(base+'/week.html?week='+week+'&card='+day,{waitUntil:'domcontentloaded'});
+                  await page.locator('article .diagram').first().waitFor({state:'visible'});
+                  await page.evaluate(()=>document.fonts.ready);
+                  await page.waitForFunction(()=>{
+                    const roots=[document,...Array.from(document.querySelectorAll('*')).map(e=>e.shadowRoot).filter(Boolean)];
+                    const root=roots.find(r=>r.querySelector('article .diagram')&&r.querySelector('#next'));
+                    return !!root&&[...root.querySelectorAll('article .diagram img')].every(e=>e.complete&&e.naturalWidth>0);
+                  },{},{timeout:15000});
+                  return page.evaluate(()=>{
+                    const roots=[document,...Array.from(document.querySelectorAll('*')).map(e=>e.shadowRoot).filter(Boolean)];
+                    const root=roots.find(r=>r.querySelector('article .diagram')&&r.querySelector('#next'));
+                    const q=s=>root.querySelector(s);
+                    const rect=e=>{if(!e)return null;const b=e.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height}};
+                    return {card:rect(q('article')),heading:rect(q('h1')),diagram:rect(q('article .diagram')),nav:rect(q('nav')),prev:rect(q('#prev')),next:rect(q('#next')),title:q('article h2')?.textContent,overflow:document.documentElement.scrollWidth>innerWidth+1,cardOverflow:q('article').scrollHeight>q('article').clientHeight+2};
+                  });
+                };
+                const ref=await inspect(8,0);
+                for(let week=9;week<=12;week++){
+                  const titles=new Set();
+                  for(let day=0;day<7;day++){
+                    const v=await inspect(week,day);
+                    console.log(JSON.stringify({viewport,week,day:day+1,ref,v}));
+                    if(!v.title||titles.has(v.title)||v.overflow||v.cardOverflow)throw Error('Invalid card '+week+'/'+day);
+                    titles.add(v.title);
+                    for(const part of ['card','heading','nav','prev','next']){
+                      if(!ref[part]||!v[part])throw Error('Missing '+part);
+                      for(const k of ['x','y','w','h'])if(Math.abs(ref[part][k]-v[part][k])>2)throw Error('Layout mismatch '+week+'/'+day+' '+part+'.'+k);
+                    }
+                  }
+                }
+                await context.close();
+              }
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node verify-layout.cjs
           original=$(sha256sum original.html | cut -d ' ' -f1)
           stage="/home/rakudadou/equineris-deploy-backups/week-layout-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
           ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" "mkdir -p '$stage'"
