@@ -20,7 +20,7 @@ jobs:
       SAKURA_USER: ${{ vars.SAKURA_USER }}
     steps:
       - uses: actions/checkout@v4
-      - name: Assemble unchanged review page
+      - name: Assemble review page with shared program styling
         run: |
           set -euo pipefail
           test "$(find program-compact/week-eleven-preview-parts -name '*.part' | wc -l)" -eq 16
@@ -28,7 +28,11 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re, base64
-          s = Path('week-eleven-preview.html').read_text()
+          page = Path('week-eleven-preview.html')
+          s = page.read_text(encoding='utf-8')
+          assert s.count('</style>') == 1
+          s = s.replace('</style>', '\n.layout{width:min(100%,510px);padding:8px 14px;background:linear-gradient(155deg,#fefdf8,#f0f5ef);min-height:100svh}body{background:#e8eee8;color:#183e38}header{border-color:#d7c5a3}.brand{font:500 27px Georgia,serif;letter-spacing:2px}header small{font-size:10px;letter-spacing:1.4px;color:#54665f;margin-top:5px}h1{font-size:17px;line-height:1.4}article{border-color:#d7e3d6;border-radius:14px;padding:12px;gap:7px}.label{color:#a6844e;letter-spacing:1.5px}article h2{font-size:19px;line-height:1.35}.actions button{min-height:44px;border-color:#9db8a5;border-radius:12px;background:#eaf3e8;color:#183e38}.actions #diary{background:#20503e;color:white}nav{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);min-height:44px;gap:8px}nav button,nav button:last-child{min-width:0;min-height:44px;border:0;background:transparent;color:#31564d}footer a{min-height:30px}\n</style>', 1)
+          page.write_text(s, encoding='utf-8')
           assert s.startswith('<!doctype html>') and s.endswith('</html>')
           assert 'noindex,nofollow' in s
           assert '壁腕立て伏せ' not in s
@@ -53,7 +57,11 @@ jobs:
               for(const [width,height] of [[390,844],[1280,900]]) {
                 const p=await b.newPage({viewport:{width,height}});
                 await p.goto(process.env.TEST_URL);
+                const card=await p.locator('article').boundingBox();
+                assert.equal(card.width, Math.min(width,510)-28);
                 for(let i=0;i<7;i++){
+                  assert.deepEqual(await p.locator('article').boundingBox(),card);
+                  assert.ok(await p.locator('#diary').isVisible());
                   assert.equal(await p.locator('#day-label').innerText(),'DAY '+(i+1));
                   if(i===4){
                     await p.locator('#exercise').click();
@@ -93,7 +101,9 @@ jobs:
           ssh -i ~/.ssh/id_sakura -o BatchMode=yes "$host" sh -s -- "$target" "$staging" <<'SH'
           set -eu
           test ! -L "$1"
-          if test -e "$1"; then cmp "$1" "$2"; rm "$2"; else chmod 644 "$2"; mv "$2" "$1"; fi
+          if test -e "$1" && ! cmp -s "$1" "$2"; then cp -p "$1" "$2.previous"; fi
+          chmod 644 "$2"
+          mv -f "$2" "$1"
           SH
           url=https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/week-eleven-preview.html
           curl -fsS --retry 3 --max-time 40 "$url?v=$GITHUB_SHA" -o live-preview.html
