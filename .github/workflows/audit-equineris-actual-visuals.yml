@@ -1,0 +1,72 @@
+name: Audit actual EQUINERIS illustration and button geometry
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audit-equineris-actual-visuals.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+      - name: Read-only audit of published lessons
+        run: |
+          mkdir -p screenshots
+          cat > audit.cjs <<'JS'
+          const {chromium}=require('playwright');
+          const base='https://rakudadou.sakura.ne.jp/smart-diet/equineris-program';
+          (async()=>{
+            const browser=await chromium.launch();
+            try{
+              for(const viewport of [{width:393,height:852},{width:390,height:844}]){
+                const context=await browser.newContext({viewport,isMobile:true,deviceScaleFactor:3,hasTouch:true,serviceWorkers:'block'});
+                const page=await context.newPage();
+                for(let week=1;week<=12;week++){
+                  await page.goto(base+'/week.html?week='+week+'&card=0&v=audit-20261207',{waitUntil:'domcontentloaded'});
+                  for(let day=1;day<=7;day++){
+                    const visual=page.locator('#visual:visible,article .diagram:visible').first();
+                    await visual.waitFor({state:'visible'});
+                    await page.evaluate(()=>document.fonts.ready);
+                    await page.waitForFunction(()=>{
+                      const roots=[document,...Array.from(document.querySelectorAll('*')).map(e=>e.shadowRoot).filter(Boolean)];
+                      return roots.flatMap(r=>[...r.querySelectorAll('#visual img,article .diagram img')]).every(e=>e.complete&&e.naturalWidth>0);
+                    },{},{timeout:15000});
+                    await page.waitForTimeout(350);
+                    const data=await visual.evaluate(e=>{
+                      const a=e.closest('article'),root=e.getRootNode();
+                      const b=n=>{if(!n)return null;const r=n.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}};
+                      const visible=n=>n.getBoundingClientRect().width>0&&n.getBoundingClientRect().height>0&&getComputedStyle(n).visibility!=='hidden';
+                      const art=[...e.querySelectorAll('img,svg')].filter(n=>!n.parentElement.closest('svg')&&visible(n)).map(n=>{
+                        const s=getComputedStyle(n),r=b(n),v=n.viewBox?.baseVal;
+                        const ratio=n.naturalWidth&&n.naturalHeight?n.naturalWidth/n.naturalHeight:v?.width&&v?.height?v.width/v.height:null;
+                        const effective=ratio?{w:Math.min(r.w,r.h*ratio),h:Math.min(r.h,r.w/ratio)}:null;
+                        return {tag:n.tagName,cls:n.getAttribute('class'),src:n.tagName==='IMG'?(n.getAttribute('src')||'').slice(0,100):null,box:r,ratio,effective,fit:s.objectFit,viewBox:n.getAttribute('viewBox')};
+                      });
+                      const controls=[...a.querySelectorAll('button,a')].filter(visible).map(n=>({id:n.id,text:n.textContent.trim(),href:n.getAttribute('href'),box:b(n)}));
+                      const copy=[...a.querySelectorAll('#lesson,#practice,.short')].map(n=>({id:n.id,text:n.textContent.trim(),box:b(n)}));
+                      return {title:a.querySelector('h2')?.textContent,card:b(a),diagram:b(e),art,controls,copy,nav:b(root.querySelector('nav')),prev:b(root.querySelector('#prev')),next:b(root.querySelector('#next')),overflow:a.scrollHeight>a.clientHeight+2};
+                    });
+                    console.log(JSON.stringify({viewport,week,day,...data}));
+                    if(viewport.width===393&&(week>=9||week===8))await page.screenshot({path:'screenshots/w'+week+'-d'+day+'.png'});
+                    if(day<7)await page.locator('#next:visible').click();
+                  }
+                }
+                await context.close();
+              }
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node audit.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: equineris-live-screenshots
+          path: screenshots/
+          retention-days: 3
