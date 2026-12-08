@@ -117,6 +117,13 @@ jobs:
           $rules.='RewriteRule ^'.$slug.'/'.'$ hope-mobile/index.html [END]'."\n";
           $rules.="# END HOPE Japanese homepage permalink\n\n";
           $new[$p]=$rules.$old[$p];
+          // The existing child directory has its own RewriteEngine rules. Apply its exact homepage redirect locally too.
+          $p='hope-mobile/.htaccess';$old[$p]=readChecked($root,$p);
+          if(str_contains($old[$p],'# BEGIN HOPE Japanese homepage alias'))throw new RuntimeException('Duplicate child rule');
+          $child="# BEGIN HOPE Japanese homepage alias\nRewriteEngine On\n".$host;
+          $child.='RewriteCond %{THE_REQUEST} "\s/+hope-mobile(?:/index\.html)?/?(?:[?\s])" [NC]'."\n";
+          $child.='RewriteRule ^(?:index\.html)?$ '.$base.$slug."/ [R=301,L]\n# END HOPE Japanese homepage alias\n\n";
+          $new[$p]=$child.$old[$p];
           foreach($new as $p=>$n)if($old[$p]===$n){unset($new[$p],$old[$p]);}
           $backup='/home/rakudadou/hope-home-permalink-'.$argv[1];
           if(!preg_match('~^[a-f0-9]{40}-[0-9]+$~',$argv[1])||!mkdir($backup,0700))throw new RuntimeException('Backup failed');
