@@ -1,0 +1,153 @@
+name: Change HOPE Blog squat article permalink
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/change-hope-blog-squat-permalink-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Change only permalink and preserve video and article
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          root=/home/rakudadou/www/hope-blog
+          top=/home/rakudadou/hope-blog-private/data/home-page.php
+          old="$root/スクワット-苦手-健康への自己投資"
+          new="$root/スクワット-苦手-フォーム-やり方"
+          connect "test -d '$old' && test ! -L '$old' && test -f '$old/index.php' && test ! -L '$old/index.php' && test -f '$old/index.html' && test ! -L '$old/index.html' && cmp -s '$old/index.php' '$old/index.html' && test -f '$old/squat-demo-20261208.mp4' && test ! -L '$old/squat-demo-20261208.mp4' && test -f '$top' && test ! -L '$top' && test ! -e '$new' && test ! -L '$new' && cat '$old/index.php'" > article-before.html
+          connect "cat '$top'" > top-before.php
+          curl -fsSL --max-time 30 "https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E5%81%A5%E5%BA%B7%E3%81%B8%E3%81%AE%E8%87%AA%E5%B7%B1%E6%8A%95%E8%B3%87/?v=$GITHUB_RUN_ID" -o old-live.html
+          cmp article-before.html old-live.html
+          curl -fsSL --max-time 45 "https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E5%81%A5%E5%BA%B7%E3%81%B8%E3%81%AE%E8%87%AA%E5%B7%B1%E6%8A%95%E8%B3%87/squat-demo-20261208.mp4" -o video-before.mp4
+          python3 - <<'PY'
+          from pathlib import Path
+          oldurl='https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E5%81%A5%E5%BA%B7%E3%81%B8%E3%81%AE%E8%87%AA%E5%B7%B1%E6%8A%95%E8%B3%87/'
+          newurl='https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E3%83%95%E3%82%A9%E3%83%BC%E3%83%A0-%E3%82%84%E3%82%8A%E6%96%B9/'
+          oldhref='/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E5%81%A5%E5%BA%B7%E3%81%B8%E3%81%AE%E8%87%AA%E5%B7%B1%E6%8A%95%E8%B3%87/'
+          newhref='/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E3%83%95%E3%82%A9%E3%83%BC%E3%83%A0-%E3%82%84%E3%82%8A%E6%96%B9/'
+          old=Path('article-before.html').read_bytes()
+          a=oldurl.encode()
+          b=newurl.encode()
+          assert old.count(a)==1 and b'<link rel="canonical" href="'+a+b'">' in old
+          assert b'id="hope-squat-demo"' in old and b'src="squat-demo-20261208.mp4"' in old
+          assert old.count(b'https://link.amazon/B0giAlqY7')==2
+          new=old.replace(a,b,1)
+          assert new.replace(b,a,1)==old
+          Path('article-new.html').write_bytes(new)
+          top=Path('top-before.php').read_bytes()
+          mark=b'id="hope-blog-new-squat-investment-20261208"'
+          x=b'href="'+oldhref.encode()+b'"'
+          y=b'href="'+newhref.encode()+b'"'
+          assert top.count(mark)==1 and top.count(x)==1 and mark+b' class="article-card" '+x in top
+          updated=top.replace(x,y,1)
+          assert updated.replace(y,x,1)==top
+          Path('top-new.php').write_bytes(updated)
+          Path('redirect.php').write_text("<?php\nheader('Location: "+newurl+"', true, 301);\nexit;\n", encoding='utf-8')
+          Path('redirect.html').write_text('<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="robots" content="noindex"><link rel="canonical" href="'+newurl+'"><meta http-equiv="refresh" content="0;url='+newurl+'"><title>記事の移転</title></head><body><a href="'+newurl+'">記事の新しいURLへ</a></body></html>\n',encoding='utf-8')
+          PY
+          article_hash=$(sha256sum article-before.html | cut -d' ' -f1)
+          top_hash=$(sha256sum top-before.php | cut -d' ' -f1)
+          video_hash=$(sha256sum video-before.mp4 | cut -d' ' -f1)
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-squat-permalink.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-squat-permalink.*) ;; *) exit 1 ;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1 ;; esac
+          for f in article-new.html top-new.php redirect.php redirect.html; do
+            connect "cat > '$stage/$f'" < "$f"
+          done
+          {
+            printf 'stage=%s\narticle_hash=%s\ntop_hash=%s\nvideo_hash=%s\n' "$stage" "$article_hash" "$top_hash" "$video_hash"
+            cat <<'REMOTE'
+          set -eu
+          root=/home/rakudadou/www/hope-blog
+          top=/home/rakudadou/hope-blog-private/data/home-page.php
+          old="$root/スクワット-苦手-健康への自己投資"
+          new="$root/スクワット-苦手-フォーム-やり方"
+          test -d "$old" && test ! -L "$old"
+          test -f "$top" && test ! -L "$top"
+          for f in index.php index.html squat-demo-20261208.mp4; do test -f "$old/$f" && test ! -L "$old/$f" || exit 1; done
+          test ! -e "$new" && test ! -L "$new"
+          test "$(sha256 -q "$old/index.php")" = "$article_hash"
+          cmp -s "$old/index.php" "$old/index.html"
+          test "$(sha256 -q "$top")" = "$top_hash"
+          test "$(sha256 -q "$old/squat-demo-20261208.mp4")" = "$video_hash"
+          php -l "$stage/article-new.html"
+          php -l "$stage/top-new.php"
+          php -l "$stage/redirect.php"
+          cp -p "$old/index.php" "$stage/old-index.php.backup"
+          cp -p "$old/index.html" "$stage/old-index.html.backup"
+          cp -p "$top" "$stage/top.backup"
+          cp "$stage/article-new.html" "$stage/new-index.php"
+          cp "$stage/article-new.html" "$stage/new-index.html"
+          chmod 644 "$stage/new-index.php" "$stage/new-index.html" "$stage/redirect.php" "$stage/redirect.html"
+          chmod "$(stat -f %Lp "$top")" "$stage/top-new.php"
+          mkdir "$new"
+          chmod 755 "$new"
+          cp "$stage/new-index.php" "$new/index.php"
+          cp "$stage/new-index.html" "$new/index.html"
+          cp -p "$old/squat-demo-20261208.mp4" "$new/squat-demo-20261208.mp4"
+          cmp -s "$new/index.php" "$stage/article-new.html"
+          cmp -s "$new/index.html" "$stage/article-new.html"
+          test "$(sha256 -q "$new/squat-demo-20261208.mp4")" = "$video_hash"
+          REMOTE
+          } | connect 'sh -s'
+          curl -fsSL --max-time 30 "https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E3%83%95%E3%82%A9%E3%83%BC%E3%83%A0-%E3%82%84%E3%82%8A%E6%96%B9/?v=$GITHUB_RUN_ID" -o new-live.html
+          cmp article-new.html new-live.html
+          curl -fsSL --max-time 45 "https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E3%83%95%E3%82%A9%E3%83%BC%E3%83%A0-%E3%82%84%E3%82%8A%E6%96%B9/squat-demo-20261208.mp4" -o new-video.mp4
+          cmp video-before.mp4 new-video.mp4
+          code=$(curl -fsSL --max-time 20 -H 'Range: bytes=0-1023' -o range.bin -w '%{http_code}' "https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E3%83%95%E3%82%A9%E3%83%BC%E3%83%A0-%E3%82%84%E3%82%8A%E6%96%B9/squat-demo-20261208.mp4")
+          test "$code" = 206 && test "$(wc -c < range.bin)" = 1024
+          {
+            printf 'stage=%s\narticle_hash=%s\ntop_hash=%s\n' "$stage" "$article_hash" "$top_hash"
+            cat <<'REMOTE'
+          set -eu
+          old='/home/rakudadou/www/hope-blog/スクワット-苦手-健康への自己投資'
+          top=/home/rakudadou/hope-blog-private/data/home-page.php
+          test "$(sha256 -q "$old/index.php")" = "$article_hash"
+          cmp -s "$old/index.php" "$old/index.html"
+          test "$(sha256 -q "$top")" = "$top_hash"
+          mv "$stage/top-new.php" "$top"
+          mv "$stage/redirect.php" "$old/index.php"
+          mv "$stage/redirect.html" "$old/index.html"
+          REMOTE
+          } | connect 'sh -s'
+          curl -fsSL --max-time 30 "https://www.rakudadou.jp/hope-blog/?v=$GITHUB_RUN_ID" -o blog-live.html
+          grep -Fq 'id="hope-blog-new-squat-investment-20261208" class="article-card" href="/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E3%83%95%E3%82%A9%E3%83%BC%E3%83%A0-%E3%82%84%E3%82%8A%E6%96%B9/"' blog-live.html
+          code=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E5%81%A5%E5%BA%B7%E3%81%B8%E3%81%AE%E8%87%AA%E5%B7%B1%E6%8A%95%E8%B3%87/")
+          test "$code" = 301
+          curl -fsSL --max-time 30 "https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E5%81%A5%E5%BA%B7%E3%81%B8%E3%81%AE%E8%87%AA%E5%B7%B1%E6%8A%95%E8%B3%87/?v=$GITHUB_RUN_ID" -o redirected.html
+          cmp article-new.html redirected.html
+          echo 'VERIFIED: canonical, new article, unchanged video bytes, range playback, homepage link, old URL HTTP 301'
+          curl -sSL --max-time 20 -A 'Mozilla/5.0' -o amazon-product.html -w 'PRODUCT HTTP %{http_code}; URL %{url_effective}\n' 'https://link.amazon/B0giAlqY7' || true
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          p=Path('amazon-product.html')
+          if p.exists():
+              s=p.read_text(errors='replace')
+              title=re.search(r'<title[^>]*>(.*?)</title>',s,re.S|re.I)
+              print('PRODUCT TITLE',title.group(1)[:300] if title else 'missing')
+              for tag in re.findall(r'<img\b[^>]+>',s,re.I):
+                  if re.search(r'id=["\x27]landingImage["\x27]',tag): print('PRODUCT IMAGE TAG',tag[:1800])
+          PY
