@@ -1,0 +1,192 @@
+name: Publish Dazzix one-column LP and add blog route
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-dazzix-lp-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate original template and image bytes; publish LP and blog link
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          article='https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E3%83%95%E3%82%A9%E3%83%BC%E3%83%A0-%E3%82%84%E3%82%8A%E6%96%B9/'
+          lpurl='https://rakudadou.sakura.ne.jp/kurashi/dazzix-squat/'
+          articlefolder='/home/rakudadou/www/hope-blog/スクワット-苦手-フォーム-やり方'
+          lpdir='/home/rakudadou/www/kurashi/dazzix-squat'
+          mkdir -p lp/assets
+          cp "$GITHUB_WORKSPACE/dazzix-lp-20261208/index.html" lp/index.html
+          for name in height frame pad wheel band full; do
+            cat "$GITHUB_WORKSPACE/dazzix-lp-20261208/$name"/part-*.bin > "lp/assets/$name.png"
+          done
+          (
+            cd lp/assets
+            sha256sum -c <<'SUM'
+          aedcd63d6dd88cd8db94ccdc57d21537d2f44d0120e2622a7308c97f109f4058  height.png
+          ec744978028a816abfa9342b9e67adbc267439b033e3a59140dc1231461b6b31  frame.png
+          d5ab9729994ccdfa252ff28eb7eb2309b00667744e30f9612d56ab792b4f5ce3  pad.png
+          b8870b3da641b8f37eea5518550e8a92731ad00782d9b4977d5dc54160a6610e  wheel.png
+          f0120699383c09b773155fa42f12473947063d19015189c74a57b7974adaa91c  band.png
+          8226e7d80032714fc31e2ef4f597f1645544c30928daf7daefd3b0c52246ac38  full.png
+          SUM
+          )
+          curl -fsSL --max-time 30 'https://magokoro-bento-guide.vc6qcrnycv.chatgpt.site/' -o template.html
+          curl -fsSL --max-time 30 "$article?lp-preflight=$GITHUB_RUN_ID" -o public-blog.html
+          curl -fsSL --max-time 30 "$article"squat-product-20261208.png -o hero.png
+          echo '2678a22568dfea70ca59918d98ebd2b566aa25f1391b3ad3ed76c86f7ce3e2d5  hero.png' | sha256sum -c -
+          connect "test -f '$articlefolder/index.php' && test ! -L '$articlefolder/index.php' && test -f '$articlefolder/index.html' && test ! -L '$articlefolder/index.html' && cmp -s '$articlefolder/index.php' '$articlefolder/index.html' && test ! -e '$lpdir' && test ! -L '$lpdir' && cat '$articlefolder/index.php'" > blog.before
+          cmp blog.before public-blog.html
+          export article lpurl
+          python3 - <<'PY'
+          import os,re,struct
+          from pathlib import Path
+          from html.parser import HTMLParser
+          template=Path('template.html').read_text()
+          p=Path('lp/index.html')
+          s=p.read_text()
+          assert re.search(r'<style>[\s\S]*?</style>',template).group()==re.search(r'<style>[\s\S]*?</style>',s).group()
+          for marker in ['class="cta"','class="stack"','class="cta-box"','class="hero-image"','class="sticky"']:
+              assert template.count(marker)==s.count(marker),(marker,template.count(marker),s.count(marker))
+          assert len(re.findall(r'<article class="card[^"]*"',template))==len(re.findall(r'<article class="card[^"]*"',s))
+          assert not re.search(r'まごころ|冷凍|弁当|amzn\.to|chatgpt\.site',s)
+          aff='https://link.amazon/B0giAlqY7'
+          assert s.count('href="'+aff+'"')==3
+          class Check(HTMLParser):
+              def __init__(self):super().__init__();self.images=[];self.h1=0;self.links=[]
+              def handle_starttag(self,t,attrs):
+                  a=dict(attrs)
+                  if t=='img':self.images.append(a)
+                  if t=='h1':self.h1+=1
+                  if t=='a':self.links.append(a.get('href'))
+          c=Check();c.feed(s)
+          assert c.h1==1 and c.links==[aff]*3 and len(c.images)==7
+          for i in c.images:
+              assert i['alt'] and i['width'] and i['height']
+              src=i['src']
+              data=(Path('lp')/src if src.startswith('assets/') else Path('hero.png')).read_bytes()
+              assert data[:8]==b'\x89PNG\r\n\x1a\n'
+              assert struct.unpack('>II',data[16:24])==(int(i['width']),int(i['height'])),i
+          b=Path('blog.before').read_bytes()
+          assert b'id="hope-squat-demo"' in b and b'id="dazzix-product-photo"' in b
+          assert b.count(aff.encode())==2
+          # Verify actual existing video source before using it.
+          video=re.search(rb'<video\b[^>]*id="hope-squat-demo"[^>]*>.*?</video>',b,re.S)
+          if not video: video=re.search(rb'<video\b[^>]*id="hope-squat-demo"[^>]*>[\s\S]*?</video>',b)
+          assert video and b'squat-demo-20261208.mp4' in video.group()
+          target='assets/frame.png'
+          m=re.search(r'(<img src="assets/frame\.png"[^>]*>)',s)
+          assert m and s.count(target)==1
+          media='<p class="micro">ブログ掲載のスクワット実演（運動例）。販売商品の使用映像とは限りません。</p><video controls playsinline preload="metadata" width="640" style="display:block;width:100%;height:auto" src="'+os.environ['article']+'squat-demo-20261208.mp4" aria-label="スクワットの実演動画"></video>'
+          s=s[:m.end()]+media+s[m.end():]
+          p.write_bytes(s.encode())
+          assert re.search(r'<style>[\s\S]*?</style>',template).group()==re.search(r'<style>[\s\S]*?</style>',s).group()
+          url=os.environ['lpurl'].encode()
+          assert url not in b
+          fig=re.search(rb'<figure id="dazzix-product-photo">.*?</figure>',b,re.S)
+          assert fig and b.count(fig.group())==1
+          link=('<p><a class="product-cta" href="'+os.environ['lpurl']+'">商品の特徴・使い方を見る</a></p>').encode()
+          n=b[:fig.end()]+link+b[fig.end():]
+          assert n.replace(link,b'',1)==b
+          Path('blog.after').write_bytes(n)
+          print('PASS: original template CSS, three CTA positions, six original photos, hero, video source, one blog link insertion')
+          PY
+          npm install --no-audit --no-fund playwright
+          npx playwright install chromium
+          cat > check.cjs <<'JS'
+          const {chromium}=require('playwright');
+          (async()=>{
+            const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+            try {
+              for(const width of [390,1366]){
+                const page=await browser.newPage({viewport:{width,height:844}});
+                const res=await page.goto(process.argv[2],{waitUntil:'domcontentloaded',timeout:30000});
+                if(!res.ok())throw Error('HTTP '+res.status());
+                const result=await page.evaluate(async()=>{
+                  const images=[...document.images];
+                  for(const i of images)i.loading='eager';
+                  await Promise.all(images.map(i=>Promise.race([i.decode().catch(()=>{}),new Promise(r=>setTimeout(r,15000))])));
+                  return {overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,images:images.map(i=>({src:i.getAttribute('src'),loaded:i.naturalWidth>0,width:i.getBoundingClientRect().width,right:i.getBoundingClientRect().right})),grid:[...document.querySelectorAll('.stack')].map(e=>getComputedStyle(e).gridTemplateColumns.trim().split(/\s+/).length),cta:[...document.querySelectorAll('.cta')].map(e=>e.getAttribute('href')),video:!!document.querySelector('video[controls][playsinline]'),headings:[...document.querySelectorAll('h1,h2,h3')].map(e=>({w:e.clientWidth,sw:e.scrollWidth}))};
+                });
+                console.log('DISPLAY',width,JSON.stringify(result));
+                if(result.overflow>1||result.images.length!==7||result.images.some(i=>!i.loaded||i.width<=0||i.right>width+1)||result.grid.some(n=>n!==1)||result.cta.length!==3||result.cta.some(u=>u!=='https://link.amazon/B0giAlqY7')||!result.video||result.headings.some(h=>h.sw>h.w+1))throw Error('Layout validation failed');
+                await page.close();
+              }
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory lp >/dev/null 2>&1 &
+          serverpid=$!
+          trap 'kill "$serverpid" 2>/dev/null || true' EXIT
+          for i in 1 2 3 4 5; do if curl -fsS http://127.0.0.1:8765/ -o /dev/null; then break; fi; sleep 1; done
+          node check.cjs http://127.0.0.1:8765/
+          kill "$serverpid"
+          trap - EXIT
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/dazzix-lp.XXXXXXXX')
+          case "$stage" in /home/rakudadou/dazzix-lp.*) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          tar -cf - lp blog.before blog.after | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          lpdir='/home/rakudadou/www/kurashi/dazzix-squat'
+          folder='/home/rakudadou/www/hope-blog/スクワット-苦手-フォーム-やり方'
+          test ! -e "$lpdir" && test ! -L "$lpdir"
+          cmp "$stage/blog.before" "$folder/index.php"
+          cmp "$stage/blog.before" "$folder/index.html"
+          test -s "$stage/lp/index.html"
+          test "$(find "$stage/lp/assets" -type f | wc -l | tr -d ' ')" = 6
+          chmod 755 "$stage/lp" "$stage/lp/assets"
+          chmod 644 "$stage/lp/index.html" "$stage/lp/assets/"*.png
+          mv "$stage/lp" "$lpdir"
+          REMOTE
+          curl -fsSL --max-time 30 "$lpurl?verify=$GITHUB_RUN_ID" -o lp-public.html
+          cmp lp/index.html lp-public.html
+          for name in height frame pad wheel band full; do
+            curl -fsSL --max-time 25 "$lpurl"assets/"$name".png -o live.png
+            cmp "lp/assets/$name.png" live.png
+          done
+          node check.cjs "$lpurl?verify=$GITHUB_RUN_ID"
+          curl -fsS --max-time 25 -H 'Range: bytes=0-1023' "$article"squat-demo-20261208.mp4 -o range.bin
+          test -s range.bin
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          folder='/home/rakudadou/www/hope-blog/スクワット-苦手-フォーム-やり方'
+          test ! -L "$folder/index.php" && test ! -L "$folder/index.html"
+          cmp "$stage/blog.before" "$folder/index.php"
+          cmp "$stage/blog.before" "$folder/index.html"
+          php -l "$stage/blog.after"
+          cp -p "$folder/index.php" "$stage/index.php.backup"
+          cp -p "$folder/index.html" "$stage/index.html.backup"
+          cp "$stage/blog.after" "$stage/index.php.new"
+          cp "$stage/blog.after" "$stage/index.html.new"
+          chmod 644 "$stage/index.php.new" "$stage/index.html.new"
+          mv "$stage/index.php.new" "$folder/index.php"
+          mv "$stage/index.html.new" "$folder/index.html"
+          REMOTE
+          curl -fsSL --max-time 30 "$article?verify=$GITHUB_RUN_ID" -o blog-public.html
+          cmp blog.after blog-public.html
+          echo 'PASS: live LP, six exact image files, 390px and 1366px layout, video, blog link, existing blog bytes preserved except CTA.'
