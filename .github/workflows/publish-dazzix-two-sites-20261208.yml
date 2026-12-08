@@ -1,0 +1,136 @@
+name: Publish Dazzix to existing product cards on both sites
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-dazzix-two-sites-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Add only Dazzix product cards
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          home='/home/rakudadou/www/hope-mobile/index.html'
+          category='/home/rakudadou/www/kurashi/筋力トレーニング用品/index.html'
+          article='https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E3%83%95%E3%82%A9%E3%83%BC%E3%83%A0-%E3%82%84%E3%82%8A%E6%96%B9/'
+          image="$article"eyecatch-gold-20261208.png
+          homeurl='https://www.rakudadou.jp/'
+          caturl='https://rakudadou.sakura.ne.jp/kurashi/%E7%AD%8B%E5%8A%9B%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0%E7%94%A8%E5%93%81/'
+          for kind in home category; do
+            f=$home; u=$homeurl; if [ "$kind" = category ]; then f=$category; u=$caturl; fi
+            connect "test -f '$f' && test ! -L '$f' && cat '$f'" > "$kind.before"
+            curl -fsSL --max-time 30 "$u?verify=$GITHUB_RUN_ID" -o "$kind.live.before"
+            cmp "$kind.before" "$kind.live.before"
+          done
+          curl -fsSL --max-time 25 "$article" -o article.html
+          curl -fsSL --max-time 25 "$image" -o eyecatch.png
+          dest=$(curl -sSL --max-time 30 -o /dev/null -w '%{url_effective}' 'https://link.amazon/B0giAlqY7')
+          case "$dest" in https://www.amazon.co.jp/*/dp/B0F12L4JYQ*|https://www.amazon.co.jp/dp/B0F12L4JYQ*) ;; *) echo 'Affiliate destination mismatch'; exit 1;; esac
+          export image
+          python3 - <<'PY'
+          import os,re,html,struct
+          from pathlib import Path
+          image=os.environ['image']
+          name='Dazzix シングルレッグスクワットスタンド'
+          desc='後ろ足を支える高さ調節式のスタンド。自宅で片脚ずつ下半身を鍛えたい方に。商品写真はAmazonでご確認ください。'
+          link='https://link.amazon/B0giAlqY7'
+          cta='Amazonでサイズ・価格・仕様を見る'
+          imgalt='関連記事のアイキャッチ（商品写真はAmazonでご確認ください）'
+          a=Path('article.html').read_text()
+          assert name in a and link in a and 'eyecatch-gold-20261208.png' in a
+          im=Path('eyecatch.png').read_bytes()
+          assert im[:8]==b'\x89PNG\r\n\x1a\n' and len(im)==2091063
+          w,h=struct.unpack('>II',im[16:24]);assert abs(w/h-640/426)<.01
+          marker='hope-item-dazzix-squat-20261208'
+          s=Path('home.before').read_bytes().decode()
+          assert marker not in s and link not in s
+          matches=list(re.finditer(r'<a\b[^>]*\bid="hope-item-squat-20261201"[^>]*>.*?</a>',s,re.S))
+          assert len(matches)==1
+          peer=matches[0].group()
+          assert 'class="hope-item"' in peer and 'hope-item-art hope-item-photo' in peer and 'hope-item-description' in peer and 'hope-item-cta' in peer
+          card=f'<a class="hope-item" id="{marker}" href="{link}" target="_blank" rel="nofollow sponsored noopener noreferrer" aria-label="{html.escape(cta)}"><div class="hope-item-art hope-item-photo"><img src="{image}" alt="{imgalt}" loading="lazy"></div><h3>{name}</h3><p class="hope-item-description">{desc}</p><span class="hope-item-cta">{cta} ›</span></a>'
+          out=s[:matches[0].start()]+card+s[matches[0].start():]
+          assert out.replace(card,'',1)==s
+          Path('home.after').write_bytes(out.encode())
+          s=Path('category.before').read_bytes().decode()
+          assert 'dazzix-squat-20261208' not in s and link not in s
+          ms=list(re.finditer(r'<article\b[^>]*\bdata-product-id="powertec-sissy-squat"[^>]*>.*?</article>',s,re.S))
+          assert len(ms)==2 and sum(' id="powertec-sissy-squat"' in m.group() for m in ms)==1
+          cards=[]
+          for m in ms:
+              template=m.group()
+              assert template.count('data-amazon-link=')==2 and 'class="product-description"' in template and 'class="product-cta"' in template
+              anchor=' id="dazzix-squat-20261208"' if ' id="powertec-sissy-squat"' in template else ''
+              card=f'<article class="product-card" data-product-id="dazzix-squat-20261208"{anchor}>\n<a aria-label="{html.escape(cta)}" data-amazon-link="" data-amazon-link-type="image" data-product-name="{name}" href="{link}" rel="sponsored noopener"><img alt="{imgalt}" height="426" loading="lazy" src="{image}" width="640"/></a>\n<h3>{name}</h3>\n<p class="product-description">{desc}</p>\n<a class="product-cta" data-amazon-link="" data-amazon-link-type="button" data-product-name="{name}" href="{link}" rel="sponsored noopener">{cta}</a>\n</article>\n'
+              cards.append(card)
+          out=s
+          for m,card in reversed(list(zip(ms,cards))):out=out[:m.start()]+card+out[m.start():]
+          reverse=out
+          for card in cards:reverse=reverse.replace(card,'',1)
+          assert reverse==s and out.count(link)==4
+          Path('category.after').write_bytes(out.encode())
+          print('Preflight passed: one HOPE product card and two existing category placements; only insertions.')
+          PY
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/dazzix-two-sites.XXXXXXXX')
+          case "$stage" in /home/rakudadou/dazzix-two-sites.*) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          for kind in home category; do
+            for suffix in before after; do connect "cat > '$stage/$kind.$suffix'" < "$kind.$suffix"; done
+          done
+          {
+            printf 'stage=%s\n' "$stage"
+            cat <<'REMOTE'
+          set -eu
+          home='/home/rakudadou/www/hope-mobile/index.html'
+          category='/home/rakudadou/www/kurashi/筋力トレーニング用品/index.html'
+          for kind in home category; do
+            f=$home; if [ "$kind" = category ]; then f=$category; fi
+            test -f "$f" && test ! -L "$f"
+            cmp "$stage/$kind.before" "$f"
+            cp -p "$f" "$stage/$kind.backup"
+            chmod "$(stat -f %Lp "$f")" "$stage/$kind.after"
+          done
+          committed=0
+          rollback() {
+            status=$?
+            if [ "$status" -ne 0 ] && [ "$committed" -eq 1 ]; then
+              cp -p "$stage/home.backup" "$home"
+              cp -p "$stage/category.backup" "$category"
+            fi
+          }
+          trap rollback EXIT
+          committed=1
+          mv "$stage/home.after" "$home"
+          mv "$stage/category.after" "$category"
+          test -s "$home" && test -s "$category"
+          committed=0
+          REMOTE
+          } | connect 'sh -s'
+          for kind in home category; do
+            u=$homeurl; if [ "$kind" = category ]; then u=$caturl; fi
+            curl -fsSL --max-time 30 "$u?verify=$GITHUB_RUN_ID" -o "$kind.live.after"
+            cmp "$kind.after" "$kind.live.after"
+          done
+          echo 'PASS: public pages exactly match validated insertions; approved eyecatch loaded; exact Amazon affiliate preserved.'
