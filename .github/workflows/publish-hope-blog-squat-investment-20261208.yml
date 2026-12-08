@@ -1,0 +1,129 @@
+name: Publish squat investment article to HOPE Blog
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-blog-squat-investment-20261208.yml']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Add the article and list it on the HOPE Blog homepage
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          connect 'sh -s' > original.html <<'READ_BLOG'
+          set -eu
+          top=/home/rakudadou/hope-blog-private/data/home-page.php
+          printf '%s\n' "$top"
+          if ! test -f "$top" || test -L "$top"; then
+            ls -ld /home/rakudadou/www/hope-blog >&2
+            ls -a /home/rakudadou/www/hope-blog | grep -E '^index|^\.htaccess$|^blog-entry-122' >&2 || true
+            exit 1
+          fi
+          cat "$top"
+          READ_BLOG
+          curl -fsSL --max-time 25 "https://www.rakudadou.jp/hope-blog/" -o current-blog.html
+          grep -Fq 'class="articles"' current-blog.html
+          IFS= read -r template < original.html
+          tail -n +2 original.html > template.html
+          mv template.html original.html
+          case "$template" in /home/rakudadou/*/home-page.php) ;; *) exit 1 ;; esac
+          case "$template" in *[!a-zA-Z0-9_./-]*) exit 1 ;; esac
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          source = Path("original.html").read_bytes()
+          text = source.decode("utf-8")
+          page = "<!doctype html>\n<html lang=\"ja\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>飲み会2回分のお金で、未来の自分をもっと素敵に。スクワットという健康への自己投資｜HOPEブログ</title><meta name=\"description\" content=\"スクワットが苦手な方へ。自宅で始める下半身トレーニングと、筋トレ器具を長く使うことで得られる経済的なメリットをパーソナルトレーナーが紹介します。\"><link rel=\"canonical\" href=\"https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E5%81%A5%E5%BA%B7%E3%81%B8%E3%81%AE%E8%87%AA%E5%B7%B1%E6%8A%95%E8%B3%87/\"><style>\n*{box-sizing:border-box}body{margin:0;background:#fffcf8;color:#29251f;font-family:system-ui,sans-serif;line-height:1.85}main,header{width:min(100% - 32px,760px);margin:auto}header{padding:16px 0}article{padding:clamp(16px,4vw,28px);background:#fff;border:1px solid #eee4d9;border-radius:14px;margin-bottom:32px}h1,h2,h3{line-height:1.5;padding-bottom:.35em;border-bottom:3px solid #f39a32;overflow-wrap:anywhere}h1{font-size:clamp(24px,5vw,36px)}h2{font-size:1.35em}h3{font-size:1.12em}section{margin-block:1.7em}img{display:block;max-width:100%;height:auto;margin:auto;object-fit:contain}figure{margin:1em 0}a{color:#8a3b09}nav ol{padding-left:1.6em}nav li{margin:.45em 0}.product-cta{display:block;padding:.7em 1em;border-radius:8px;background:#994006;color:white;text-align:center;text-decoration:none}.product-disclosure{font-size:.9em}\ntable{border-collapse:collapse;width:100%;margin:1em 0}th,td{border:1px solid #eee4d9;padding:.6em;text-align:left;overflow-wrap:anywhere}th{background:#fffcf8}</style></head><body><header><a href=\"/hope-blog/\">HOPEブログ｜新着記事一覧</a></header><main><article class=\"article-shell\"><h1>飲み会2回分のお金で、未来の自分をもっと素敵に。スクワットという健康への自己投資</h1><figure><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22640%22%20height%3D%22426%22%20viewBox%3D%220%200%20640%20426%22%3E%3Crect%20width%3D%22640%22%20height%3D%22426%22%20fill%3D%22%23fffcf8%22%2F%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%22640%22%20height%3D%2216%22%20fill%3D%22%23f39a32%22%2F%3E%3Cg%20font-family%3D%22sans-serif%22%20fill%3D%22%2329251f%22%20text-anchor%3D%22middle%22%3E%3Ctext%20x%3D%22320%22%20y%3D%2292%22%20font-size%3D%2226%22%3E%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88%E3%81%8C%E8%8B%A6%E6%89%8B%E3%81%AA%E4%BA%BA%E3%81%B8%3C%2Ftext%3E%3Ctext%20x%3D%22320%22%20y%3D%22174%22%20font-weight%3D%22bold%22%20font-size%3D%2238%22%3E%E6%9C%AA%E6%9D%A5%E3%81%AE%E8%87%AA%E5%88%86%E3%82%92%3C%2Ftext%3E%3Ctext%20x%3D%22320%22%20y%3D%22228%22%20font-weight%3D%22bold%22%20font-size%3D%2238%22%3E%E3%82%82%E3%81%A3%E3%81%A8%E7%B4%A0%E6%95%B5%E3%81%AB%E3%80%82%3C%2Ftext%3E%3Cpath%20d%3D%22M148%20258%20H492%22%20stroke%3D%22%23f39a32%22%20stroke-width%3D%224%22%2F%3E%3Ctext%20x%3D%22320%22%20y%3D%22310%22%20font-size%3D%2228%22%3E%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88%E3%81%A8%E3%81%84%E3%81%86%3C%2Ftext%3E%3Ctext%20x%3D%22320%22%20y%3D%22352%22%20font-size%3D%2228%22%3E%E5%81%A5%E5%BA%B7%E3%81%B8%E3%81%AE%E8%87%AA%E5%B7%B1%E6%8A%95%E8%B3%87%3C%2Ftext%3E%3C%2Fg%3E%3C%2Fsvg%3E\" alt=\"スクワットという健康への自己投資\" width=\"640\" height=\"426\" fetchpriority=\"high\"></figure>\n<p>※本記事にはアフィリエイト広告が含まれています。</p>\n<p>給料日になると、たまには自分へのご褒美が欲しくなりますよね。</p>\n<p>新しい洋服を買ったり、美味しいものを食べたり、友人と飲みに出かけたり。毎日頑張って働いているのですから、そんな楽しみも大切です。</p>\n<p>でも、たまにはこれからの自分をもっと素敵にするために、お金を使ってみるのもいいのではないでしょうか。</p>\n<p>「今日は給料日だしな」</p>\n<p>「今月は少し外食を控えたから」</p>\n<p>「ボーナスの一部くらい、自分のために使ってもいいかな」</p>\n<p>身体づくりを始めるきっかけは、そんな小さな理由でもいいと思います。</p>\n<h2>スクワットが苦手だからと諦めていませんか？</h2>\n<p>下半身を鍛えたいけれど、スクワットがどうしてもうまくできない。</p>\n<p>そんな悩みを抱えている方もいらっしゃるのではないでしょうか。</p>\n<ul><li>しゃがむと後ろに倒れそうになる</li><li>身体のバランスがうまく取れない</li><li>太ももよりも腰が疲れてしまう</li><li>正しいフォームが分からない</li><li>思うように身体を動かせない</li></ul>\n<p>スクワットは簡単そうに見えますが、股関節や膝、足首の動き、身体のバランスなどが関係するトレーニングです。</p>\n<p>誰もが最初から上手にできるわけではありません。</p>\n<p>苦手だからといって、下半身のトレーニングそのものを諦める必要はないのです。</p>\n<h2>苦手な運動は、道具の力を借りてもいい</h2>\n<p>便利な道具を使って、日常生活の負担を減らすことは珍しくありません。</p>\n<p>掃除に掃除機を使ったり、料理に便利な調理器具を使ったり。</p>\n<p>トレーニングも同じです。</p>\n<p>何も使わずに行うことにこだわらず、器具を活用して自分に合った運動方法を見つけるという選択肢もあります。</p>\n<p>専用の補助台を使用したシシースクワットも、トレーニング方法の一つです。</p>\n<p>スクワットにはさまざまな種類があります。自分の体力や身体の状態に合わせて、無理なく取り組める方法を探してみましょう。</p>\n<h2>飲み会2回分のお金で、どれだけ身体づくりができる？</h2>\n<p>例えば、飲み会1回に5,000円使ったとします。</p>\n<p>2回参加すれば10,000円です。</p>\n<p>友人たちと楽しい時間を過ごすことには、お金だけでは測れない価値があります。</p>\n<p>では、同じ10,000円をトレーニング器具に使ったら、どれくらい活用できるのでしょうか。</p>\n<p>仮に10,000円のトレーニング器具を購入した場合で考えてみましょう。</p>\n<table><thead><tr><th scope=\"col\">使用回数</th><th scope=\"col\">1回あたりの購入費用</th></tr></thead><tbody><tr><td>10回</td><td>1,000円</td></tr><tr><td>20回</td><td>500円</td></tr><tr><td>50回</td><td>200円</td></tr><tr><td>100回</td><td>100円</td></tr><tr><td>200回</td><td>50円</td></tr><tr><td>300回</td><td>約33円</td></tr><tr><td>500回</td><td>20円</td></tr><tr><td>1,000回</td><td>10円</td></tr></tbody></table>\n<p>週2回トレーニングを行えば、年間約100回。</p>\n<p>1年間使えば、1回あたり約100円。</p>\n<p>5年間使い続けられれば、1回あたり約20円です。</p>\n<p>缶コーヒー1本よりも少ない金額で、身体づくりに取り組める計算になります。</p>\n<p>購入するときには高いと感じるものでも、長い目で見ると印象が変わってきませんか？</p>\n<p>※金額や使用期間は経済性を考えるための計算例です。実際の商品価格や耐用年数を示すものではありません。</p>\n<h2>購入価格よりも、長く使うことで得られる価値</h2>\n<p>買い物をするとき、どうしても目に入るのは商品の価格です。</p>\n<p>しかし、購入価格だけでは、その商品の本当の価値は分からないこともあります。</p>\n<p>何年間使えるのか。</p>\n<p>何回活用できるのか。</p>\n<p>自分の生活にどんな変化をもたらしてくれるのか。</p>\n<p>筋トレ器具の場合、繰り返し使うことで、身体を動かす機会を増やすことができます。</p>\n<p>筋力や体力を維持するための習慣づくりにも役立ちます。</p>\n<p>購入した瞬間の満足感だけでなく、その先の生活にも価値が残る。</p>\n<p>そんな買い物ができたら素敵ですよね。</p>\n<h2>年齢を重ねるほど大切にしたい下半身の筋力</h2>\n<p>パーソナルトレーナーとして、日頃から大切にしてほしいと思っているのが下半身のトレーニングです。</p>\n<p>歩く、階段を上る、椅子から立ち上がる、買い物に出かける。</p>\n<p>普段何気なく行っている動作にも、下半身の筋力が関係しています。</p>\n<p>旅行に出かけたとき、疲れを気にせず観光を楽しみたい。</p>\n<p>休日には好きなスポーツを楽しみたい。</p>\n<p>年齢を重ねても、自分の足で好きな場所に出かけたい。</p>\n<p>そんな生活を続けるためにも、今から少しずつ身体づくりに取り組んでおきたいものです。</p>\n<h2>自宅で下半身を鍛えるための便利なアイテム</h2>\n<p>下半身のトレーニングには、通常のスクワットだけでなく、片脚ずつ鍛えるブルガリアンスクワットという方法もあります。</p>\n<p>自宅でこうした運動に取り組みたい方には、専用のトレーニング器具もあります。</p>\n<h3>Dazzix シングルレッグスクワットスタンド</h3>\n<p>ブルガリアンスクワットを行う際に、後ろ足を支えるための高さ調節式トレーニング器具です。</p>\n<p><strong>商品の特徴</strong></p>\n<ul><li>後ろ足を支えるローラー式スタンド</li><li>高さ調節が可能</li><li>自分の体重を利用したトレーニング</li><li>ダンベルを使用したトレーニング</li><li>片脚ずつ下半身を鍛える運動に対応</li></ul>\n<p>自宅で太ももやお尻を鍛えたい方にとって、トレーニングの幅を広げる選択肢の一つです。</p>\n<p>運動に慣れてきたら、自重からダンベルを使用したトレーニングへと、段階的に負荷を調節することもできます。</p>\n<p>自宅に置けるサイズなのか、どのくらい高さを調節できるのか、耐荷重はどの程度なのか。</p>\n<p>自分の生活環境に合うかどうかも確認しておきたいですね。</p>\n<a class=\"product-cta\" href=\"https://link.amazon/B0giAlqY7\" rel=\"sponsored noopener\" data-amazon-link data-product-name=\"Dazzix シングルレッグスクワットスタンド\" data-amazon-link-type=\"button\">Amazonで商品のサイズ・価格・仕様を確認する</a>\n<p>※シシースクワット補助台とは異なる商品です。</p>\n<h2>スクワットが苦手な人は、できることから始めよう</h2>\n<p>最初から難しいトレーニングを行う必要はありません。</p>\n<p>ブルガリアンスクワットは、通常のスクワットよりもバランスを取ることが難しい場合があります。</p>\n<p>まずは椅子からの立ち上がり運動や、安定した支えを使ったスクワットなどから始めてみましょう。</p>\n<p>身体の動かし方に慣れてきたら、少しずつ運動の種類を増やしていけばいいのです。</p>\n<p>最初は5回でも構いません。</p>\n<p>大切なのは、今の自分にできることを積み重ねていくことです。</p>\n<p>膝や腰などに痛みがある場合は、無理をせず専門家に相談してください。</p>\n<h2>自宅だからこそ、気軽に続けられる</h2>\n<p>仕事から帰ってきたあと。</p>\n<p>休日のちょっとした空き時間。</p>\n<p>お風呂に入る前の数分間。</p>\n<p>自宅にトレーニング環境があれば、自分の生活に合わせて身体を動かす時間を作りやすくなります。</p>\n<p>ジムに出かける準備や移動時間も必要ありません。</p>\n<p>忙しい毎日の中で運動を習慣にするためには、頑張ることだけではなく、頑張りすぎなくても続けられる環境を作ることも大切です。</p>\n<p>運動を始めるまでの手間が減るだけでも、身体づくりに対する気持ちは変わるかもしれません。</p>\n<h2>洋服を買う楽しみから、洋服を着こなす楽しみへ</h2>\n<p>新しい洋服を買うと、気分が良くなりますよね。</p>\n<p>でも、好きな洋服を今よりも素敵に着こなせる自分を目指すことにも、楽しさがあると思います。</p>\n<p>体型を隠すために洋服を選ぶのではなく、自分が着たいと思った洋服を選ぶ。</p>\n<p>鏡を見ることが楽しみになる。</p>\n<p>自信を持って写真に写る。</p>\n<p>久しぶりに会った友人から、</p>\n<p>「なんだか雰囲気が変わったね」</p>\n<p>そんな言葉をかけてもらえたら、きっと嬉しいですよね。</p>\n<p>身体づくりは、単に筋肉を鍛えることだけではありません。</p>\n<p>これからの自分の楽しみを増やすための取り組みでもあるのです。</p>\n<h2>もっと素敵になった自分で、友人たちとの飲み会を楽しむ</h2>\n<p>飲み会や外食を我慢する必要はありません。</p>\n<p>むしろ、これからも思いっきり楽しんでほしいと思います。</p>\n<p>ただ、今回はそのお金の一部を、自分自身のために使ってみる。</p>\n<p>そして、今よりも素敵になった自分で、友人たちとの飲み会や食事を楽しむ。</p>\n<p>お気に入りの洋服を着て、美味しい料理を囲みながら、笑顔で会話を楽しむ。</p>\n<p>同じ場所、同じ友人、同じ楽しい時間でも、自分に少し自信が持てるようになったら、その時間がもっと充実したものになるかもしれません。</p>\n<p>楽しみを減らすのではなく、これからの楽しみを増やすために、お金を使う順番を少し変えてみる。</p>\n<p>そんな選択も悪くないと思います。</p>\n<h2>たまには、未来の自分にプレゼントを</h2>\n<p>今日は給料日だしな。</p>\n<p>今月も頑張って働いたしな。</p>\n<p>たまには、自分の健康のためにお金を使ってもいいかな。</p>\n<p>そんな小さな気持ちから始める身体づくりが、これからの生活を変えるきっかけになるかもしれません。</p>\n<p>無理のない予算で、長く使えるものを選ぶ。</p>\n<p>購入したら、少しずつ活用する。</p>\n<p>自分なら週に何回使えそうか。</p>\n<p>1年間で何回トレーニングできそうか。</p>\n<p>そんなことを考えながら、自宅のトレーニング環境を整えてみるのもいいですね。</p>\n<p><strong>Dazzix シングルレッグスクワットスタンド</strong></p>\n<a class=\"product-cta\" href=\"https://link.amazon/B0giAlqY7\" rel=\"sponsored noopener\" data-amazon-link data-product-name=\"Dazzix シングルレッグスクワットスタンド\" data-amazon-link-type=\"button\">Amazonで現在の価格や購入者の口コミを見る</a>\n<p>購入価格だけでなく、これからの自分にどんな価値が残るのか。</p>\n<p>5年後、10年後も、好きな洋服を着て、好きな場所へ出かけ、大切な人たちとの時間を楽しめるように。</p>\n<p>たまには、そんな未来の自分のためにお金を使ってみてはいかがでしょうか。</p>\n<p><strong>今日の一歩が、明日の自分を変える。</strong></p>\n</article></main></body></html>\n"
+          card = "<a id=\"hope-blog-new-squat-investment-20261208\" class=\"article-card\" href=\"/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E5%81%A5%E5%BA%B7%E3%81%B8%E3%81%AE%E8%87%AA%E5%B7%B1%E6%8A%95%E8%B3%87/\"><img alt=\"飲み会2回分のお金で、未来の自分をもっと素敵に。スクワットという健康への自己投資\" class=\"thumb\" decoding=\"async\" height=\"426\" loading=\"lazy\" src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22640%22%20height%3D%22426%22%20viewBox%3D%220%200%20640%20426%22%3E%3Crect%20width%3D%22640%22%20height%3D%22426%22%20fill%3D%22%23fffcf8%22%2F%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%22640%22%20height%3D%2216%22%20fill%3D%22%23f39a32%22%2F%3E%3Cg%20font-family%3D%22sans-serif%22%20fill%3D%22%2329251f%22%20text-anchor%3D%22middle%22%3E%3Ctext%20x%3D%22320%22%20y%3D%2292%22%20font-size%3D%2226%22%3E%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88%E3%81%8C%E8%8B%A6%E6%89%8B%E3%81%AA%E4%BA%BA%E3%81%B8%3C%2Ftext%3E%3Ctext%20x%3D%22320%22%20y%3D%22174%22%20font-weight%3D%22bold%22%20font-size%3D%2238%22%3E%E6%9C%AA%E6%9D%A5%E3%81%AE%E8%87%AA%E5%88%86%E3%82%92%3C%2Ftext%3E%3Ctext%20x%3D%22320%22%20y%3D%22228%22%20font-weight%3D%22bold%22%20font-size%3D%2238%22%3E%E3%82%82%E3%81%A3%E3%81%A8%E7%B4%A0%E6%95%B5%E3%81%AB%E3%80%82%3C%2Ftext%3E%3Cpath%20d%3D%22M148%20258%20H492%22%20stroke%3D%22%23f39a32%22%20stroke-width%3D%224%22%2F%3E%3Ctext%20x%3D%22320%22%20y%3D%22310%22%20font-size%3D%2228%22%3E%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88%E3%81%A8%E3%81%84%E3%81%86%3C%2Ftext%3E%3Ctext%20x%3D%22320%22%20y%3D%22352%22%20font-size%3D%2228%22%3E%E5%81%A5%E5%BA%B7%E3%81%B8%E3%81%AE%E8%87%AA%E5%B7%B1%E6%8A%95%E8%B3%87%3C%2Ftext%3E%3C%2Fg%3E%3C%2Fsvg%3E\" width=\"640\"><div class=\"article-copy\"><div class=\"meta\"><span class=\"category-tag\">加圧トレーニング</span><time datetime=\"2026-12-08\">2026-12-08</time></div><h3>飲み会2回分のお金で、未来の自分をもっと素敵に。スクワットという健康への自己投資</h3><span class=\"read\">記事を読む ›</span></div></a>"
+          marker = 'id="hope-blog-new-squat-investment-20261208"'
+          assert 'class="articles"' in text and 'recent-heading' in text, "Expected original blog listing template"
+          if marker not in text:
+              match = re.search(r'<div class="articles"[^>]*>', text)
+              if not match:
+                  print("PHP include targets:", re.findall(r'(?:require|include)(?:_once)?[^;]{0,180};', text)[:16])
+                  public = Path("current-blog.html").read_text(encoding="utf-8", errors="replace")
+                  print("Public listing structure:", re.findall(r'<(?:main|section|article|div|h[1-3])[^>]{0,140}>', public, re.I)[:30])
+                  raise SystemExit("Locate the existing blog listing template before writing")
+              text = text[:match.end()] + "\n" + card + "\n" + text[match.end():]
+          assert text.count(marker) == 1 and card in text
+          assert all(line not in content.splitlines() for line in ("BLOG_ARTICLE", "BLOG_INDEX") for content in (text, page))
+          Path("index-new.html").write_bytes(text.encode("utf-8") + (b"" if text.endswith("\n") else b"\n"))
+          Path("article.html").write_text(page, encoding="utf-8")
+          PY
+          digest=$(sha256sum original.html | cut -d' ' -f1)
+          {
+            printf 'expected=%s\ntop=%s\n' "$digest" "$template"
+            cat <<'REMOTE_META'
+          set -eu
+          root=/home/rakudadou/www/hope-blog
+          folder="$root/スクワット-苦手-健康への自己投資"
+          test -f "$top" && test ! -L "$top"
+          test "$(sha256 -q "$top")" = "$expected"
+          new_article=$(mktemp "$root/.squat-investment-article.XXXXXXXX")
+          new_index=$(mktemp "$top.squat-investment.XXXXXXXX")
+          trap 'rm -f "$new_article" "$new_index"' EXIT
+          cat > "$new_article" <<'BLOG_ARTICLE'
+          REMOTE_META
+            cat article.html
+            cat <<'REMOTE_INDEX'
+          BLOG_ARTICLE
+          cat > "$new_index" <<'BLOG_INDEX'
+          REMOTE_INDEX
+            cat index-new.html
+            cat <<'REMOTE_FINISH'
+          BLOG_INDEX
+          if command -v php >/dev/null 2>&1; then php -l "$new_index"; fi
+          chmod 644 "$new_article"
+          chmod "$(stat -f %Lp "$top")" "$new_index"
+          mkdir -p "$folder"
+          dir="$folder"
+          while test "$dir" != "$root"; do
+            test -d "$dir" && test ! -L "$dir" || exit 1
+            chmod a+x "$dir"
+            dir=${dir%/*}
+          done
+          if ! test -e "$folder/index.php" && ! test -L "$folder/index.php"; then
+            cp "$new_article" "$folder/index.php"
+            chmod 644 "$folder/index.php"
+          fi
+          test ! -L "$folder/index.php"
+          cmp -s "$new_article" "$folder/index.php"
+          if test -e "$folder/index.html" || test -L "$folder/index.html"; then
+            test ! -L "$folder/index.html"
+            cmp -s "$new_article" "$folder/index.html"
+          else
+            mv "$new_article" "$folder/index.html"
+          fi
+          if ! cmp -s "$new_index" "$top"; then
+            test "$(sha256 -q "$top")" = "$expected"
+            backup=$(mktemp /home/rakudadou/hope-blog-index-backup.XXXXXXXX)
+            cp -p "$top" "$backup"
+            mv "$new_index" "$top"
+          fi
+          REMOTE_FINISH
+          } | connect 'sh -s'
+          curl -fsSL --max-time 25 "https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E5%81%A5%E5%BA%B7%E3%81%B8%E3%81%AE%E8%87%AA%E5%B7%B1%E6%8A%95%E8%B3%87/?v=$GITHUB_RUN_ID" -o article-live.html
+          cmp article.html article-live.html
+          curl -fsSL --max-time 25 "https://www.rakudadou.jp/hope-blog/?v=$GITHUB_RUN_ID" -o blog-live.html
+          grep -Fq 'id="hope-blog-new-squat-investment-20261208"' blog-live.html
