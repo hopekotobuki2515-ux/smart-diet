@@ -1,0 +1,97 @@
+name: Add verified squat demonstration video to HOPE Blog
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/add-hope-blog-squat-video-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add original video without altering article layout
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          cat "$GITHUB_WORKSPACE"/hope-blog-media/squat-20261208/part-*.bin > original.mov
+          echo '5045822dd31f86b4c6b8115c9519f53acd289d56b3072b1c30a6671f93e0c761  original.mov' | sha256sum -c -
+          ffmpeg -hide_banner -loglevel error -i original.mov -map 0:v:0 -map 0:a:0 -c copy -movflags +faststart demo.mp4
+          ffprobe -v error -show_entries format=duration:stream=codec_name,width,height -of json demo.mp4
+          folder='/home/rakudadou/www/hope-blog/スクワット-苦手-健康への自己投資'
+          connect "test -d '$folder' && test ! -L '$folder' && test ! -L '$folder/index.php' && test ! -L '$folder/index.html' && cmp -s '$folder/index.php' '$folder/index.html' && cat '$folder/index.php'" > original.html
+          curl -fsSL --max-time 30 "https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E5%81%A5%E5%BA%B7%E3%81%B8%E3%81%AE%E8%87%AA%E5%B7%B1%E6%8A%95%E8%B3%87/?v=$GITHUB_RUN_ID" -o live-before.html
+          cmp original.html live-before.html
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('original.html').read_bytes()
+          old = '<p>専用の補助台を使用したシシースクワットも、トレーニング方法の一つです。</p>'.encode()
+          new = ('<figure id="hope-squat-demo"><video controls playsinline preload="metadata" style="display:block;width:100%;max-width:512px;height:auto;margin:0 auto;border-radius:8px" aria-label="スクワットが苦手な方へ：補助台を使ったスクワット"><source src="squat-demo-20261208.mp4" type="video/mp4">このブラウザーでは動画を再生できません。<a href="squat-demo-20261208.mp4">実演動画を開く</a></video><figcaption>スクワットが苦手な方へ｜補助台を使ったスクワット（17秒）</figcaption></figure>\n<p>こちらの動画では、専用の補助台を使用したシシースクワットを実演しています。</p>').encode()
+          note_old='<p>※シシースクワット補助台とは異なる商品です。</p>'.encode()
+          note_new='<p>※実演動画で使用しているシシースクワット補助台とは異なる商品です。</p>'.encode()
+          assert p.count(old)==1 and p.count(note_old)==1 and b'id="hope-squat-demo"' not in p
+          updated=p.replace(old,new,1).replace(note_old,note_new,1)
+          assert updated.replace(new,old,1).replace(note_new,note_old,1)==p
+          assert updated.count(b'https://link.amazon/B0giAlqY7')==p.count(b'https://link.amazon/B0giAlqY7')==2
+          Path('article-new.html').write_bytes(updated)
+          PY
+          expected=$(sha256sum original.html | cut -d' ' -f1)
+          video_hash=$(sha256sum demo.mp4 | cut -d' ' -f1)
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-squat-video.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-squat-video.*) ;; *) exit 1 ;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1 ;; esac
+          connect "cat > '$stage/article-new.html'" < article-new.html
+          connect "cat > '$stage/demo.mp4'" < demo.mp4
+          {
+            printf 'expected=%s\nvideo_hash=%s\nstage=%s\n' "$expected" "$video_hash" "$stage"
+            cat <<'REMOTE'
+          set -eu
+          folder='/home/rakudadou/www/hope-blog/スクワット-苦手-健康への自己投資'
+          test -d "$folder" && test ! -L "$folder"
+          test -f "$folder/index.php" && test ! -L "$folder/index.php"
+          test -f "$folder/index.html" && test ! -L "$folder/index.html"
+          test "$(sha256 -q "$folder/index.php")" = "$expected"
+          cmp -s "$folder/index.php" "$folder/index.html"
+          test "$(sha256 -q "$stage/demo.mp4")" = "$video_hash"
+          test ! -e "$folder/squat-demo-20261208.mp4" && test ! -L "$folder/squat-demo-20261208.mp4"
+          php -l "$stage/article-new.html"
+          cp -p "$folder/index.php" "$stage/index.php.backup"
+          cp -p "$folder/index.html" "$stage/index.html.backup"
+          cp "$stage/article-new.html" "$stage/index.php.new"
+          cp "$stage/article-new.html" "$stage/index.html.new"
+          chmod 644 "$stage/index.php.new" "$stage/index.html.new" "$stage/demo.mp4"
+          test "$(sha256 -q "$folder/index.php")" = "$expected"
+          mv "$stage/demo.mp4" "$folder/squat-demo-20261208.mp4"
+          mv "$stage/index.php.new" "$folder/index.php"
+          mv "$stage/index.html.new" "$folder/index.html"
+          cmp -s "$folder/index.php" "$stage/article-new.html"
+          cmp -s "$folder/index.html" "$stage/article-new.html"
+          REMOTE
+          } | connect 'sh -s'
+          curl -fsSL --max-time 30 "https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E5%81%A5%E5%BA%B7%E3%81%B8%E3%81%AE%E8%87%AA%E5%B7%B1%E6%8A%95%E8%B3%87/?v=$GITHUB_RUN_ID" -o article-live.html
+          cmp article-new.html article-live.html
+          curl -fsSL --max-time 45 "https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E5%81%A5%E5%BA%B7%E3%81%B8%E3%81%AE%E8%87%AA%E5%B7%B1%E6%8A%95%E8%B3%87/squat-demo-20261208.mp4" -o video-live.mp4
+          cmp demo.mp4 video-live.mp4
+          code=$(curl -fsSL --max-time 20 -H 'Range: bytes=0-1023' -o range.bin -w '%{http_code}' "https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E5%81%A5%E5%BA%B7%E3%81%B8%E3%81%AE%E8%87%AA%E5%B7%B1%E6%8A%95%E8%B3%87/squat-demo-20261208.mp4")
+          test "$code" = 206 && test "$(wc -c < range.bin)" = 1024
+          grep -Fq 'id="hope-squat-demo"' article-live.html
+          echo 'PUBLISHED AND VERIFIED: original source SHA256, lossless MP4, article bytes, video bytes and range request'
