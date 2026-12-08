@@ -1,0 +1,61 @@
+name: Diagnose squat article permalink routing
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/diagnose-hope-blog-squat-permalink-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Read-only routing inspection
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+          path='/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E3%83%95%E3%82%A9%E3%83%BC%E3%83%A0-%E3%82%84%E3%82%8A%E6%96%B9/'
+          for host in ['https://www.rakudadou.jp','https://rakudadou.jp','https://rakudadou.sakura.ne.jp']:
+              for suffix in ['', '?v=20261208-final','?utm_source=chatgpt.com','?v=20261208-final&utm_source=chatgpt.com','index.php','index.html']:
+                  url=host+path+suffix
+                  print('URL',url,flush=True)
+                  p=subprocess.run(['curl','-sSL','--max-time','12','--max-redirs','6','-A','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1','-D','headers','-o','body','-w','CODE=%{http_code} REDIRS=%{num_redirects} FINAL=%{url_effective}\n',url],capture_output=True,text=True)
+                  print(p.stdout,p.stderr,flush=True)
+                  for l in Path('headers').read_text(errors='replace').splitlines():
+                      if l.lower().startswith(('http/','location:','content-type:','cache-control:','vary:')):print(l)
+                  b=Path('body').read_bytes()
+                  print('ARTICLE',b'id="hope-squat-demo"' in b,'TITLE', '未来の自分をもっと素敵に'.encode() in b,'BYTES',len(b),flush=True)
+          PY
+          connect 'sh -s' <<'REMOTE'
+          set -eu
+          root=/home/rakudadou/www/hope-blog
+          printf '\nDIRECTORY AND ROUTING FILES\n'
+          ls -ld "$root" "$root/スクワット-苦手-フォーム-やり方" "$root/スクワット-苦手-健康への自己投資"
+          for f in /home/rakudadou/www/.htaccess "$root/.htaccess" "$root/スクワット-苦手-フォーム-やり方/.htaccess" "$root/スクワット-苦手-健康への自己投資/.htaccess"; do
+            if test -f "$f" && test ! -L "$f"; then printf '\n--- %s ---\n' "$f"; cat "$f"; fi
+          done
+          for f in "$root/スクワット-苦手-フォーム-やり方/index.php" "$root/スクワット-苦手-フォーム-やり方/index.html" "$root/スクワット-苦手-健康への自己投資/index.php"; do
+            printf '\n%s\n' "$f"; ls -l "$f"; sha256 -q "$f"
+          done
+          REMOTE
