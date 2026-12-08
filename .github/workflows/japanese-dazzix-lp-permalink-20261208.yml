@@ -1,0 +1,127 @@
+name: Set Japanese canonical permalink for approved squat LP
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/japanese-dazzix-lp-permalink-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Change permalink only and validate redirect
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          old='https://rakudadou.sakura.ne.jp/kurashi/dazzix-squat/'
+          new='https://rakudadou.sakura.ne.jp/kurashi/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88%E5%99%A8%E5%85%B7/'
+          article='https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E3%83%95%E3%82%A9%E3%83%BC%E3%83%A0-%E3%82%84%E3%82%8A%E6%96%B9/'
+          root='/home/rakudadou/www/kurashi'
+          folder='/home/rakudadou/www/hope-blog/スクワット-苦手-フォーム-やり方'
+          connect "test -d '$root/dazzix-squat' && test ! -L '$root/dazzix-squat' && test ! -e '$root/スクワット器具' && test ! -L '$root/スクワット器具' && test ! -e '$root/dazzix-squat/.htaccess' && test ! -L '$root/dazzix-squat/.htaccess' && cat '$root/dazzix-squat/index.html'" > lp.before
+          connect "test -f '$folder/index.php' && test ! -L '$folder/index.php' && test -f '$folder/index.html' && test ! -L '$folder/index.html' && cmp '$folder/index.php' '$folder/index.html' && cat '$folder/index.php'" > blog.before
+          curl -fsS --max-time 30 "$old?verify=$GITHUB_RUN_ID" -o lp.live.before
+          cmp lp.before lp.live.before
+          curl -fsSL --max-time 30 "$article?verify=$GITHUB_RUN_ID" -o blog.live.before
+          cmp blog.before blog.live.before
+          export old new
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          old=os.environ['old'].encode();new=os.environ['new'].encode()
+          p=Path('lp.before').read_bytes();b=Path('blog.before').read_bytes()
+          canonical=b'<link rel="canonical" href="'+old+b'">'
+          assert p.count(old)==1 and p.count(canonical)==1
+          assert p.count(b'https://link.amazon/B0giAlqY7')==3
+          assert p.count(b'src="assets/')==6
+          assert b'playsinline' in p
+          assert b.count(old)==1 and b.count(b'https://link.amazon/B0giAlqY7')==2
+          q=p.replace(old,new,1);c=b.replace(old,new,1)
+          assert q.replace(new,old,1)==p and c.replace(new,old,1)==b
+          Path('lp.after').write_bytes(q);Path('blog.after').write_bytes(c)
+          # Directory-local rewrite: only the old landing page, not images, is redirected.
+          Path('redirect').write_text('RewriteEngine On\nRewriteRule ^(?:index\\.html)?$ '+os.environ['new']+' [R=301,L,NE]\n')
+          print('PASS: canonical and blog destination only; content, CSS, affiliate and media unchanged.')
+          PY
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/dazzix-permalink.XXXXXXXX')
+          case "$stage" in /home/rakudadou/dazzix-permalink.*) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          tar -cf - lp.before lp.after blog.before blog.after redirect | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          root='/home/rakudadou/www/kurashi'
+          folder='/home/rakudadou/www/hope-blog/スクワット-苦手-フォーム-やり方'
+          old="$root/dazzix-squat"
+          new="$root/スクワット器具"
+          test ! -e "$new" && test ! -L "$new"
+          test ! -e "$old/.htaccess" && test ! -L "$old/.htaccess"
+          cmp "$stage/lp.before" "$old/index.html"
+          cmp "$stage/blog.before" "$folder/index.php"
+          cmp "$stage/blog.before" "$folder/index.html"
+          test "$(find "$old/assets" -type f | wc -l | tr -d ' ')" = 6
+          test -z "$(find "$old/assets" -type l -print)"
+          mkdir "$stage/new"
+          cp -Rp "$old/assets" "$stage/new/assets"
+          cp "$stage/lp.after" "$stage/new/index.html"
+          chmod 755 "$stage/new"
+          chmod 644 "$stage/new/index.html"
+          mv "$stage/new" "$new"
+          REMOTE
+          curl -fsS --max-time 30 "$new?verify=$GITHUB_RUN_ID" -o lp.live.after
+          cmp lp.after lp.live.after
+          for name in height frame pad wheel band full; do
+            curl -fsS --max-time 30 "$new"assets/"$name".png -o new.png
+            curl -fsS --max-time 30 "$old"assets/"$name".png -o old.png
+            cmp new.png old.png
+          done
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          old='/home/rakudadou/www/kurashi/dazzix-squat'
+          folder='/home/rakudadou/www/hope-blog/スクワット-苦手-フォーム-やり方'
+          cmp "$stage/lp.before" "$old/index.html"
+          cmp "$stage/blog.before" "$folder/index.php"
+          cmp "$stage/blog.before" "$folder/index.html"
+          test ! -e "$old/.htaccess" && test ! -L "$old/.htaccess"
+          php -l "$stage/blog.after"
+          cp -p "$folder/index.php" "$stage/index.php.backup"
+          cp -p "$folder/index.html" "$stage/index.html.backup"
+          cp "$stage/blog.after" "$stage/index.php.new"
+          cp "$stage/blog.after" "$stage/index.html.new"
+          chmod 644 "$stage/index.php.new" "$stage/index.html.new" "$stage/redirect"
+          mv "$stage/index.php.new" "$folder/index.php"
+          mv "$stage/index.html.new" "$folder/index.html"
+          mv "$stage/redirect" "$old/.htaccess"
+          REMOTE
+          code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$old")
+          if [ "$code" != 301 ]; then
+            connect "rm '$root/dazzix-squat/.htaccess'"
+            echo "Redirect did not return 301: $code"; exit 1
+          fi
+          curl -fsSL --max-time 30 "$old" -o redirected.html
+          cmp lp.after redirected.html
+          curl -fsSL --max-time 30 "$old"index.html -o redirected-index.html
+          cmp lp.after redirected-index.html
+          curl -fsSL --max-time 30 "$article?verify=$GITHUB_RUN_ID" -o blog.live.after
+          cmp blog.after blog.live.after
+          echo 'PASS: Japanese canonical permalink, old URL 301, all six images byte-identical, blog destination updated, no other content changed.'
