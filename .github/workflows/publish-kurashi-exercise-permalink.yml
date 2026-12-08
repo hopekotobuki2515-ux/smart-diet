@@ -166,8 +166,8 @@ jobs:
                   except HTTPError as e:
                       assert e.code==301 and unquote(urljoin(old,e.headers['Location']))==unquote(new),(old,e.code,e.headers.get('Location'))
                   p,u,b=get(old);assert unquote(u)==unquote(new)
-              p,u,b=get(base);assert any(unquote(urljoin(u,x))==unquote(new) for x in p.links)
-              print('PASS new route, old category, home navigation',agent[:60])
+              p,u,b=get(base+quote('玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/',safe='/'));assert any(unquote(urljoin(u,x))==unquote(new) for x in p.links),'Existing rice article navigation not updated'
+              print('PASS new route, old category, existing article navigation',agent[:60])
           with urlopen(base+'sitemap.xml',timeout=20) as r:urls=[unquote(x.text) for x in ET.fromstring(r.read()).findall('{*}url/{*}loc')]
           assert urls.count(unquote(new))==1 and all(unquote(x) not in urls for x in olds)
           print('PASS sitemap')
