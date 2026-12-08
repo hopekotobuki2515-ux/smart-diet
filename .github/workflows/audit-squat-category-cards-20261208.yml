@@ -1,0 +1,46 @@
+name: Inspect exact category product card templates
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audit-squat-category-cards-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Inspect public product cards and routing
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          connect 'sh -s' <<'REMOTE'
+          set -eu
+          cd /home/rakudadou/www/kurashi
+          cat .htaccess
+          for d in '筋力トレーニング用品' '自宅筋トレ器具・プロテイン・掃除用品' '筋トレ器具・ストレッチ用品・健康管理グッズ'; do
+            echo "CATEGORY $d"
+            php -r '$s=file_get_contents($argv[1]);preg_match_all("~<article\b[^>]*data-product-id=[\x22\x27][^\x22\x27]+[\x22\x27][^>]*>.*?</article>~is",$s,$m);echo "cards ",count($m[0]),PHP_EOL;foreach($m[0] as $v)if(str_contains($v,"スクワット")||str_contains($v,"B0e38QHg6"))echo substr($v,0,3500),PHP_EOL;preg_match_all("~<a\b[^>]*href=[\x22\x27]([^\x22\x27]+)[\x22\x27][^>]*>(.*?)</a>~is",$s,$m,PREG_SET_ORDER);foreach($m as $v)if(str_contains(strip_tags($v[2]),"筋力トレーニング")||str_contains(strip_tags($v[2]),"スクワット"))echo "LINK ",substr($v[0],0,500),PHP_EOL;' "$d/index.html"
+          done
+          cd /home/rakudadou/www/hope-blog/スクワット-苦手-フォーム-やり方
+          php -r '$s=file_get_contents("index.php");$p=strpos($s,"dazzix-product-photo");echo substr($s,max(0,$p-1100),2700),PHP_EOL;'
+          REMOTE
+          curl -sSL --max-time 30 -o /dev/null -w 'AFFILIATE HTTP %{http_code} URL %{url_effective}\n' 'https://link.amazon/B0giAlqY7'
