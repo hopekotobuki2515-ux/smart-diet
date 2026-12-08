@@ -1,0 +1,219 @@
+name: Publish requested Kurashi living category permalink
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-kurashi-living-permalink.yml'
+permissions:
+  contents: read
+concurrency:
+  group: kurashi-sakura-production
+  cancel-in-progress: false
+jobs:
+  sitemap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Stage exact living category URL and navigation changes
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -eu
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes -o StrictHostKeyChecking=yes "$SAKURA_USER@$SAKURA_HOST" sh -s -- "$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" <<'REMOTE'
+          set -eu
+          T=$(mktemp -d /home/rakudadou/hope-sitemap.XXXXXXXX)
+          trap 'rm -rf "$T"' EXIT
+          cat > "$T/publish.php" <<'PHP'
+          <?php
+          $root='/home/rakudadou/www/kurashi';
+          $base='https://rakudadou.sakura.ne.jp/kurashi/';
+          $alias='暮らしを整える';
+          $original='掃除用品・洗濯用品・収納グッズ';
+          $slug=$alias.'/そうじ/トイレ/風呂/布団/簡単/用具/道具/掃除機/洗濯機';
+          $encoded=implode('/',array_map('rawurlencode',explode('/',$slug))).'/';
+          $newurl=$base.$encoded;
+          $old=[];$new=[];
+          function readChecked($root,$p){
+              $f=$root.'/'.$p;
+              if(!is_file($f)||is_link($f))throw new RuntimeException('Unexpected file '.$p);
+              $s=file_get_contents($f);if($s===false)throw new RuntimeException('Read failure '.$p);
+              return $s;
+          }
+          $page=$original.'/index.html';$aliaspage=$alias.'/index.html';
+          $source=readChecked($root,$page);$aliasSource=readChecked($root,$aliaspage);
+          $oldurl=$base.rawurlencode($original).'/';
+          if(!str_contains($source,'<link rel="canonical" href="'.$oldurl.'">')||!str_contains($source,'<h1>暮らしを整える</h1>')||!str_contains($aliasSource,'http-equiv="refresh"')||!str_contains($aliasSource,$oldurl))throw new RuntimeException('Existing category differs from audited state');
+          if(file_exists($root.'/'.$slug)||file_exists($root.'/'.$alias.'/.htaccess')||file_exists($root.'/'.$original.'/.htaccess'))throw new RuntimeException('Route collision or nested rewrite file');
+          // Match only a category landing page URL, not descendants, images or other categories.
+          $roots=['/kurashi/'.$alias,'/kurashi/'.$original];
+          function isTarget($v,$dir,$roots){
+              $u=parse_url(html_entity_decode($v,ENT_QUOTES,'UTF-8'));if($u===false||!isset($u['path']))return false;
+              if(isset($u['scheme'])&&!in_array(strtolower($u['scheme']),['http','https'],true))return false;
+              if(isset($u['host'])&&!in_array(strtolower($u['host']),['rakudadou.sakura.ne.jp','www.rakudadou.jp','rakudadou.jp'],true))return false;
+              $p=rawurldecode($u['path']);
+              if(!str_starts_with($p,'/'))$p=$dir.$p;
+              $parts=[];foreach(explode('/',$p) as $v){if($v===''||$v==='.')continue;if($v==='..'){array_pop($parts);continue;}$parts[]=$v;}
+              $p='/'.implode('/',$parts);$p=preg_replace('~/index\.html$~','',$p);
+              return in_array($p,$roots,true);
+          }
+          $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root,FilesystemIterator::SKIP_DOTS));
+          $changed=0;$seen=[];
+          foreach($it as $f){
+              if(!$f->isFile()||$f->isLink()||strtolower($f->getExtension())!=='html')continue;
+              $p=substr($f->getPathname(),strlen($root)+1);$s=readChecked($root,$p);
+              $dir='/kurashi/'.(dirname($p)==='.'?'':dirname($p).'/');
+              $n=preg_replace_callback('~<(?:a|link)\b[^>]*>~i',function($m)use($dir,$roots,$newurl){
+                  return preg_replace_callback('~(\s+href\s*=\s*)(["\x27])([^"\x27]*)\2~i',function($h)use($dir,$roots,$newurl){
+                      if(!isTarget($h[3],$dir,$roots))return $h[0];
+                      $u=parse_url(html_entity_decode($h[3],ENT_QUOTES,'UTF-8'));
+                      $url=$newurl.(isset($u['query'])?'?'.$u['query']:'').(isset($u['fragment'])?'#'.$u['fragment']:'');
+                      return $h[1].$h[2].htmlspecialchars($url,ENT_QUOTES,'UTF-8').$h[2];
+                  },$m[0],1);
+              },$s);
+              if($p===$aliaspage){
+                  $from='0; url=/kurashi/'.rawurlencode($original).'/';
+                  if(substr_count($n,$from)!==1)throw new RuntimeException('Unexpected alias refresh');
+                  $n=str_replace($from,'0; url='.$newurl,$n);
+              }
+              if($n===null)throw new RuntimeException('HTML URL replacement failed '.$p);
+              if($n!==$s){$old[$p]=$s;$new[$p]=$n;$changed++;echo 'Updated links '.$p.PHP_EOL;}
+          }
+          if(!isset($new[$page],$new[$aliaspage])||!str_contains($new[$page],'<link rel="canonical" href="'.$newurl.'">'))throw new RuntimeException('Canonical update failed');
+          $p='sitemap.xml';$old[$p]=readChecked($root,$p);$count=0;
+          $new[$p]=preg_replace_callback('~<url(?:\s[^>]*)?>.*?</url>~s',function($m)use($roots,$newurl,&$count){
+              if(!preg_match('~<loc>([^<]+)</loc>~',$m[0],$v)||!isTarget($v[1],'/kurashi/',$roots))return $m[0];
+              $count++;if($count>1)return '';
+              return str_replace($v[0],'<loc>'.$newurl.'</loc>',$m[0]);
+          },$old[$p]);
+          if($count<1||substr_count($new[$p],$newurl)!==1)throw new RuntimeException('Sitemap category missing');
+          $p='.htaccess';$old[$p]=readChecked($root,$p);
+          $marker='# BEGIN Kurashi living category permalink';
+          if(str_contains($old[$p],$marker))throw new RuntimeException('Existing category routing marker');
+          $rules=$marker."\nRewriteEngine On\n";
+          foreach([$alias,$original] as $v)$rules.='RewriteRule ^'.preg_quote($v,'~').'(?:/index\.html)?/?$ '.$base.$slug."/ [R=301,L]\n";
+          $rules.='RewriteRule ^'.$slug.'$ '.$base.$slug."/ [R=301,L]\n";
+          $rules.='RewriteRule ^'.$slug.'/'.'$ '.$original.'/index.html [END]'."\n# END Kurashi living category permalink\n\n";
+          $new[$p]=$rules.$old[$p];
+          echo 'PASS landing URL only: '.$changed.' HTML pages; sitemap and exact old route redirects staged.'.PHP_EOL;
+          $backup='/home/rakudadou/kurashi-living-permalink-'.$argv[1];
+          if(!preg_match('~^[a-f0-9]{40}-[0-9]+$~',$argv[1])||!mkdir($backup,0700))throw new RuntimeException('Backup failed');
+          $tmp=[];$done=[];
+          try{
+              foreach($new as $p=>$n){
+                  $f=$root.'/'.$p;
+                  if($old[$p]!==null){
+                      if(file_get_contents($f)!==$old[$p])throw new RuntimeException('Concurrent change');
+                      $b=$backup.'/'.$p;if(!is_dir(dirname($b))&&!mkdir(dirname($b),0700,true))throw new RuntimeException('Backup directory failed');
+                      if(file_put_contents($b,$old[$p])!==strlen($old[$p]))throw new RuntimeException('Backup write failed');
+                  }elseif(file_exists($f))throw new RuntimeException('New file exists');
+                  $t=tempnam(dirname($f),'hope-seo-stage-');$tmp[$p]=$t;
+                  if(!$t||file_put_contents($t,$n)!==strlen($n)||!chmod($t,0644))throw new RuntimeException('Stage failed '.$p);
+              }
+              foreach($new as $p=>$n){
+                  $f=$root.'/'.$p;
+                  if($old[$p]===null?file_exists($f):file_get_contents($f)!==$old[$p])throw new RuntimeException('Concurrent change '.$p);
+                  if(!rename($tmp[$p],$f))throw new RuntimeException('Publish failed '.$p);
+                  $done[]=$p;
+              }
+              foreach($new as $p=>$n)if(file_get_contents($root.'/'.$p)!==$n)throw new RuntimeException('Readback failed '.$p);
+              if(file_put_contents($backup.'/manifest.json',json_encode(array_map(fn($n)=>hash('sha256',$n),$new),JSON_THROW_ON_ERROR))===false)throw new RuntimeException('Manifest failed');
+          }catch(Throwable $e){
+              foreach($done as $p){if($old[$p]===null)unlink($root.'/'.$p);else{copy($backup.'/'.$p,$root.'/'.$p);chmod($root.'/'.$p,0644);}}
+              throw $e;
+          }finally{foreach($tmp as $t)if($t&&file_exists($t))unlink($t);}
+          echo 'PASS exact navigation and redirect edits only; private backups.',PHP_EOL;
+          PHP
+          php -l "$T/publish.php"
+          php -d display_errors=1 -d log_errors=0 "$T/publish.php" "$1"
+          REMOTE
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify new category canonical, old redirects, sitemap and public navigation
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from urllib.request import urlopen,Request,build_opener,HTTPRedirectHandler
+          from urllib.error import HTTPError
+          from urllib.parse import quote,unquote,urljoin
+          from html.parser import HTMLParser
+          import xml.etree.ElementTree as ET
+          base='https://rakudadou.sakura.ne.jp/kurashi/'
+          slug='暮らしを整える/そうじ/トイレ/風呂/布団/簡単/用具/道具/掃除機/洗濯機/'
+          new=base+quote(slug,safe='/')
+          olds=[base+quote(x)+'/' for x in ['暮らしを整える','掃除用品・洗濯用品・収納グッズ']]
+          class P(HTMLParser):
+              def __init__(self):super().__init__();self.c=[];self.links=[]
+              def handle_starttag(self,t,a):
+                  a=dict(a)
+                  if t=='link' and a.get('rel')=='canonical':self.c.append(a.get('href'))
+                  if t=='a' and a.get('href'):self.links.append(a['href'])
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw):return None
+          for agent in ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1']:
+              def get(url):
+                  with urlopen(Request(url,headers={'User-Agent':agent,'Cache-Control':'no-cache'}),timeout=25) as r:
+                      assert r.status==200
+                      b=r.read().decode('utf-8');p=P();p.feed(b)
+                      return p,r.geturl(),b
+              p,u,b=get(new);assert unquote(u)==unquote(new) and p.c==[new] and '<h1>暮らしを整える</h1>' in b
+              for old in olds+[new.rstrip('/')]:
+                  try:
+                      build_opener(NoRedirect()).open(Request(old,headers={'User-Agent':agent}),timeout=20)
+                      raise AssertionError('Expected 301 '+old)
+                  except HTTPError as e:
+                      assert e.code==301 and unquote(urljoin(old,e.headers['Location']))==unquote(new),(old,e.code,e.headers.get('Location'))
+                  p,u,b=get(old);assert unquote(u)==unquote(new)
+              p,u,b=get(base);assert any(unquote(urljoin(u,x))==unquote(new) for x in p.links)
+              print('PASS new route, two old categories, home navigation',agent[:60])
+          with urlopen(base+'sitemap.xml',timeout=20) as r:urls=[unquote(x.text) for x in ET.fromstring(r.read()).findall('{*}url/{*}loc')]
+          assert urls.count(unquote(new))==1 and all(unquote(x) not in urls for x in olds)
+          print('PASS sitemap')
+          PY
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright'),assert=require('node:assert/strict');
+          (async()=>{
+            const b=await chromium.launch();
+            try{
+              const url='https://rakudadou.sakura.ne.jp/kurashi/'+['暮らしを整える','そうじ','トイレ','風呂','布団','簡単','用具','道具','掃除機','洗濯機'].map(encodeURIComponent).join('/')+'/';
+              for(const [width,height,mobile] of [[393,852,true],[1366,900,false]]){
+                const ctx=await b.newContext({viewport:{width,height},isMobile:mobile,hasTouch:mobile});
+                const p=await ctx.newPage();
+                await p.goto(url,{waitUntil:'domcontentloaded'});
+                assert.equal(decodeURI(p.url()),decodeURI(url));
+                assert.equal(await p.locator('h1').innerText(),'暮らしを整える');
+                const assets=await p.locator('img,link[rel="stylesheet"],script[src]').evaluateAll(es=>es.map(e=>e.currentSrc||e.src||e.href).filter(u=>u&&u.startsWith(location.origin+'/kurashi/')));
+                const results=await p.evaluate(async urls=>Promise.all([...new Set(urls)].map(async u=>{const r=await fetch(u);return [u,r.status]})),assets);
+                assert(results.every(x=>x[1]===200),JSON.stringify(results.filter(x=>x[1]!==200)));
+                const links=await p.locator('a[href]').evaluateAll(es=>es.map(e=>e.href).filter(u=>u.startsWith(location.origin+'/kurashi/')&&!u.includes('#')));
+                assert(links.length>0);
+                await ctx.close();
+                console.log('PASS category browser viewport',width,'local assets',results.length,'navigation present');
+              }
+            }finally{await b.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node verify.cjs
+      - name: Restore prior files if any post-deployment check fails
+        if: failure()
+        env:
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -eu
+          test -f ~/.ssh/id_sakura || exit 0
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes -o StrictHostKeyChecking=yes "$SAKURA_USER@$SAKURA_HOST" sh -s -- "$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" <<'REMOTE'
+          set -eu
+          B="/home/rakudadou/kurashi-living-permalink-$1"
+          test -f "$B/manifest.json" || exit 0
+          php -r '$b=$argv[1];$root="/home/rakudadou/www/kurashi/";$m=json_decode(file_get_contents($b."/manifest.json"),true,512,JSON_THROW_ON_ERROR);foreach($m as $p=>$h){if(hash_file("sha256",$root.$p)!==$h)throw new RuntimeException("Concurrent change ".$p);}foreach(array_reverse(array_keys($m)) as $p){$t=tempnam(dirname($root.$p),"hope-rollback-");if(!copy($b."/".$p,$t)||!chmod($t,0644)||!rename($t,$root.$p))throw new RuntimeException("Rollback failed ".$p);}echo "ROLLBACK restored previous working homepage and metadata\n";' "$B"
+          REMOTE
