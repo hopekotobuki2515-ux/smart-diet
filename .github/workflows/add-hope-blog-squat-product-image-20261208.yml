@@ -1,0 +1,109 @@
+name: Verify and add exact Dazzix product image
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/add-hope-blog-squat-product-image-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify product identity and add main image only
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          curl -fsSL --max-time 25 -A 'Mozilla/5.0' 'https://www.ubuy.co.in/productjp/QED37KLAO-dazzix-squat-stand-muscle-training-lower-body-training-adjustable-single-leg-squat-stand-standing-workout-ultimate-strength-single-leg-squat-roller' -o source.html
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import re
+          from urllib.parse import urlparse
+          raw=Path('source.html').read_text(errors='replace')
+          assert 'B0F12L4JYQ' in raw and 'Dazzix' in raw, 'Exact product identity not verified'
+          class Meta(HTMLParser):
+              def __init__(self):
+                  super().__init__(); self.meta={}; self.img=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if tag=='meta':
+                      k=a.get('property') or a.get('name')
+                      if k and a.get('content'): self.meta[k]=a['content']
+                  elif tag=='img': self.img.append(a)
+          p=Meta();p.feed(raw)
+          print('PRODUCT META',p.meta.get('og:title','')[:200],p.meta.get('og:image','')[:500])
+          title=p.meta.get('og:title','')+' '+p.meta.get('twitter:title','')
+          u=p.meta.get('og:image','')
+          assert 'squat' in title.lower(), 'Not product metadata'
+          assert 'Dazzix' in raw and u.startswith('https://'), 'Main image unavailable'
+          host=urlparse(u).hostname or ''
+          assert host in ('m.media-amazon.com','images-na.ssl-images-amazon.com','images-cdn.ubuy.co.in','www.ubuy.co.in','cdn.ubuy.co.in') or host.endswith('.ubuy.co.in'), 'Unknown image source'
+          assert not re.search(r'logo|placeholder|default|banner',u,re.I), 'Not product image'
+          if host not in ('m.media-amazon.com','images-na.ssl-images-amazon.com'):
+              assert 'squat' in u.lower() or 'dazzix' in u.lower() or 'B0F12L4JYQ' in u, 'Product image identity not confirmed by URL'
+          Path('image-url.txt').write_text(u)
+          print('VERIFIED PRODUCT IMAGE SOURCE',u)
+          PY
+          img=$(cat image-url.txt)
+          curl -fsSL --max-time 25 -o product-image -w '%{content_type}\n' "$img" > image-type.txt
+          grep -Eq '^image/(jpeg|png|webp)' image-type.txt
+          test "$(wc -c < product-image)" -gt 5000
+          folder='/home/rakudadou/www/hope-blog/スクワット-苦手-フォーム-やり方'
+          connect "test -d '$folder' && test ! -L '$folder' && test ! -L '$folder/index.php' && test ! -L '$folder/index.html' && cmp -s '$folder/index.php' '$folder/index.html' && cat '$folder/index.php'" > before.html
+          python3 - <<'PY'
+          from pathlib import Path
+          from html import escape
+          raw=Path('before.html').read_bytes()
+          url=Path('image-url.txt').read_text()
+          marker='<h3>Dazzix シングルレッグスクワットスタンド</h3>'.encode()
+          assert raw.count(marker)==1 and b'id="hope-squat-demo"' in raw and b'id="dazzix-product-photo"' not in raw
+          figure=('<figure id="dazzix-product-photo"><a href="https://link.amazon/B0giAlqY7" rel="sponsored noopener" data-amazon-link data-product-name="Dazzix シングルレッグスクワットスタンド" data-amazon-link-type="image"><img src="'+escape(url,quote=True)+'" alt="Dazzix シングルレッグスクワットスタンド（B0F12L4JYQ）" loading="lazy" style="width:100%;max-width:480px;height:auto;object-fit:contain"></a><figcaption style="font-size:.85em">商品画像：販売ページ掲載画像</figcaption></figure>').encode()
+          out=raw.replace(marker,marker+b'\n'+figure,1)
+          assert out.replace(b'\n'+figure,b'',1)==raw
+          Path('after.html').write_bytes(out)
+          PY
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-squat-image.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-squat-image.*) ;; *) exit 1 ;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1 ;; esac
+          connect "cat > '$stage/after.html'" < after.html
+          expected=$(sha256sum before.html | cut -d' ' -f1)
+          {
+            printf 'stage=%s\nexpected=%s\n' "$stage" "$expected"
+            cat <<'REMOTE'
+          set -eu
+          folder='/home/rakudadou/www/hope-blog/スクワット-苦手-フォーム-やり方'
+          test "$(sha256 -q "$folder/index.php")" = "$expected"
+          cmp -s "$folder/index.php" "$folder/index.html"
+          php -l "$stage/after.html"
+          cp -p "$folder/index.php" "$stage/index.php.backup"
+          cp -p "$folder/index.html" "$stage/index.html.backup"
+          cp "$stage/after.html" "$stage/index.php.new"
+          cp "$stage/after.html" "$stage/index.html.new"
+          chmod 644 "$stage/index.php.new" "$stage/index.html.new"
+          mv "$stage/index.php.new" "$folder/index.php"
+          mv "$stage/index.html.new" "$folder/index.html"
+          REMOTE
+          } | connect 'sh -s'
+          curl -fsSL --max-time 30 "https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E3%83%95%E3%82%A9%E3%83%BC%E3%83%A0-%E3%82%84%E3%82%8A%E6%96%B9/?v=$GITHUB_RUN_ID" -o after-live.html
+          cmp after.html after-live.html
+          grep -Fq 'id="dazzix-product-photo"' after-live.html
+          echo 'VERIFIED PRODUCT IMAGE AND ARTICLE'
