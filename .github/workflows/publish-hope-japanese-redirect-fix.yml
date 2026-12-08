@@ -1,0 +1,152 @@
+name: Fix percent expansion in HOPE Japanese redirects only
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-hope-japanese-redirect-fix.yml'
+permissions:
+  contents: read
+concurrency:
+  group: rakudadou-desktop-content
+  cancel-in-progress: false
+jobs:
+  sitemap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Require the existing Japanese public URLs to return HTTP 200 without redirect
+        run: |
+          python3 - <<'PY'
+          from urllib.request import urlopen, Request
+          from urllib.parse import quote, unquote
+          from concurrent.futures import ThreadPoolExecutor
+          base='https://www.rakudadou.jp/'
+          names=['体験トレーニング','加圧トレーニングの効果','パーソナルトレーニング料金','入会案内','よくある質問','トレーナー紹介']
+          def check(name):
+              u=base+'hope-mobile/'+quote(name)+'/'
+              for ua in ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1']:
+                  with urlopen(Request(u,headers={'User-Agent':ua}),timeout=20) as r:
+                      print('Preflight',u,r.status,r.geturl())
+                      assert r.status==200 and unquote(r.geturl())==unquote(u),(u,r.geturl())
+                      assert 'text/html' in r.headers.get('Content-Type','')
+                      assert 'noindex' not in r.headers.get('X-Robots-Tag','').lower()
+          with ThreadPoolExecutor(max_workers=6) as ex:list(ex.map(check,names))
+          PY
+      - name: Correct mod_rewrite percent expansion in existing six-rule block
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -eu
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes -o StrictHostKeyChecking=yes "$SAKURA_USER@$SAKURA_HOST" 'sh -s' <<'REMOTE'
+          set -eu
+          T=$(mktemp -d /home/rakudadou/hope-sitemap.XXXXXXXX)
+          trap 'rm -rf "$T"' EXIT
+          cat > "$T/publish.php" <<'PHP'
+          <?php
+          $root='/home/rakudadou/www';
+          $base='https://www.rakudadou.jp/';
+          $pairs=['体験トレーニング'=>'taiken.htm','加圧トレーニングの効果'=>'kaatsukouka.htm','パーソナルトレーニング料金'=>'ryoukin.htm','入会案内'=>'nyuukainagare.htm','よくある質問'=>'shitsumon.htm','トレーナー紹介'=>'pro.html'];
+          $p='.htaccess';$f=$root.'/'.$p;
+          if(!is_file($f)||is_link($f))throw new RuntimeException('Unexpected routing file');
+          $old=[$p=>file_get_contents($f)];$new=[];
+          $begin="# BEGIN HOPE Japanese permalink redirects\n";
+          $end="# END HOPE Japanese permalink redirects\n\n";
+          $block=$begin."RewriteEngine On\n";$fixed=$block;
+          foreach($pairs as $name=>$legacy){
+              $cond="RewriteCond %{HTTP_HOST} ^(?:www\\.)?rakudadou\\.jp(?::[0-9]+)?$ [NC]\n";
+              $prefix='RewriteRule ^'.preg_quote($legacy,'~').'$ '.$base.'hope-mobile/';
+              $block.=$cond.$prefix.rawurlencode($name)."/ [R=301,L,NE]\n";
+              // Literal UTF-8 in substitution, no NE: Apache escapes non-ASCII when constructing Location.
+              $fixed.=$cond.$prefix.$name."/ [R=301,L]\n";
+          }
+          $block.=$end;$fixed.=$end;
+          if(!str_starts_with($old[$p],$block)||substr_count($old[$p],$begin)!==1)throw new RuntimeException('Original six-rule block differs; stop');
+          $new[$p]=$fixed.substr($old[$p],strlen($block));
+          if(substr($new[$p],strlen($fixed))!==substr($old[$p],strlen($block)))throw new RuntimeException('Unrelated routing changed');
+          $backup=tempnam('/home/rakudadou','hope-sitemap-backup.');
+          if(!$backup||!unlink($backup)||!mkdir($backup,0700))throw new RuntimeException('Backup failed');
+          $tmp=[];$done=[];
+          try{
+              foreach($new as $p=>$n){
+                  $f=$root.'/'.$p;
+                  if($old[$p]!==null){
+                      if(file_get_contents($f)!==$old[$p])throw new RuntimeException('Concurrent change');
+                      $b=$backup.'/'.$p;if(!is_dir(dirname($b))&&!mkdir(dirname($b),0700,true))throw new RuntimeException('Backup directory failed');
+                      if(file_put_contents($b,$old[$p])!==strlen($old[$p]))throw new RuntimeException('Backup write failed');
+                  }elseif(file_exists($f))throw new RuntimeException('New file exists');
+                  $t=tempnam(dirname($f),'hope-seo-stage-');$tmp[$p]=$t;
+                  if(!$t||file_put_contents($t,$n)!==strlen($n)||!chmod($t,0644))throw new RuntimeException('Stage failed '.$p);
+              }
+              foreach($new as $p=>$n){
+                  $f=$root.'/'.$p;
+                  if($old[$p]===null?file_exists($f):file_get_contents($f)!==$old[$p])throw new RuntimeException('Concurrent change '.$p);
+                  if(!rename($tmp[$p],$f))throw new RuntimeException('Publish failed '.$p);
+                  $done[]=$p;
+              }
+              foreach($new as $p=>$n)if(file_get_contents($root.'/'.$p)!==$n)throw new RuntimeException('Readback failed '.$p);
+          }catch(Throwable $e){
+              foreach($done as $p){if($old[$p]===null)unlink($root.'/'.$p);else{copy($backup.'/'.$p,$root.'/'.$p);chmod($root.'/'.$p,0644);}}
+              throw $e;
+          }finally{foreach($tmp as $t)if($t&&file_exists($t))unlink($t);}
+          echo 'PASS exact navigation and redirect edits only; private backups.',PHP_EOL;
+          PHP
+          php -l "$T/publish.php"
+          php -d display_errors=1 -d log_errors=0 "$T/publish.php"
+          REMOTE
+      - name: Verify public homepage hrefs, canonical Japanese destinations, 301 redirects and untouched application routes
+        run: |
+          python3 - <<'PY'
+          from urllib.request import urlopen,Request,build_opener,HTTPRedirectHandler
+          from urllib.error import HTTPError
+          from urllib.parse import quote,unquote,urljoin,urlsplit
+          from html.parser import HTMLParser
+          from concurrent.futures import ThreadPoolExecutor
+          base='https://www.rakudadou.jp/'
+          pairs={'体験トレーニング':'taiken.htm','加圧トレーニングの効果':'kaatsukouka.htm','パーソナルトレーニング料金':'ryoukin.htm','入会案内':'nyuukainagare.htm','よくある質問':'shitsumon.htm','トレーナー紹介':'pro.html'}
+          ua=['Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1']
+          class P(HTMLParser):
+              def __init__(self):super().__init__();self.links=[];self.c=[]
+              def handle_starttag(self,t,a):
+                  a=dict(a)
+                  if t=='a' and a.get('href'):self.links.append(a['href'])
+                  if t=='link' and a.get('rel')=='canonical':self.c.append(a.get('href'))
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw):return None
+          def get(u,agent):
+              with urlopen(Request(u,headers={'User-Agent':agent,'Cache-Control':'no-cache'}),timeout=25) as r:
+                  assert r.status==200,(u,r.status)
+                  p=P();p.feed(r.read().decode('utf-8','replace'))
+                  return p,r.geturl()
+          expected={base+'hope-mobile/'+quote(name)+'/' for name in pairs}
+          for agent in ua:
+              p,u=get(base,agent)
+              links={h.split('#')[0].split('?')[0] for h in p.links}
+              assert expected<=links,(u,expected-links)
+              assert not any(h.endswith('/'+old) or h==old for h in links for old in pairs.values())
+              print('PASS homepage all six actual absolute Japanese links',agent[:60])
+          def check(item):
+              name,old=item
+              jp=base+'hope-mobile/'+quote(name)+'/'
+              for agent in ua:
+                  p,final=get(jp,agent)
+                  assert unquote(final)==unquote(jp) and p.c==[jp],(jp,final,p.c)
+                  try:
+                      build_opener(NoRedirect()).open(Request(base+old,headers={'User-Agent':agent}),timeout=20)
+                      raise AssertionError('Expected permanent redirect '+old)
+                  except HTTPError as e:
+                      assert e.code==301 and unquote(urljoin(base,e.headers['Location']))==unquote(jp),(old,e.code,e.headers.get('Location'))
+                  p,final=get(base+old,agent)
+                  assert unquote(final)==unquote(jp),(old,final)
+              print('PASS 301 and Japanese destination',old,jp)
+          with ThreadPoolExecutor(max_workers=6) as ex:list(ex.map(check,pairs.items()))
+          for u in ['https://rakudadou.sakura.ne.jp/smart-diet/equineris-program/','https://rakudadou.sakura.ne.jp/smart-diet/equineris/','https://rakudadou.sakura.ne.jp/kurashi/']:
+              with urlopen(u,timeout=20) as r:assert r.status==200
+          print('PASS unrelated application routes remain accessible')
+          PY
