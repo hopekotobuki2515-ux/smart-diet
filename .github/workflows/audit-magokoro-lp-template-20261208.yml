@@ -1,0 +1,50 @@
+name: Locate original approved LP template
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audit-magokoro-lp-template-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Read-only LP template discovery
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          connect 'sh -s' <<'REMOTE'
+          set -eu
+          cd /home/rakudadou/www
+          find . -maxdepth 5 \( -iname '*magokoro*' -o -name '*まごころ*' -o -iname '*lp*' \) -type d | head -120
+          REMOTE
+          curl -LsS --max-time 30 -A 'Mozilla/5.0' 'https://rakudadou719.web.fc2.com/' -o template.html
+          python3 - <<'PY'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          import re
+          s=Path('template.html').read_text(errors='replace')
+          print('FC2 bytes',len(s),'title',re.findall(r'<title[^>]*>.*?</title>',s,re.S))
+          print('HEADINGS',re.findall(r'<h[123][^>]*>.*?</h[123]>',s,re.S)[:40])
+          print('LINKS',re.findall(r'<a[^>]*href="[^"]+"[^>]*>[^<]{0,100}',s)[:60])
+          if len(s)<45000:print('SOURCE',s)
+          PY
