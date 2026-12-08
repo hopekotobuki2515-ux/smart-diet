@@ -1,0 +1,110 @@
+name: Add approved squat blog to HOPE new articles
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/add-hope-home-squat-article-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Clone existing latest article card; validate live page
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          home='/home/rakudadou/www/hope-mobile/index.html'
+          url='https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E3%83%95%E3%82%A9%E3%83%BC%E3%83%A0-%E3%82%84%E3%82%8A%E6%96%B9/'
+          connect "test -f '$home' && test ! -L '$home' && cat '$home'" > before.html
+          curl -fsSL --max-time 30 "https://www.rakudadou.jp/?verify=$GITHUB_RUN_ID" -o live-before.html
+          cmp before.html live-before.html
+          curl -fsSL --max-time 30 "$url" -o article.html
+          curl -fsSL --max-time 30 "$url"eyecatch-gold-20261208.png -o hero.png
+          export url
+          python3 - <<'PY'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from urllib.parse import unquote
+          import re,os,html
+          url=os.environ['url']
+          b=Path('before.html').read_bytes()
+          s=b.decode()
+          assert 'hope-post-squat-investment-20261208' not in s
+          assert unquote(url) not in unquote(s)
+          art=Path('article.html').read_text()
+          title='飲み会2回分のお金で、未来の自分をもっと素敵に。スクワットという健康への自己投資'
+          assert title in art
+          assert 'eyecatch-gold-20261208.png' in art
+          assert Path('hero.png').read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
+          m=list(re.finditer(r'<a\b[^>]*\bclass="hope-post"[^>]*\bid="hope-post-skin-122-article-123"[^>]*>.*?</a>',s,re.S))
+          assert len(m)==1
+          peer=m[0].group()
+          print('Existing card template:',peer[:2500])
+          assert len(re.findall(r'<img\b[^>]*>',peer))==1
+          card=re.sub(r'\bid="hope-post-skin-122-article-123"','id="hope-post-squat-investment-20261208"',peer,count=1)
+          card=re.sub(r'(<a\b[^>]*\bhref=")[^"]+(")',lambda x:x[1]+url+x[2],card,count=1)
+          def img(x):
+              t=x.group()
+              assert len(re.findall(r'\bsrc="[^"]+"',t))==1
+              t=re.sub(r'\bsrc="[^"]+"','src="'+url+'eyecatch-gold-20261208.png"',t,count=1)
+              t=re.sub(r'\balt="[^"]*"','alt="'+html.escape(title,quote=True)+'"',t,count=1)
+              return t
+          card=re.sub(r'<img\b[^>]*>',img,card,count=1)
+          # Preserve existing card elements/classes; replace textual fields only.
+          matches=list(re.finditer(r'<(h[234]|strong|p|time|span)\b[^>]*>([^<>]+)</\1>',card,re.S))
+          print('Text fields:',[(x[1],x[2]) for x in matches])
+          # Use existing title field and date if present, without retaining old article text.
+          heading=[x for x in matches if x[1] in ('h2','h3','h4','strong') and 'スクワット' in x[2]]
+          assert len(heading)==1, 'Cannot identify title field'
+          card=card.replace(heading[0].group(),heading[0].group().replace(heading[0][2],html.escape(title)),1)
+          for x in matches:
+              if x==heading[0]:continue
+              t=x[2].strip()
+              if re.fullmatch(r'\d{4}[-./年]\d{1,2}[-./月]\d{1,2}日?',t):
+                  fmt='2026年12月8日' if '年' in t else ('2026.12.08' if '.' in t else ('2026/12/08' if '/' in t else '2026-12-08'))
+                  card=card.replace(x.group(),x.group().replace(x[2],fmt),1)
+              elif x[1]=='p' and len(t)>12:
+                  card=card.replace(x.group(),x.group().replace(x[2],'スクワットが苦手な方へ。自宅で始める下半身のトレーニングと、未来の自分への健康投資を紹介します。'),1)
+          card=re.sub(r'\bdatetime="\d{4}-\d{2}-\d{2}"','datetime="2026-12-08"',card)
+          assert title in card and url in card and 'hope-post-skin-122-article-123' not in card
+          n=s[:m[0].start()]+card+'\n'+s[m[0].start():]
+          assert n.replace(card+'\n','',1)==s
+          Path('after.html').write_bytes(n.encode())
+          print('New card:',card[:2500])
+          PY
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-home-squat.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-home-squat.*) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          tar -cf - before.html after.html | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          f='/home/rakudadou/www/hope-mobile/index.html'
+          test -f "$f" && test ! -L "$f"
+          cmp "$stage/before.html" "$f"
+          cp -p "$f" "$stage/index.html.backup"
+          chmod "$(stat -f %Lp "$f")" "$stage/after.html"
+          mv "$stage/after.html" "$f"
+          REMOTE
+          curl -fsSL --max-time 30 "https://www.rakudadou.jp/?verify=$GITHUB_RUN_ID" -o live-after.html
+          cmp after.html live-after.html
+          echo 'PASS: HOPE homepage latest article card inserted; all other bytes preserved.'
