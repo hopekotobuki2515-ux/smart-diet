@@ -1,0 +1,47 @@
+name: Inspect exact HOPE homepage article cards
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audit-hope-home-squat-article-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Inspect existing homepage links and cards
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          connect "cat /home/rakudadou/www/hope-mobile/index.html" > home.html
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          from urllib.parse import unquote
+          s=Path('home.html').read_text()
+          for m in re.finditer(r'<a\b[^>]*>.*?</a>',s,re.S):
+              a=m.group()
+              if 'class="hope-post"' in a or 'スクワット-苦手-フォーム-やり方' in unquote(a):
+                  print('CARD',re.sub(r'data:image/[^"]+','[inline image]',a)[:2200])
+          for m in re.finditer('新着記事',s):
+              print('SECTION',s[max(0,m.start()-300):m.start()+250])
+          PY
