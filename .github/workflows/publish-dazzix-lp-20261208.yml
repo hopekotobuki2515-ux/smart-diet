@@ -93,9 +93,8 @@ jobs:
           assert b'id="hope-squat-demo"' in b and b'id="dazzix-product-photo"' in b
           assert b.count(aff.encode())==2
           # Verify actual existing video source before using it.
-          video=re.search(rb'<video\b[^>]*id="hope-squat-demo"[^>]*>.*?</video>',b,re.S)
-          if not video: video=re.search(rb'<video\b[^>]*id="hope-squat-demo"[^>]*>[\s\S]*?</video>',b)
-          assert video and b'squat-demo-20261208.mp4' in video.group()
+          video=re.search(rb'<figure id="hope-squat-demo"><video\b[^>]*>.*?</video>.*?</figure>',b,re.S)
+          assert video and b'<source src="squat-demo-20261208.mp4" type="video/mp4">' in video.group(), 'Existing video figure or source differs from approved article'
           target='assets/frame.png'
           m=re.search(r'(<img src="assets/frame\.png"[^>]*>)',s)
           assert m and s.count(target)==1
