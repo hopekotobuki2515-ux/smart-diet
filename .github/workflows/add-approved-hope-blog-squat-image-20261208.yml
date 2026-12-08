@@ -1,0 +1,95 @@
+name: Add approved squat image to HOPE blog
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/add-approved-hope-blog-squat-image-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add approved image only
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          cat "$GITHUB_WORKSPACE"/hope-blog-media/squat-image-20261208/part-*.bin > product.png
+          echo '2678a22568dfea70ca59918d98ebd2b566aa25f1391b3ad3ed76c86f7ce3e2d5  product.png' | sha256sum -c -
+          python3 - <<'PY'
+          import struct
+          from pathlib import Path
+          b=Path('product.png').read_bytes()
+          assert b[:8]==b'\x89PNG\r\n\x1a\n' and struct.unpack('>II',b[16:24])==(1536,1024)
+          PY
+          folder='/home/rakudadou/www/hope-blog/スクワット-苦手-フォーム-やり方'
+          connect "test -d '$folder' && test ! -L '$folder' && test -f '$folder/index.php' && test ! -L '$folder/index.php' && test -f '$folder/index.html' && test ! -L '$folder/index.html' && cmp -s '$folder/index.php' '$folder/index.html' && test -f '$folder/squat-demo-20261208.mp4' && test ! -e '$folder/squat-product-20261208.png' && test ! -L '$folder/squat-product-20261208.png' && cat '$folder/index.php'" > before.html
+          curl -fsSL --max-time 25 "https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E3%83%95%E3%82%A9%E3%83%BC%E3%83%A0-%E3%82%84%E3%82%8A%E6%96%B9/?v=$GITHUB_RUN_ID" -o live-before.html
+          cmp before.html live-before.html
+          python3 - <<'PY'
+          from pathlib import Path
+          raw=Path('before.html').read_bytes()
+          marker='<h3>Dazzix シングルレッグスクワットスタンド</h3>'.encode()
+          assert raw.count(marker)==1 and b'id="hope-squat-demo"' in raw and b'id="dazzix-product-photo"' not in raw
+          assert raw.count(b'https://link.amazon/B0giAlqY7')==2
+          figure='<figure id="dazzix-product-photo"><img src="squat-product-20261208.png" alt="スクワットトレーニング器具のイメージ" width="1536" height="1024" loading="lazy" style="width:100%;height:auto;object-fit:contain"><figcaption style="font-size:.85em">画像は提供された写真をもとに背景等を加工したイメージです。</figcaption></figure>'.encode()
+          out=raw.replace(marker,marker+b'\n'+figure,1)
+          assert out.replace(b'\n'+figure,b'',1)==raw
+          Path('after.html').write_bytes(out)
+          PY
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-squat-approved-image.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-squat-approved-image.*) ;; *) exit 1 ;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1 ;; esac
+          connect "cat > '$stage/after.html'" < after.html
+          connect "cat > '$stage/product.png'" < product.png
+          expected=$(sha256sum before.html | cut -d' ' -f1)
+          image_hash=$(sha256sum product.png | cut -d' ' -f1)
+          {
+            printf 'stage=%s\nexpected=%s\nimage_hash=%s\n' "$stage" "$expected" "$image_hash"
+            cat <<'REMOTE'
+          set -eu
+          folder='/home/rakudadou/www/hope-blog/スクワット-苦手-フォーム-やり方'
+          test -d "$folder" && test ! -L "$folder"
+          test -f "$folder/index.php" && test ! -L "$folder/index.php"
+          test -f "$folder/index.html" && test ! -L "$folder/index.html"
+          test "$(sha256 -q "$folder/index.php")" = "$expected"
+          cmp -s "$folder/index.php" "$folder/index.html"
+          test "$(sha256 -q "$stage/product.png")" = "$image_hash"
+          test ! -e "$folder/squat-product-20261208.png" && test ! -L "$folder/squat-product-20261208.png"
+          php -l "$stage/after.html"
+          cp -p "$folder/index.php" "$stage/index.php.backup"
+          cp -p "$folder/index.html" "$stage/index.html.backup"
+          cp "$stage/after.html" "$stage/index.php.new"
+          cp "$stage/after.html" "$stage/index.html.new"
+          chmod 644 "$stage/index.php.new" "$stage/index.html.new" "$stage/product.png"
+          mv "$stage/product.png" "$folder/squat-product-20261208.png"
+          mv "$stage/index.php.new" "$folder/index.php"
+          mv "$stage/index.html.new" "$folder/index.html"
+          REMOTE
+          } | connect 'sh -s'
+          curl -fsSL --max-time 30 "https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E3%83%95%E3%82%A9%E3%83%BC%E3%83%A0-%E3%82%84%E3%82%8A%E6%96%B9/?v=$GITHUB_RUN_ID" -o live.html
+          cmp after.html live.html
+          curl -fsSL --max-time 30 "https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E3%83%95%E3%82%A9%E3%83%BC%E3%83%A0-%E3%82%84%E3%82%8A%E6%96%B9/squat-product-20261208.png" -o live.png
+          cmp product.png live.png
+          grep -Fq 'id="hope-squat-demo"' live.html
+          grep -Fq 'id="dazzix-product-photo"' live.html
+          echo 'VERIFIED: approved image exact bytes, article unchanged except image, video marker preserved'
