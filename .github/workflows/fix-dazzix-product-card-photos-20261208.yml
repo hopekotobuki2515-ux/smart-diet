@@ -1,0 +1,113 @@
+name: Correct Dazzix product images on both sites
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fix-dazzix-product-card-photos-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Replace only incorrect product card image sources
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          home='/home/rakudadou/www/hope-mobile/index.html'
+          category='/home/rakudadou/www/kurashi/筋力トレーニング用品/index.html'
+          article='https://www.rakudadou.jp/hope-blog/%E3%82%B9%E3%82%AF%E3%83%AF%E3%83%83%E3%83%88-%E8%8B%A6%E6%89%8B-%E3%83%95%E3%82%A9%E3%83%BC%E3%83%A0-%E3%82%84%E3%82%8A%E6%96%B9/'
+          old="$article"eyecatch-gold-20261208.png
+          new="$article"squat-product-20261208.png
+          homeurl='https://www.rakudadou.jp/'
+          caturl='https://rakudadou.sakura.ne.jp/kurashi/%E7%AD%8B%E5%8A%9B%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0%E7%94%A8%E5%93%81/'
+          curl -fsSL --max-time 30 "$new" -o product.png
+          echo '2678a22568dfea70ca59918d98ebd2b566aa25f1391b3ad3ed76c86f7ce3e2d5  product.png' | sha256sum -c -
+          for kind in home category; do
+            f=$home; u=$homeurl; if [ "$kind" = category ]; then f=$category; u=$caturl; fi
+            connect "test -f '$f' && test ! -L '$f' && cat '$f'" > "$kind.before"
+            curl -fsSL --max-time 30 "$u?verify=$GITHUB_RUN_ID" -o "$kind.live.before"
+            cmp "$kind.before" "$kind.live.before"
+          done
+          export old new
+          python3 - <<'PY'
+          import os,re,struct
+          from pathlib import Path
+          old=os.environ['old'];new=os.environ['new']
+          assert struct.unpack('>II',Path('product.png').read_bytes()[16:24])==(1536,1024)
+          for kind,pattern,count in [('home',r'<a\b[^>]*\bid="hope-item-dazzix-squat-20261208"[^>]*>.*?</a>',1),('category',r'<article\b[^>]*\bdata-product-id="dazzix-squat-20261208"[^>]*>.*?</article>',2)]:
+              s=Path(kind+'.before').read_bytes().decode()
+              ms=list(re.finditer(pattern,s,re.S))
+              assert len(ms)==count,(kind,len(ms))
+              out=s
+              for m in reversed(ms):
+                  card=m.group()
+                  assert card.count('src="'+old+'"')==1
+                  assert card.count('alt="関連記事のアイキャッチ（商品写真はAmazonでご確認ください）"')==1
+                  assert 'https://link.amazon/B0giAlqY7' in card
+                  updated=card.replace('src="'+old+'"','src="'+new+'"',1).replace('alt="関連記事のアイキャッチ（商品写真はAmazonでご確認ください）"','alt="スクワット器具全体（提供写真を加工した参考画像。販売商品の仕様はAmazonでご確認ください）"',1)
+                  assert updated.replace('src="'+new+'"','src="'+old+'"',1).replace('alt="スクワット器具全体（提供写真を加工した参考画像。販売商品の仕様はAmazonでご確認ください）"','alt="関連記事のアイキャッチ（商品写真はAmazonでご確認ください）"',1)==card
+                  out=out[:m.start()]+updated+out[m.end():]
+              assert out.count(old)==s.count(old)-count
+              assert out.count(new)==s.count(new)+count
+              if kind=='home':
+                  post=re.search(r'<a\b[^>]*\bid="hope-post-squat-investment-20261208"[^>]*>.*?</a>',s,re.S)
+                  assert post and post.group() in out and old in post.group()
+              Path(kind+'.after').write_bytes(out.encode())
+              print(kind,'only image src and alt replaced in',count,'product cards; existing article and affiliate unchanged')
+          PY
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/dazzix-card-photo.XXXXXXXX')
+          case "$stage" in /home/rakudadou/dazzix-card-photo.*) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          tar -cf - home.before home.after category.before category.after | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          home='/home/rakudadou/www/hope-mobile/index.html'
+          category='/home/rakudadou/www/kurashi/筋力トレーニング用品/index.html'
+          for kind in home category; do
+            f=$home; if [ "$kind" = category ]; then f=$category; fi
+            test -f "$f" && test ! -L "$f"
+            cmp "$stage/$kind.before" "$f"
+            cp -p "$f" "$stage/$kind.backup"
+            chmod "$(stat -f %Lp "$f")" "$stage/$kind.after"
+          done
+          committed=0
+          rollback() {
+            status=$?
+            if [ "$status" -ne 0 ] && [ "$committed" -eq 1 ]; then
+              cp -p "$stage/home.backup" "$home"
+              cp -p "$stage/category.backup" "$category"
+            fi
+          }
+          trap rollback EXIT
+          committed=1
+          mv "$stage/home.after" "$home"
+          mv "$stage/category.after" "$category"
+          test -s "$home" && test -s "$category"
+          committed=0
+          REMOTE
+          for kind in home category; do
+            u=$homeurl; if [ "$kind" = category ]; then u=$caturl; fi
+            curl -fsSL --max-time 30 "$u?verify=$GITHUB_RUN_ID" -o "$kind.live.after"
+            cmp "$kind.after" "$kind.live.after"
+          done
+          echo 'PASS: product images corrected on both public sites; article thumbnail, layouts, links and all other bytes unchanged.'
