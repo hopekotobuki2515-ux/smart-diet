@@ -60,6 +60,7 @@ jobs:
               ms=list(re.finditer(pattern,s,re.S))
               assert len(ms)==count,(kind,len(ms))
               out=s
+              changed=0
               for m in reversed(ms):
                   card=m.group()
                   imgs=list(re.finditer(r'<img\b[^>]*>',card,re.S))
@@ -69,19 +70,25 @@ jobs:
                   alt=re.search(r'\balt="([^"]*)"',tag)
                   assert src and alt,(kind,tag[:250])
                   print(kind,'existing image',src[1], 'alt',alt[1])
-                  assert image_path(src[1])==image_path(old),(kind,src[1])
                   assert 'https://link.amazon/B0giAlqY7' in card
+                  if src[1]==new:
+                      print(kind,'correct image already set; preserving card')
+                      continue
+                  assert image_path(src[1])==image_path(old),(kind,src[1])
+                  changed+=1
                   nt=tag[:src.start(1)]+new+tag[src.end(1):]
                   nt=re.sub(r'\balt="[^"]*"','alt="スクワット器具全体（提供写真を加工した参考画像。販売商品の仕様はAmazonでご確認ください）"',nt,count=1)
                   updated=card[:imgs[0].start()]+nt+card[imgs[0].end():]
                   assert updated.replace(nt,tag,1)==card
                   out=out[:m.start()]+updated+out[m.end():]
-              assert out.count(new)==s.count(new)+count
+              assert out.count(new)==s.count(new)+changed
+              for m in re.finditer(pattern,out,re.S):
+                  assert 'src="'+new+'"' in m.group()
               if kind=='home':
                   post=re.search(r'<a\b[^>]*\bid="hope-post-squat-investment-20261208"[^>]*>.*?</a>',s,re.S)
                   assert post and post.group() in out and 'eyecatch-gold-20261208.png' in post.group()
               Path(kind+'.after').write_bytes(out.encode())
-              print(kind,'only image src and alt replaced in',count,'product cards; existing article and affiliate unchanged')
+              print(kind,'only image src and alt replaced in',changed,'product cards; existing article and affiliate unchanged')
           PY
           stage=$(connect 'umask 077; mktemp -d /home/rakudadou/dazzix-card-photo.XXXXXXXX')
           case "$stage" in /home/rakudadou/dazzix-card-photo.*) ;; *) exit 1;; esac
