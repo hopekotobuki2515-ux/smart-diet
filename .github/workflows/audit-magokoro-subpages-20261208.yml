@@ -1,0 +1,45 @@
+name: Inspect historical LP source paths
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audit-magokoro-subpages-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Read-only LP template discovery
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          for u in 'https://rakudadou719.web.fc2.com/magokoro-14set/' 'https://rakudadou719.web.fc2.com/magokoro-bento/' 'https://magokoro-bento-guide.vc6qcrnycv.chatgpt.site/'; do
+            echo "CHECK $u"
+            curl -LsS --max-time 20 -A 'Mozilla/5.0' -w 'HTTP %{http_code}\n' "$u" -o lp.html || continue
+            python3 - <<'PY'
+          from pathlib import Path
+          import re
+          s=Path('lp.html').read_text(errors='replace')
+          print('LENGTH',len(s),'TITLE',re.findall(r'<title[^>]*>.*?</title>',s,re.S),'CSS',re.findall(r'<link[^>]*stylesheet[^>]*>',s,re.S))
+          if 'まごころ弁当' in s and len(s)<60000: print('HTML',s)
+          PY
+          done
