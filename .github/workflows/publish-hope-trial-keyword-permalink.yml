@@ -1,0 +1,240 @@
+name: Publish requested HOPE trial page keyword permalink
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-hope-trial-keyword-permalink.yml'
+permissions:
+  contents: read
+concurrency:
+  group: rakudadou-desktop-content
+  cancel-in-progress: false
+jobs:
+  sitemap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Require the existing Japanese public URLs to return HTTP 200 without redirect
+        run: |
+          python3 - <<'PY'
+          from urllib.request import urlopen, Request
+          from urllib.parse import quote, unquote
+          from concurrent.futures import ThreadPoolExecutor
+          base='https://www.rakudadou.jp/'
+          names=['体験トレーニング','加圧トレーニングの効果','パーソナルトレーニング料金','入会案内','よくある質問','トレーナー紹介']
+          def check(name):
+              u=base+'hope-mobile/'+quote(name)+'/'
+              for ua in ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1']:
+                  with urlopen(Request(u,headers={'User-Agent':ua}),timeout=20) as r:
+                      print('Preflight',u,r.status,r.geturl())
+                      assert r.status==200 and unquote(r.geturl())==unquote(u),(u,r.geturl())
+                      assert 'text/html' in r.headers.get('Content-Type','')
+                      assert 'noindex' not in r.headers.get('X-Robots-Tag','').lower()
+          with ThreadPoolExecutor(max_workers=6) as ex:list(ex.map(check,names))
+          PY
+      - name: Stage trial page URL, links, sitemap and exact redirects
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -eu
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
+          ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes -o StrictHostKeyChecking=yes "$SAKURA_USER@$SAKURA_HOST" sh -s -- "$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" <<'REMOTE'
+          set -eu
+          T=$(mktemp -d /home/rakudadou/hope-sitemap.XXXXXXXX)
+          trap 'rm -rf "$T"' EXIT
+          cat > "$T/publish.php" <<'PHP'
+          <?php
+          $root='/home/rakudadou/www';
+          $base='https://www.rakudadou.jp/';
+          $name='体験トレーニング';
+          $suffix='プール/ジム/スポーツクラブ/フィットネスクラブ/24時間/筋トレ/ダイエット';
+          $slug=$name.'/'.$suffix;
+          $oldurl=$base.'hope-mobile/'.rawurlencode($name).'/';
+          $newurl=$base.'hope-mobile/'.implode('/',array_map('rawurlencode',explode('/',$slug))).'/';
+          $old=[];$new=[];
+          function readChecked($root,$p){
+              $f=$root.'/'.$p;
+              if(!is_file($f)||is_link($f))throw new RuntimeException('Unexpected file '.$p);
+              $s=file_get_contents($f);if($s===false)throw new RuntimeException('Read failure '.$p);
+              return $s;
+          }
+          $trial='hope-mobile/'.$name.'/index.html';
+          if(file_exists($root.'/hope-mobile/'.$slug)||file_exists($root.'/hope-mobile/'.$name.'/.htaccess'))throw new RuntimeException('Unexpected route collision or nested rewrite file');
+          $pages=['hope-mobile/index.html',$trial,'taiken.htm','sitemap.xml'];
+          foreach(['加圧トレーニングの効果','パーソナルトレーニング料金','入会案内','よくある質問','トレーナー紹介'] as $n)$pages[]='hope-mobile/'.$n.'/index.html';
+          if(is_file($root.'/hope-mobile/sitemap.xml'))$pages[]='hope-mobile/sitemap.xml';
+          foreach($pages as $p){
+              $old[$p]=readChecked($root,$p);
+              $count=substr_count($old[$p],$oldurl);
+              if(in_array($p,['hope-mobile/index.html',$trial,'taiken.htm','sitemap.xml','hope-mobile/sitemap.xml'],true)&&$count<1)throw new RuntimeException('Expected existing trial URL not found: '.$p);
+              if(str_contains($old[$p],$newurl))throw new RuntimeException('New URL unexpectedly present: '.$p);
+              $n=str_replace($oldurl,$newurl,$old[$p]);
+              if(str_replace($newurl,$oldurl,$n)!==$old[$p])throw new RuntimeException('Unexpected URL replacement: '.$p);
+              if($p===$trial){
+                  if(!str_contains($old[$p],'<link rel="canonical" href="'.$oldurl.'">')||preg_match('~<base\b~i',$old[$p]))throw new RuntimeException('Unexpected trial metadata');
+                  // Rebase only existing relative resource paths from the original page directory.
+                  $n=preg_replace_callback('~<(?:a|img|source|script|link|iframe|video|audio|form)\b[^>]*>~i',function($m){
+                      return preg_replace_callback('~(\s+(?:href|src|srcset|poster|action)\s*=\s*)(["\x27])([^"\x27]*)\2~i',function($h){
+                          $v=$h[3];
+                          if($v===''||preg_match('~^(?:[a-z][a-z0-9+.-]*:|/|#|\?)~i',$v))return $h[0];
+                          if(str_starts_with($v,'../')&&!str_contains(substr($v,3),'../')&&!str_contains($v,','))return $h[1].$h[2].'/hope-mobile/'.substr($v,3).$h[2];
+                          throw new RuntimeException('Unexpected relative trial path: '.substr($v,0,150));
+                      },$m[0]);
+                  },$n);
+                  $n=preg_replace_callback('~url\(\s*(["\x27]?)(\.\./assets/[^)"\x27]+)\1\s*\)~i',fn($m)=>str_replace($m[2],'/hope-mobile/'.substr($m[2],3),$m[0]),$n);
+                  if($n===null||!str_contains($n,'href="#contact"')||!str_contains($n,'tel:0836398200'))throw new RuntimeException('Trial page validation failed');
+              }
+              $new[$p]=$n;
+              echo 'Trial URL replacements '.$p.' '.$count.PHP_EOL;
+          }
+          $host="RewriteCond %{HTTP_HOST} ^(?:www\\.)?rakudadou\\.jp(?::[0-9]+)?$ [NC]\n";
+          $p='.htaccess';$old[$p]=readChecked($root,$p);
+          $from='RewriteRule ^taiken\.htm$ '.$base.'hope-mobile/'.$name.'/ [R=301,L]';
+          $to='RewriteRule ^taiken\.htm$ '.$base.'hope-mobile/'.$slug.'/ [R=301,L]';
+          if(substr_count($old[$p],$from)!==1)throw new RuntimeException('Legacy trial redirect mismatch');
+          $new[$p]=str_replace($from,$to,$old[$p]);
+          $p='hope-mobile/.htaccess';$old[$p]=readChecked($root,$p);
+          $marker='# BEGIN HOPE extended trial permalink';
+          if(str_contains($old[$p],$marker))throw new RuntimeException('Duplicate trial routing');
+          $rules=$marker."\nRewriteEngine On\n";
+          $rules.=$host.'RewriteRule ^'.$name.'(?:/index\.html)?/?$ '.$base.'hope-mobile/'.$slug."/ [R=301,L]\n";
+          $rules.=$host.'RewriteRule ^'.$slug.'$ '.$base.'hope-mobile/'.$slug."/ [R=301,L]\n";
+          $rules.="RewriteCond %{HTTP_HOST} ^www\\.rakudadou\\.jp(?::[0-9]+)?$ [NC]\nRewriteCond %{HTTPS} =on\n";
+          $rules.='RewriteRule ^'.$slug.'/'.'$ '.$name.'/index.html [END]'."\n# END HOPE extended trial permalink\n\n";
+          $new[$p]=$rules.$old[$p];
+          foreach($new as $p=>$n)if($old[$p]===$n){unset($new[$p],$old[$p]);}
+          $backup='/home/rakudadou/hope-trial-keyword-permalink-'.$argv[1];
+          if(!preg_match('~^[a-f0-9]{40}-[0-9]+$~',$argv[1])||!mkdir($backup,0700))throw new RuntimeException('Backup failed');
+          $tmp=[];$done=[];
+          try{
+              foreach($new as $p=>$n){
+                  $f=$root.'/'.$p;
+                  if($old[$p]!==null){
+                      if(file_get_contents($f)!==$old[$p])throw new RuntimeException('Concurrent change');
+                      $b=$backup.'/'.$p;if(!is_dir(dirname($b))&&!mkdir(dirname($b),0700,true))throw new RuntimeException('Backup directory failed');
+                      if(file_put_contents($b,$old[$p])!==strlen($old[$p]))throw new RuntimeException('Backup write failed');
+                  }elseif(file_exists($f))throw new RuntimeException('New file exists');
+                  $t=tempnam(dirname($f),'hope-seo-stage-');$tmp[$p]=$t;
+                  if(!$t||file_put_contents($t,$n)!==strlen($n)||!chmod($t,0644))throw new RuntimeException('Stage failed '.$p);
+              }
+              foreach($new as $p=>$n){
+                  $f=$root.'/'.$p;
+                  if($old[$p]===null?file_exists($f):file_get_contents($f)!==$old[$p])throw new RuntimeException('Concurrent change '.$p);
+                  if(!rename($tmp[$p],$f))throw new RuntimeException('Publish failed '.$p);
+                  $done[]=$p;
+              }
+              foreach($new as $p=>$n)if(file_get_contents($root.'/'.$p)!==$n)throw new RuntimeException('Readback failed '.$p);
+              if(file_put_contents($backup.'/manifest.json',json_encode(array_map(fn($n)=>hash('sha256',$n),$new),JSON_THROW_ON_ERROR))===false)throw new RuntimeException('Manifest failed');
+          }catch(Throwable $e){
+              foreach($done as $p){if($old[$p]===null)unlink($root.'/'.$p);else{copy($backup.'/'.$p,$root.'/'.$p);chmod($root.'/'.$p,0644);}}
+              throw $e;
+          }finally{foreach($tmp as $t)if($t&&file_exists($t))unlink($t);}
+          echo 'PASS exact navigation and redirect edits only; private backups.',PHP_EOL;
+          PHP
+          php -l "$T/publish.php"
+          php -d display_errors=1 -d log_errors=0 "$T/publish.php" "$1"
+          REMOTE
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify trial canonical, old redirects, homepage, images and contact links
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from urllib.request import urlopen,Request,build_opener,HTTPRedirectHandler
+          from urllib.error import HTTPError
+          from urllib.parse import quote,unquote,urljoin
+          from html.parser import HTMLParser
+          import xml.etree.ElementTree as ET
+          base='https://www.rakudadou.jp/'
+          old=base+'hope-mobile/'+quote('体験トレーニング')+'/'
+          new=old+quote('プール/ジム/スポーツクラブ/フィットネスクラブ/24時間/筋トレ/ダイエット/',safe='/')
+          home=base+quote('宇部市/パーソナルジム/',safe='/')
+          ua=['Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1']
+          class P(HTMLParser):
+              def __init__(self):super().__init__();self.c=[];self.links=[]
+              def handle_starttag(self,t,a):
+                  a=dict(a)
+                  if t=='link' and a.get('rel')=='canonical':self.c.append(a.get('href'))
+                  if t=='a' and a.get('href'):self.links.append(a['href'])
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw):return None
+          def get(u,agent):
+              with urlopen(Request(u,headers={'User-Agent':agent,'Cache-Control':'no-cache'}),timeout=25) as r:
+                  assert r.status==200
+                  p=P();p.feed(r.read().decode('utf-8','replace'))
+                  return p,r.geturl()
+          for agent in ua:
+              p,u=get(new,agent)
+              assert unquote(u)==unquote(new) and p.c==[new],(u,p.c)
+              assert '#contact' in p.links and 'tel:0836398200' in p.links
+              p,u=get(base,agent)
+              assert unquote(u)==unquote(home) and p.c==[home]
+              assert new in p.links and old not in p.links
+              for src in [old,base+'taiken.htm',new.rstrip('/')]:
+                  try:
+                      build_opener(NoRedirect()).open(Request(src,headers={'User-Agent':agent}),timeout=20)
+                      raise AssertionError('Expected 301 '+src)
+                  except HTTPError as e:
+                      assert e.code==301 and unquote(urljoin(src,e.headers['Location']))==unquote(new),(src,e.code,e.headers.get('Location'))
+                  p,u=get(src,agent)
+                  assert unquote(u)==unquote(new)
+              print('PASS trial 200, homepage link, 3 legacy 301s, contact links',agent[:60])
+          for name in ['加圧トレーニングの効果','パーソナルトレーニング料金','入会案内','よくある質問','トレーナー紹介']:
+              url=base+'hope-mobile/'+quote(name)+'/'
+              p,u=get(url,ua[0])
+              assert p.c==[url] and unquote(u)==unquote(url)
+          for sitemap in ['sitemap.xml','hope-mobile/sitemap.xml']:
+              with urlopen(base+sitemap,timeout=20) as r: urls=[x.text for x in ET.fromstring(r.read()).findall('{*}url/{*}loc')]
+              assert urls.count(new)==1 and old not in urls and home in urls
+          print('PASS both sitemaps and other five canonical routes')
+          PY
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright'),assert=require('node:assert/strict');
+          (async()=>{
+            const b=await chromium.launch();
+            try{
+              const trial='https://www.rakudadou.jp/hope-mobile/'+['体験トレーニング','プール','ジム','スポーツクラブ','フィットネスクラブ','24時間','筋トレ','ダイエット'].map(encodeURIComponent).join('/')+'/';
+              for(const [width,height,mobile] of [[393,852,true],[1366,900,false]]){
+                const ctx=await b.newContext({viewport:{width,height},isMobile:mobile,hasTouch:mobile,serviceWorkers:'block'});
+                const p=await ctx.newPage();
+                await p.goto(trial,{waitUntil:'domcontentloaded'});
+                assert.equal(decodeURI(p.url()),decodeURI(trial));
+                const imgs=await p.locator('img').evaluateAll(es=>es.map(x=>x.currentSrc||x.src).filter(u=>u.startsWith(location.origin+'/hope-mobile/assets/')));
+                assert(imgs.length>0,'No local images');
+                const results=await p.evaluate(async urls=>Promise.all([...new Set(urls)].map(async u=>{const r=await fetch(u);return [u,r.status]})),imgs);
+                assert(results.every(x=>x[1]===200),JSON.stringify(results.filter(x=>x[1]!==200)));
+                await p.locator('img:visible').first().evaluate(x=>x.decode());
+                assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Horizontal overflow');
+                await p.locator('a[href="#contact"]:visible').first().click();
+                assert.equal(new URL(p.url()).hash,'#contact');
+                assert(await p.locator('a[href="tel:0836398200"]:visible').count()>0);
+                await ctx.close();
+                console.log('PASS trial browser viewport',width,'local images',results.length,'contact navigation');
+              }
+            }finally{await b.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node verify.cjs
+      - name: Restore prior files if any post-deployment check fails
+        if: failure()
+        env:
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -eu
+          test -f ~/.ssh/id_sakura || exit 0
+          ssh -i ~/.ssh/id_sakura -o BatchMode=yes -o StrictHostKeyChecking=yes "$SAKURA_USER@$SAKURA_HOST" sh -s -- "$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" <<'REMOTE'
+          set -eu
+          B="/home/rakudadou/hope-trial-keyword-permalink-$1"
+          test -f "$B/manifest.json" || exit 0
+          php -r '$b=$argv[1];$root="/home/rakudadou/www/";$m=json_decode(file_get_contents($b."/manifest.json"),true,512,JSON_THROW_ON_ERROR);foreach($m as $p=>$h){if(hash_file("sha256",$root.$p)!==$h)throw new RuntimeException("Concurrent change ".$p);}foreach(array_reverse(array_keys($m)) as $p){$t=tempnam(dirname($root.$p),"hope-rollback-");if(!copy($b."/".$p,$t)||!chmod($t,0644)||!rename($t,$root.$p))throw new RuntimeException("Rollback failed ".$p);}echo "ROLLBACK restored previous working homepage and metadata\n";' "$B"
+          REMOTE
