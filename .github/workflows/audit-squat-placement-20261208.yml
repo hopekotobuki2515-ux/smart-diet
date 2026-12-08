@@ -1,0 +1,61 @@
+name: Inspect product placement without writes
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audit-squat-placement-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Inspect public product cards and routing
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          connect 'sh -s' <<'REMOTE'
+          set -eu
+          cd /home/rakudadou/www
+          echo 'ROOT ROUTING'; cat .htaccess
+          echo 'KURASHI CATEGORIES'; find kurashi -maxdepth 2 -name index.html -print | grep -E '筋力|筋トレ|スクワット|トレーニング|^kurashi/index'
+          echo 'HOPE HOME'; ls -l hope-mobile/index.html index.html index.php 2>/dev/null || true
+          REMOTE
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > home.html
+          connect 'cat /home/rakudadou/www/kurashi/index.html' > kurashi.html
+          curl -fsSL --max-time 25 'https://www.rakudadou.jp/?placement-audit=1' -o public-home.html
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          from html.parser import HTMLParser
+          from urllib.parse import unquote
+          for fn in ('home.html','public-home.html','kurashi.html'):
+              s=Path(fn).read_text()
+              print('FILE',fn,'LENGTH',len(s))
+              class P(HTMLParser):
+                  def handle_starttag(self,t,attrs):
+                      a=dict(attrs)
+                      if t=='a' and any(k in unquote(a.get('href','')) for k in ('スクワット','筋トレ','筋力','kurashi','link.amazon','amazon.co.jp')):
+                          print('LINK',str(a)[:450])
+              P().feed(s)
+              for m in list(re.finditer(r'スクワット|シシースクワット|おすすめ商品',s))[:10]:
+                  print('MATCH',s[max(0,m.start()-500):m.end()+650])
+          PY
