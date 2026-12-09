@@ -1,0 +1,65 @@
+name: Verify all HOPE Blog public articles
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-all-hope-blog-indexing.yml']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check all published article URLs and sitemap
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          python3 - <<'PY'
+          import urllib.request, urllib.parse, xml.etree.ElementTree as ET, concurrent.futures, re
+          from html.parser import HTMLParser
+          base='https://www.rakudadou.jp/hope-blog/'
+          def get(url):
+              safe=urllib.parse.quote(url,safe=':/?&=%#')
+              return urllib.request.urlopen(urllib.request.Request(safe,headers={'User-Agent':'Mozilla/5.0'}),timeout=20)
+          class Meta(HTMLParser):
+              def __init__(self): super().__init__();self.directives=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if tag=='meta' and (a.get('name') or '').lower() in ('robots','googlebot'): self.directives.append(a.get('content') or '')
+          with get(base+'sitemaps.xml') as r:
+              root=ET.fromstring(r.read())
+          urls=[n.text for n in root.findall('.//{*}loc') if n.text]
+          assert urls and all(u.startswith(base) for u in urls), 'Sitemap origin mismatch'
+          articles=[u for u in urls if re.search(r'/blog-entry-\d+\.html$',u)]
+          assert len(articles)>100, 'Unexpectedly few published entries'
+          urls=list(dict.fromkeys(urls+[base+'blog-entry-57.html',base+'スクワット-自宅-家トレ-自宅トレ-ダイエット-おすすめ-補助台-シシースクワット/',base+'スクワット-苦手-フォーム-やり方/']))
+          def check(url):
+              try:
+                  with get(url) as r:
+                      m=Meta();m.feed(r.read().decode('utf-8',errors='replace'))
+                      d=m.directives+(r.headers.get_all('X-Robots-Tag') or [])
+                      bad=r.status!=200 or any(re.search(r'\b(noindex|none)\b',x,re.I) for x in d)
+                      return url,not bad,str(r.status)+' '+str(d)
+              except Exception as e: return url,False,str(e)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              results=list(pool.map(check,urls))
+          for u,ok,detail in results:
+              print('PASS' if ok else 'FAIL',u,detail)
+          bad=[u for u,ok,d in results if not ok]
+          print('PUBLISHED ARTICLES IN SITEMAP',len(articles),'TOTAL CHECKED',len(results),'FAIL',len(bad))
+          if bad: raise SystemExit(1)
+          PY
