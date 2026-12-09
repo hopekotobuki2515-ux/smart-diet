@@ -1,0 +1,120 @@
+name: Save approved MACOO article draft 124
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/save-approved-macoo-draft-124-20261209.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hope-blog-production-host
+  cancel-in-progress: false
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Save only the approved body to existing draft
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'sh -s' <<'REMOTE'
+          set -eu
+          D=/home/rakudadou/hope-blog-private/data
+          test -d "$D"
+          T=$(mktemp -d "$D/macoo-124-draft.XXXXXXXX")
+          trap 'rm -rf "$T"' EXIT
+          cat > "$T/update.php" <<'PHP_SCRIPT'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
+          $body=<<<'MACOO_BODY'
+          <p>せっかくの運動会。子どもの頑張る姿を残したくて、スマホを構えて一生懸命撮影する。見失わないように画面を追っているうちに、気づいたらゴールの瞬間まで画面越しに見ていた。そんなことはありませんか？</p>
+          <p>本当は、もっと拍手したい。大きな声で「頑張れ！」と応援したい。隣にいる家族と顔を見合わせて、一緒に喜びたい。</p>
+          <p>撮りたい場所が決まっている場面なら、スマホをスタンドに固定して撮影する方法があります。両手が空くだけで、子どもの姿を自分の目で見ながら応援する余裕が生まれます。</p>
+          <nav aria-label="目次"><p><strong>目次</strong></p><ol><li><a href="#section-1">子どもの頑張る姿を、ちゃんと残しておきたい</a></li><li><a href="#section-2">ゴールの瞬間、見ていたのはスマホの画面だった</a></li><li><a href="#section-3">本当は、もっと拍手して「頑張れ！」と声をかけたい</a></li><li><a href="#section-4">子どもが振り向いたときに、笑顔で手を振りたい</a></li><li><a href="#section-5">スマホをスタンドに固定すると、両手が空く</a></li><li><a href="#section-6">撮りたい場所にカメラを向けて、あとは子どもに目を向ける</a></li><li><a href="#section-7">少年野球やサッカーの試合でも、家族と一緒に喜べる</a></li><li><a href="#section-8">発表会では、演技を見届けてから思いきり拍手する</a></li><li><a href="#section-9">バッグに入れて持ち出せる、MACOOのスマホスタンド</a></li><li><a href="#section-10">思い出を残しながら、目の前の思い出も楽しもう</a></li></ol></nav>
+          <h2 id="section-1">1. 子どもの頑張る姿を、ちゃんと残しておきたい</h2>
+          <p>「今日のかけっこ、見ててね」。そんなふうに言われたら、走る姿を動画にも残しておきたくなりますよね。家に帰ってから本人と一緒に見返したり、当日来られなかった家族に見せたり。撮っておきたいと思うのには、一つひとつ理由があります。</p>
+          <p>いつもは恥ずかしがり屋の子が、大勢の前で腕を大きく振って踊る。去年は途中で立ち止まった子が、今年はゴールまで走り切る。親だからこそ分かる変化もあります。何気なく撮った短い動画が、あとから何度も見返す一本になることだってあります。</p>
+          <p>ただ、残したい気持ちが強い場面ほど、撮影する手にも力が入ります。ちゃんと画面に入っているか。ほかの子と見間違えていないか。撮りながら気にすることが増えて、顔を上げる余裕がなくなっていきます。</p>
+          <h2 id="section-2">2. ゴールの瞬間、見ていたのはスマホの画面だった</h2>
+          <p>かけっこのスタート前。子どもが何番目に走るかを確かめ、スマホを横にして録画を始める。走り出したら、画面の中で子どもを追いかける。ゴールの手前で手前の観客が立ち上がり、慌ててスマホを持ち上げる。そのときには、もう走り終わっています。</p>
+          <p>あとから動画を見れば、ゴールした場面はちゃんと映っている。それでも、撮っている間に気になっていたのは、子どもの表情より「ちゃんと撮れているかな」ということだったかもしれません。</p>
+          <p>画面を追い続ければ、走った姿は残せます。でも、ゴールした子どもがどんな顔でこちらを見たか、隣で家族がどんな声を上げたかまで覚えていたい日もあります。次の運動会では、ここぞという場面を一つだけ決めて、そこは顔を上げて見られる撮り方を選んでみませんか。</p>
+          <h2 id="section-3">3. 本当は、もっと拍手して「頑張れ！」と声をかけたい</h2>
+          <p>子どもが練習していたダンス。家で何度も見せてくれた振り付けが始まって、思わず隣の家族に「あそこ、毎日練習してたところ」と伝えたくなる。踊り終わったら、両手で思いきり拍手したい。運動会を楽しみにしていたのは、そんな瞬間を一緒に過ごしたかったからではないでしょうか。</p>
+          <p>ところが、スマホを両手で持っていると、拍手したいときにも録画を止めるか迷います。片手に持ち替えれば画面が揺れないか気になって、せっかくの拍手も遠慮がちになります。</p>
+          <p>そこで、踊る位置が決まっている演目では、先に撮影する範囲を決めておく。スマホを固定しておけば、途中で拍手したくなっても、持ち替えたり録画を切ったりする必要がありません。自分の目で見て、拍手したくなったらそのまま拍手できます。</p>
+          <h2 id="section-4">4. 子どもが振り向いたときに、笑顔で手を振りたい</h2>
+          <p>競技を終えた子どもが、観客席にいる家族を探すことがあります。「見てた？」とでも言いたそうにこちらを見つけて、ちょっと得意そうな顔をする。そのとき、すぐに目を合わせて手を振れたら、子どもにも「ちゃんと見てたよ」と伝わります。</p>
+          <p>子どもの運動会には、競技そのもののほかにも見ておきたい瞬間があります。出番の前に友だちと顔を見合わせて笑ったり、終わってからほっとした顔を見せたり。画面の中で一人を追いかけていると、その前後の様子までは目に入りづらくなります。</p>
+          <p>運動会のスマホ撮影で、すべての場面を同じ撮り方にする必要はありません。走る子どもを追うなら手持ちで。決まった場所で踊る演目ならスマホを固定して。場面ごとに使い分けると、「このときは一緒に楽しみたい」という気持ちを撮り方にも反映できます。</p>
+          <h2 id="section-5">5. スマホをスタンドに固定すると、両手が空く</h2>
+          <p>三脚や四脚のスマホスタンドが役に立つのは、子どもが映る範囲を先に決められる場面です。たとえば、決まった場所で踊るダンスや、ゴール付近を撮りたいかけっこ。スマホを固定し、画角を合わせて録画を始めれば、そこからはスマホを握り続けなくても撮れます。</p>
+          <p>両手が空くと、拍手をしたり、子どもに手を振ったりしやすくなります。隣で見ている家族と話すときも、画面を気にせず顔を向けられます。撮った映像は帰ってから見返せます。その場では、自分も応援に加われます。</p>
+          <p>風が強い日や、足元が平らでない場所、人が行き交う狭い場所では、固定撮影にこだわらず手持ちに切り替えましょう。会場によってはスタンドを使える場所が限られます。運動会の案内で撮影ルールを確認し、周りの人も見やすい場所で使ってください。</p>
+          <h2 id="section-6">6. 撮りたい場所にカメラを向けて、あとは子どもに目を向ける</h2>
+          <p>運動会でスマホを固定するときは、まず「どこで何が起きるか」を考えると準備しやすくなります。たとえば、ダンスなら子どもの立ち位置と移動する範囲。かけっこなら、残したいのはスタートなのか、ゴールなのか。撮りたい場面を先に決めておくと、カメラを向ける場所も決まります。</p>
+          <p>本番前に数秒だけ試し撮りをして、映像を見返してみてください。子どもが動いても画面に収まりそうか。前の人が立つと見えなくなりそうか。少し広めに映しておくと、決められた位置から多少動いても収まりやすくなります。</p>
+          <p>準備ができたら、録画が始まったことを確認して、顔を上げる。途中で気になったときに画面をちらっと見るくらいなら、目の前の演目も十分に楽しめます。最初から最後まで固定する必要はありません。一場面だけでも、この撮り方を試す価値があります。</p>
+          <h2 id="section-7">7. 少年野球やサッカーの試合でも、家族と一緒に喜べる</h2>
+          <p>少年野球の試合で、自分の子どもに打順が回ってくる。構えてからスイングするまでを残したい。でも、打った瞬間には「走れ！」と声もかけたい。打席付近を撮れる観戦場所なら、スマホを固定しておくことで、画面を追う手を止めて応援に集中できます。</p>
+          <p>サッカーなら、子どもが蹴るコーナーキックや、順番が決まっているPKなど、撮りたい場面と場所が先に分かるときに取り入れやすい方法です。プレーが広い範囲で続くときは、見たい場面に合わせて手持ちでカメラを向けるほうが撮りやすいこともあります。</p>
+          <p>練習を頑張ってきたことを知っているからこそ、一本打てたときや、思い切ってシュートを打てたときは、隣にいる家族とも一緒に喜びたくなります。試合の中で一番楽しみにしている場面こそ、どう応援したいかまで考えて撮り方を選んでみてください。</p>
+          <h2 id="section-8">8. 発表会では、演技を見届けてから思いきり拍手する</h2>
+          <p>ピアノの発表会で、緊張した表情の子どもが椅子に座る。最後の音を弾き終えて、客席に向かってお辞儀をする。短い出番の中にも、親として見届けたい場面がいくつもあります。</p>
+          <p>撮影が許可されていて、席から舞台全体を映せるなら、演奏前にスマホの向きを合わせておく方法があります。手元のアップを狙うより、弾いている姿からお辞儀まで入るよう、少し広めに構図を取ると、席に座ったまま演奏を聴きやすくなります。</p>
+          <p>舞台が終わったら、周りの人と一緒に拍手する。帰ってから動画を見返すと、「ここ、家でも毎日練習していたね」と子どもと話ができます。発表会の撮影や機材の使用ルールは会場ごとに違うので、案内に従ってください。撮影できる日には、家で見返す楽しみと、客席で見届ける時間の両方を大切にしたいですね。</p>
+          <h2 id="section-9">9. バッグに入れて持ち出せる、MACOOのスマホスタンド</h2>
+          <p>運動会の日は、飲み物やタオル、敷物などで荷物が増えます。撮影のために大きな三脚まで持っていくのは気が進まない。そんなときに候補になるのが、折りたたみ式のMACOO四脚スマホスタンドです。</p>
+          <p>収納時は約17.5cm。普段のバッグに入れて持ち歩きやすいサイズで、必要な場面で脚を開いて使えます。ずっと設置しておくというより、ダンスや発表会など、撮る位置を決められる出番だけ取り出して使うイメージです。</p>
+          <p>選ぶときに気にしてほしいのは、今使っているスマホをケース付きで固定できるか、観覧する位置から撮りたい範囲にカメラを向けられるかということです。商品紹介ページの実物動画では、折りたたんだ状態から立てるまでの動きを見られます。自分のバッグや当日の席を思い浮かべながら見ると、使う場面を想像しやすくなります。</p>
+          <h2 id="section-10">10. 思い出を残しながら、目の前の思い出も楽しもう</h2>
+          <p>次の運動会で、子どもがゴールに向かって走ってくる。その姿を、自分の目で見ながら「頑張れ！」と声をかける。走り終えた子がこちらを見たら、両手を上げて拍手する。家に帰ったら、一緒に動画を見て「あのとき応援の声、聞こえた？」と話す。</p>
+          <p>一度きりの場面だから撮っておきたいし、一度きりの場面だから自分の目で見たい。どちらも、子どもの頑張りを大切に思うからこそです。撮りたい範囲を決められるときは、スマホを固定するだけで、その両方をかなえやすくなります。</p>
+          <p>最初に考えるのは、次の運動会や試合で、自分が一番楽しみにしている場面です。その場面でカメラを置けそうなら、スタンドがどう役立つか、実際の立て方を見てみてください。</p>
+          <p><strong>思い出を残すために、目の前の思い出を楽しむことを諦めない。</strong></p>
+          <p><strong>MACOOの立て方と収納サイズを実物動画で見る</strong></p>
+          MACOO_BODY;
+          if(substr_count($body,'<h2 id="section-')!==10||substr_count($body,'href="#section-')!==10||stripos($body,'<img')!==false)throw new RuntimeException('Body verification failed');
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $rows=loadj('articles.json');$before=$rows;
+           $keys=array_keys(array_filter($rows,fn($r)=>(int)$r['id']===124));
+           if(count($keys)!==1)throw new RuntimeException('Article ID mismatch');
+           $k=$keys[0];$row=$rows[$k];
+           if($row['title']!=='子どもの運動会、スマホの画面越しに見ていませんか？'||$row['status']!=='draft')throw new RuntimeException('Draft title/status mismatch');
+           if(trim($row['more']??'')!=='')throw new RuntimeException('Existing continuation needs review');
+           $old=$row['body']??'';
+           if(preg_match('~<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>\s*(?:<strong>)?MACOOの立て方と収納サイズを実物動画で見る(?:</strong>)?\s*</a>~u',$old,$m)){
+            if(!preg_match('~^https://(?:www\.rakudadou\.jp|rakudadou\.sakura\.ne\.jp)/[^\s"<>]+$~u',$m[1]))throw new RuntimeException('Existing CTA destination needs review');
+            $cta='<a href="'.htmlspecialchars(html_entity_decode($m[1],ENT_QUOTES,'UTF-8'),ENT_QUOTES,'UTF-8').'">MACOOの立て方と収納サイズを実物動画で見る</a>';
+            $body=str_replace('<strong>MACOOの立て方と収納サイズを実物動画で見る</strong>',$cta,$body);
+           }
+           $row['body']=$body;
+           $rows[$k]=$row;
+           if($before!==$rows){
+            $backup=tempnam(DATA,'before-macoo-124-');if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600))throw new RuntimeException('Backup failed');
+            try{writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new RuntimeException('Readback mismatch');}catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           }
+           echo 'PASS draft 124: exact approved text and 10 TOC links; no body images; all other article fields and other articles unchanged'.PHP_EOL;
+           echo 'DRAFT STATUS: '.$row['status'].PHP_EOL;
+           echo 'Existing eyecatch: '.(!empty($row['eyecatch'])||!empty($row['image'])?'present':'absent').PHP_EOL;
+           echo 'CTA link: '.(isset($cta)?'preserved':'unconfirmed').PHP_EOL;
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          
+          PHP_SCRIPT
+          php -l "$T/update.php"
+          php "$T/update.php"
+          REMOTE
