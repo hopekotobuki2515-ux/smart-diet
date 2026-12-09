@@ -1,0 +1,61 @@
+name: Diagnose HOPE Blog public indexing
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/diagnose-hope-blog-indexing.yml']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read public indexing directives and locate their source
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          python3 - <<'PY'
+          import urllib.parse, subprocess, re
+          from html.parser import HTMLParser
+          class Meta(HTMLParser):
+              def handle_starttag(self, tag, attrs):
+                  a=dict(attrs)
+                  if tag=='meta' and a.get('name','').lower() in ('robots','googlebot'):
+                      print('META',a)
+          base='https://www.rakudadou.jp/hope-blog/'
+          for p in ('','blog-entry-122.html','スクワット-自宅-家トレ-自宅トレ-ダイエット-おすすめ-補助台-シシースクワット/','スクワット-苦手-フォーム-やり方/'):
+              url=base+urllib.parse.quote(p)
+              print('URL',url,flush=True)
+              r=subprocess.run(['curl','-sSL','--max-time','20','-D','headers','-o','body','-w','%{http_code} %{url_effective}',url],capture_output=True,text=True)
+              print(r.stdout,r.stderr)
+              if r.returncode==0:
+                  print('\n'.join(x for x in open('headers') if x.lower().startswith(('http/','x-robots-tag:','location:'))))
+                  Meta().feed(open('body',encoding='utf-8',errors='replace').read())
+          PY
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'sh -s' <<'REMOTE'
+          set -eu
+          root=/home/rakudadou/www/hope-blog
+          private=/home/rakudadou/hope-blog-private
+          ls -ld "$root" "$private"
+          find "$root" "$private" -maxdepth 3 -type f \( -name '*.php' -o -name '*.html' -o -name '.htaccess' \) ! -path '*/backup*' -exec grep -il 'noindex' {} + | head -120
+          for f in "$root/.htaccess" "$root/index.php" "$root/blog-entry-122.html" "$private/data/home-page.php"; do
+            if test -f "$f"; then
+              printf '\nFILE %s\n' "$f"
+              grep -inE 'noindex|robots|RewriteRule|require|include' "$f" | cut -c1-240 | head -35 || true
+            fi
+          done
+          REMOTE
