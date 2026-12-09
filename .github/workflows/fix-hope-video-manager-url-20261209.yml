@@ -1,0 +1,76 @@
+name: Fix HOPE video manager invalid URL without changing existing pages
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fix-hope-video-manager-url-20261209.yml']
+permissions:
+  contents: read
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Test and deploy minimal URL validation fix
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          root=/home/rakudadou/www/hope-blog/page-video-ui
+          connect "cat '$root/render.mjs'" > render.mjs
+          connect "cat '$root/placement.mjs'" > placement.mjs
+          echo '8623ad49921522a73fd529758f02090786d99c915c358d7eb9ab169b84f17f9a  render.mjs' | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('render.mjs')
+          s=p.read_text()
+          old='    const page = new URL(url);'
+          new='    let page;\n    try { page = new URL(typeof url === "string" ? url.trim() : ""); } catch { return null; }\n    if (page.protocol !== "https:" && page.protocol !== "http:") return null;'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PY
+          node --check render.mjs
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {pageVideoIdentity as id} from './render.mjs';
+          for (const s of ['', ' ', 'not-a-url', '/index.html', undefined, 'javascript:alert(1)', 'ftp://www.rakudadou.jp/', 'https://example.com/']) assert.equal(id(s),null);
+          assert.deepEqual(id('https://www.rakudadou.jp/'),{site:'hope',page:'/'});
+          assert.deepEqual(id(' https://www.rakudadou.jp/index.html '),{site:'hope',page:'/index.html'});
+          assert.deepEqual(id('https://rakudadou.sakura.ne.jp/kurashi/video-check-7f31.html'),{site:'kurashi',page:'/kurashi/video-check-7f31.html'});
+          assert.equal(id('https://www.rakudadou.jp/hope-blog/'),null);
+          console.log('URL regression tests passed');
+          JS
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-video-fix.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-video-fix.*) ;; *) exit 1 ;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1 ;; esac
+          connect "cat > '$stage/render.mjs'" < render.mjs
+          expected=$(sha256sum render.mjs | cut -d' ' -f1)
+          {
+            printf 'stage=%s\nexpected=%s\n' "$stage" "$expected"
+            cat <<'REMOTE'
+          set -eu
+          root=/home/rakudadou/www/hope-blog/page-video-ui
+          target="$root/render.mjs"
+          test -f "$target" && test ! -L "$target"
+          test "$(sha256 -q "$target")" = 8623ad49921522a73fd529758f02090786d99c915c358d7eb9ab169b84f17f9a
+          test "$(sha256 -q "$stage/render.mjs")" = "$expected"
+          cp -p "$target" "$stage/render.original.mjs"
+          chmod 644 "$stage/render.mjs"
+          mv "$stage/render.mjs" "$target"
+          test "$(sha256 -q "$target")" = "$expected"
+          echo "Verified deployed module. Backup: $stage/render.original.mjs"
+          REMOTE
+          } | connect 'sh -s'
+          curl -fsSL --max-time 25 "https://www.rakudadou.jp/hope-blog/page-video-ui/render.mjs?v=${GITHUB_SHA}" > live.mjs
+          cmp render.mjs live.mjs
+          echo 'Public module verified'
+          rm -f hope_key
