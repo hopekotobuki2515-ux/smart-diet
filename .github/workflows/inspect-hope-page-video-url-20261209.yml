@@ -1,0 +1,46 @@
+name: Inspect current HOPE page video URL handling
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-hope-page-video-url-20261209.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read only the current URL constructor expressions
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'test -f /home/rakudadou/www/hope-blog/video-manager.php && cat /home/rakudadou/www/hope-blog/video-manager.php' > manager.php
+          python3 - <<'PY'
+          import re, hashlib
+          from pathlib import Path
+          p = Path('manager.php')
+          data = p.read_bytes()
+          text = data.decode('utf-8')
+          print('Manager SHA256:', hashlib.sha256(data).hexdigest())
+          for i,line in enumerate(text.splitlines(), 1):
+              for m in re.finditer(r'\bnew\s+URL\s*\(([^;\n]{1,160}?)\)',line):
+                  expr=m.group(1)
+                  if re.fullmatch(r'[\w\s.$,()\[\]\-+]+',expr) and not re.search(r'password|secret|token|credential|key',expr,re.I):
+                      print('URL constructor line',i,':',m.group(0))
+                  else:
+                      print('URL constructor line',i,': expression withheld')
+          print('Relative URL construction count:', len(re.findall(r'\bnew\s+URL\s*\(',text)))
+          PY
+          rm -f manager.php hope_key
