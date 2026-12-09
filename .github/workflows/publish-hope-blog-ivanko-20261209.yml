@@ -1,0 +1,71 @@
+name: Publish IVANKO video to HOPE Blog
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-blog-ivanko-20261209.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and publish only the approved MP4
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$(find "$GITHUB_WORKSPACE/hope-blog-media/ivanko-20261209" -maxdepth 1 -name 'part-*.b64' | wc -l)" -eq 12
+          cat "$GITHUB_WORKSPACE"/hope-blog-media/ivanko-20261209/part-*.b64 | base64 --decode > ivanko-video.mp4
+          test "$(wc -c < ivanko-video.mp4)" -eq 8839096
+          echo 'dee79a70a99af407606e8ba486d1a0e1739480d214adc774e9cf3bea36083e3c  ivanko-video.mp4' | sha256sum -c -
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-ivanko-video.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-ivanko-video.*) ;; *) exit 1 ;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1 ;; esac
+          connect "cat > '$stage/ivanko-video.mp4'" < ivanko-video.mp4
+          {
+            printf 'stage=%s\n' "$stage"
+            cat <<'REMOTE'
+          set -eu
+          root=/home/rakudadou/www/hope-blog
+          test -d "$root" && test ! -L "$root"
+          expected=dee79a70a99af407606e8ba486d1a0e1739480d214adc774e9cf3bea36083e3c
+          test "$(sha256 -q "$stage/ivanko-video.mp4")" = "$expected"
+          target="$root/ivanko-video-20261209.mp4"
+          test ! -L "$target"
+          if test -e "$target"; then
+            test -f "$target" && test "$(sha256 -q "$target")" = "$expected"
+          else
+            chmod 644 "$stage/ivanko-video.mp4"
+            ln "$stage/ivanko-video.mp4" "$target"
+          fi
+          test "$(sha256 -q "$target")" = "$expected"
+          rm "$stage/ivanko-video.mp4"
+          rmdir "$stage"
+          REMOTE
+          } | connect 'sh -s'
+          url=https://www.rakudadou.jp/hope-blog/ivanko-video-20261209.mp4
+          curl -fsSL --max-time 45 -D headers.txt "$url" -o video-live.mp4
+          cmp ivanko-video.mp4 video-live.mp4
+          grep -iE '^content-type:[[:space:]]*video/mp4' headers.txt
+          code=$(curl -fsSL --max-time 20 -H 'Range: bytes=0-1023' -o range.bin -w '%{http_code}' "$url")
+          test "$code" = 206 && test "$(wc -c < range.bin)" = 1024
+          echo "PUBLISHED AND VERIFIED: $url"
