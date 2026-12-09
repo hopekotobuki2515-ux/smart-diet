@@ -23,8 +23,9 @@ jobs:
           umask 077
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
-          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'cat /home/rakudadou/www/hope-blog/page-video-ui/admin.mjs' > admin.mjs
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'cat /home/rakudadou/www/hope-blog/page-video-ui/render.mjs' > admin.mjs
           node --check admin.mjs
           sha256sum admin.mjs
           cat admin.mjs
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'cat /home/rakudadou/www/hope-blog/video-manager.php' | grep -E 'name="page"|<option|<datalist'
           rm -f hope_key
