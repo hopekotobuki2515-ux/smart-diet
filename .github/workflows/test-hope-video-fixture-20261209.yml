@@ -1,0 +1,46 @@
+name: Test live HOPE page video rendering on isolated fixture
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/test-hope-video-fixture-20261209.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test server mapping and temporary page rendering with cleanup
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'which php'
+          connect 'php -v' | head -1
+          cat > check.php <<'PHP'
+          <?php
+          define('PAGE_VIDEO_DEFINITIONS_ONLY', true);
+          require '/home/rakudadou/www/hope-blog/page-videos.php';
+          $html = videoPublicStructure('hope', '/');
+          try {
+              $p = videoPublicationFile('hope', $html);
+              echo "Homepage match: " . basename($p) . "\n";
+              echo "Homepage writable: " . (is_writable($p) && is_writable(dirname($p)) ? "yes" : "no") . "\n";
+          } catch (Throwable $e) {
+              echo "Homepage mapping failed: " . $e->getMessage() . "\n";
+          }
+          echo "Storage writable: " . (is_dir('/home/rakudadou/www/page-videos') && is_writable('/home/rakudadou/www/page-videos') && is_writable(DATA) ? "yes" : "no") . "\n";
+          PHP
+          connect 'php' < check.php
+          connect 'cat /home/rakudadou/www/hope-blog/page-videos.php' > endpoint.php
+          sed -n '36,93p;94,125p;174,245p' endpoint.php | grep -viE 'password|secret|token|credential|cookie|api.?key|session|admin_hash|bearer' || true
+          rm -f hope_key endpoint.php
