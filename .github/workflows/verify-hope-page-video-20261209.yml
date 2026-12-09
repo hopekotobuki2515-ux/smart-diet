@@ -1,0 +1,45 @@
+name: Verify HOPE page video publication path
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-hope-page-video-20261209.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Inspect existing publishing implementation and public page wiring
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-blog/page-videos.php' > endpoint.php
+          connect 'cat /home/rakudadou/www/hope-blog/page-video-ui/placement.mjs' > placement.mjs
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          for i,l in enumerate(Path('endpoint.php').read_text().splitlines(),1):
+              if re.search(r'password|secret|token|credential|cookie|api.?key|session|auth|bearer',l,re.I): continue
+              if re.search(r'function |require|include|\$_(?:GET|POST|FILES)|structure|anchor|video|json|site|page|root|storage|realpath|path|file',l,re.I) and len(l)<300 and not re.search(r'[A-Za-z0-9+/]{40,}',l): print(i,l)
+          PY
+          cat placement.mjs
+          curl -fsSL --max-time 20 https://www.rakudadou.jp/ -o home.html
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          s=Path('home.html').read_text()
+          print('Homepage module references:', re.findall(r'<script[^>]*src=["\x27]([^"\x27]*page-video[^"\x27]*)',s,re.I))
+          PY
+          curl -fsSL --max-time 20 'https://www.rakudadou.jp/hope-blog/page-videos.php?site=hope&page=%2F' | python3 -c 'import json,sys; d=json.load(sys.stdin); print("Public homepage video API:",list(d.keys()), "videos:",len(d.get("videos",[])))'
+          rm -f hope_key endpoint.php
