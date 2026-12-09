@@ -1,0 +1,90 @@
+name: Verify actual MP4 registration in isolated PHP environment
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-hope-video-upload-isolated-20261209.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Execute real multipart upload and verify files and metadata
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          mkdir -p fixture/www/hope-blog fixture/www/hope-mobile fixture/www/page-videos fixture/data
+          connect 'cat /home/rakudadou/www/hope-blog/page-videos.php' > fixture/www/hope-blog/page-videos.php
+          rm -f hope_key
+          curl -fsSL --max-time 30 https://www.rakudadou.jp/hope-blog/ivanko-video-20261209.mp4 > sample.mp4
+          echo 'dee79a70a99af407606e8ba486d1a0e1739480d214adc774e9cf3bea36083e3c  sample.mp4' | sha256sum -c -
+          printf '%s\n' '<!doctype html><html><body><main><h1>Upload fixture</h1><p>Preserved content</p></main></body></html>' > fixture/www/hope-mobile/index.html
+          cp fixture/www/hope-mobile/index.html original.html
+          cat > fixture/www/hope-blog/common.php <<'PHP'
+          <?php
+          define('DATA', dirname(__DIR__,2).'/data/');
+          function loadj($key) { return json_decode(file_get_contents(DATA.$key),true,512,JSON_THROW_ON_ERROR); }
+          PHP
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('fixture/www/hope-blog/page-videos.php')
+          s=p.read_text()
+          start=s.index('function videoRequireAdmin(')
+          end=s.index('function videoStoreFile(',start)
+          s=s[:start]+'''function videoRequireAdmin(bool $checkCsrf): void
+          {
+              $key=getenv('FIXTURE_TOKEN');
+              if (!$key || !hash_equals($key, $_SERVER['HTTP_X_TEST_TOKEN'] ?? '')) videoReply(['error'=>'Fixture unauthorized'],403);
+          }
+
+          '''+s[end:]
+          old="$origin = $site === 'kurashi' ? 'https://rakudadou.sakura.ne.jp' : 'https://www.rakudadou.jp';"
+          assert s.count(old)==1
+          s=s.replace(old,"$origin = 'http://127.0.0.1:18081';")
+          p.write_text(s)
+          PY
+          php -l fixture/www/hope-blog/page-videos.php
+          export FIXTURE_TOKEN=$(openssl rand -hex 24)
+          php -S 127.0.0.1:18081 -t fixture/www/hope-mobile > static.log 2>&1 &
+          p1=$!
+          php -d upload_max_filesize=32M -d post_max_size=40M -S 127.0.0.1:18080 -t fixture/www > api.log 2>&1 &
+          p2=$!
+          trap 'kill "$p1" "$p2" 2>/dev/null || true' EXIT
+          for n in $(seq 1 20); do if curl -fsS http://127.0.0.1:18081/ >/dev/null && curl -fsS 'http://127.0.0.1:18080/hope-blog/page-videos.php?site=hope&page=%2F' >/dev/null; then break; fi; sleep 1; done
+          api=http://127.0.0.1:18080/hope-blog/page-videos.php
+          code=$(curl -sS -o denied.json -w '%{http_code}' -F site=hope -F page=/ -F 'anchor={"edge":"end"}' -F video=@sample.mp4 "$api")
+          test "$code" = 403
+          code=$(curl -sS -o registered.json -w '%{http_code}' -H "X-Test-Token: $FIXTURE_TOKEN" -F site=hope -F page=/ -F 'anchor={"edge":"end"}' -F video=@sample.mp4 "$api")
+          if test "$code" != 201; then cat registered.json; tail -20 api.log; exit 1; fi
+          curl -fsS "$api?site=hope&page=%2F" > public.json
+          python3 - <<'PY'
+          import json,re
+          from pathlib import Path
+          entry=json.loads(Path('registered.json').read_text())['video']
+          assert json.loads(Path('public.json').read_text())['videos']==[entry]
+          assert entry['anchor']=={'edge':'end'}
+          assert re.fullmatch(r'/page-videos/[0-9a-f]{48}\.mp4',entry['src'])
+          movie=Path('fixture/www'+entry['src'])
+          assert movie.read_bytes()==Path('sample.mp4').read_bytes()
+          old=Path('original.html').read_bytes()
+          new=Path('fixture/www/hope-mobile/index.html').read_bytes()
+          loader=b'<script type="module" src="/hope-blog/page-video-ui/render.mjs"></script>\n'
+          assert new.count(loader)==1 and new.replace(loader,b'')==old
+          print('Multipart upload, stored MP4, public API, exact HTML preservation: PASS')
+          Path('media-path').write_text(entry['src'])
+          PY
+          curl -fsS "http://127.0.0.1:18080$(cat media-path)" -o downloaded.mp4
+          cmp sample.mp4 downloaded.mp4
+          echo 'HTTP video delivery: PASS'
+          echo 'Production authentication not exercised; test-only authentication used in local clone. No production writes.'
