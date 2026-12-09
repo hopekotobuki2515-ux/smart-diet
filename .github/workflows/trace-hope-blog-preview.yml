@@ -1,0 +1,45 @@
+name: Trace HOPE Blog runtime preview flag
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/trace-hope-blog-preview.yml']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read public indexing directives and locate their source
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'sh -s' <<'REMOTE'
+          set -eu
+          root=/home/rakudadou/www/hope-blog
+          private=/home/rakudadou/hope-blog-private
+          echo INDEX
+          sed -n '1,15p' "$root/index.php" | cut -c1-1800
+          echo COMMON
+          grep -inE 'require|include|config|preview|function|define' "$root/common.php" | cut -c1-600 | head -35
+          echo PRIVATE_PHP
+          find "$private" -maxdepth 2 -type f -name '*.php' -print
+          echo PREVIEW_REFERENCES
+          find "$root" "$private" -maxdepth 2 -type f -name '*.php' -exec grep -il 'preview' {} + | head -40
+          echo CONFIG_VALUE
+          grep -oE '"preview"[[:space:]]*:[[:space:]]*(true|false)' "$private/data/config.json"
+          REMOTE
