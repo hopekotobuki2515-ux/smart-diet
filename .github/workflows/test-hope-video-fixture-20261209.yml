@@ -28,22 +28,18 @@ jobs:
           connect 'php -v' | head -1
           cat > check.php <<'PHP'
           <?php
-          define('PAGE_VIDEO_DEFINITIONS_ONLY', true);
-          require '/home/rakudadou/www/hope-blog/page-videos.php';
-          $html = videoPublicStructure('hope', '/');
-          try {
-              $p = videoPublicationFile('hope', $html);
-              echo "Homepage match: " . basename($p) . "\n";
-              echo "Homepage writable: " . (is_writable($p) && is_writable(dirname($p)) ? "yes" : "no") . "\n";
-          } catch (Throwable $e) {
-              echo "Homepage mapping failed: " . $e->getMessage() . "\n";
+          foreach (['https://www.rakudadou.jp/', 'https://rakudadou.sakura.ne.jp/kurashi/video-check-7f31.html'] as $url) {
+              $c=stream_context_create(['http'=>['timeout'=>10,'follow_location'=>0,'header'=>"Accept: text/html\r\n"]]);
+              $s=@fopen($url,'rb',false,$c);
+              echo "URL $url\n";
+              if (!$s) {echo "open failed\n"; continue;}
+              $m=stream_get_meta_data($s);
+              foreach(($m['wrapper_data']??[]) as $h) if(preg_match('~^(HTTP/|content-type:|location:)~i',$h)) echo "$h\n";
+              $body=stream_get_contents($s); fclose($s);
+              echo "bytes ".strlen($body)." sha256 ".hash('sha256',$body)."\n";
           }
-          echo "Storage writable: " . (is_dir('/home/rakudadou/www/page-videos') && is_writable('/home/rakudadou/www/page-videos') && is_writable(DATA) ? "yes" : "no") . "\n";
           PHP
-          connect 'php -d display_errors=stderr -d log_errors=0' < check.php || true
-          connect 'cat /home/rakudadou/www/hope-blog/page-videos.php' > endpoint.php
-          sed -n '36,55p;68,173p;174,245p' endpoint.php | grep -viE 'password|secret|token|credential|cookie|api.?key|session|admin_hash|bearer' || true
-          curl -fsSL --max-time 20 https://www.rakudadou.jp/ -o home.html
-          sha256sum home.html
-          connect 'find /home/rakudadou/www/hope-mobile -maxdepth 2 -name index.html -type f -exec sha256 {} \;'
+          connect 'php -d display_errors=stderr' < check.php
+          curl -fsSL -D home.headers --max-time 20 https://www.rakudadou.jp/ -o home.html
+          grep -iE '^(HTTP/|content-type:|location:)' home.headers
           rm -f hope_key endpoint.php
