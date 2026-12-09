@@ -1,0 +1,97 @@
+name: Fix HOPE homepage canonical URL and verify page mapping
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fix-hope-video-canonical-20261209.yml']
+permissions:
+  contents: read
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Verify canonical homepage and deploy minimal alias correction
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          canonical=$(curl -fsSL --max-time 25 -o homepage.html -w '%{url_effective}' https://www.rakudadou.jp/)
+          export canonical
+          python3 - <<'PY'
+          import os, urllib.parse
+          p=urllib.parse.urlsplit(os.environ['canonical'])
+          assert p.scheme=='https' and p.netloc=='www.rakudadou.jp'
+          assert urllib.parse.unquote(p.path)=='/宇部市/パーソナルジム/' and not p.query and not p.fragment
+          print('Canonical homepage confirmed')
+          PY
+          cat > check.php <<'PHP'
+          <?php
+          define('PAGE_VIDEO_DEFINITIONS_ONLY', true);
+          require '/home/rakudadou/www/hope-blog/page-videos.php';
+          $path='/宇部市/パーソナルジム/';
+          $html=videoPublicStructure('hope',$path);
+          $p=videoPublicationFile('hope',$html);
+          if ($p !== '/home/rakudadou/www/hope-mobile/index.html') throw new RuntimeException('Unexpected homepage mapping');
+          if (!is_writable($p) || !is_writable(dirname($p)) || !is_writable(DATA) || !is_writable('/home/rakudadou/www/page-videos')) throw new RuntimeException('Storage not writable');
+          echo "Canonical homepage mapping and storage verified\n";
+          PHP
+          connect 'php -d display_errors=stderr -d log_errors=0' < check.php
+          root=/home/rakudadou/www/hope-blog/page-video-ui
+          connect "cat '$root/render.mjs'" > render.mjs
+          connect "cat '$root/placement.mjs'" > placement.mjs
+          original=$(sha256sum render.mjs | cut -d' ' -f1)
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('render.mjs')
+          s=p.read_text()
+          old="return { site: 'hope', page: page.pathname };"
+          new="return { site: 'hope', page: page.pathname === '/' ? '/宇部市/パーソナルジム/' : page.pathname };"
+          assert s.count(old)==1 and 'catch { return null; }' in s
+          p.write_text(s.replace(old,new))
+          PY
+          node --check render.mjs
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {pageVideoIdentity as id} from './render.mjs';
+          const canonical='/宇部市/パーソナルジム/';
+          assert.equal(decodeURI(id('https://www.rakudadou.jp/').page),canonical);
+          assert.equal(decodeURI(id('https://www.rakudadou.jp/'+encodeURI(canonical.slice(1))).page),canonical);
+          assert.equal(id('https://www.rakudadou.jp/hope-blog/'),null);
+          assert.equal(id(''),null);
+          assert.deepEqual(id('https://rakudadou.sakura.ne.jp/kurashi/video-check-7f31.html'),{site:'kurashi',page:'/kurashi/video-check-7f31.html'});
+          console.log('Canonical URL regression tests passed');
+          JS
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-video-canonical.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-video-canonical.*) ;; *) exit 1 ;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1 ;; esac
+          connect "cat > '$stage/render.mjs'" < render.mjs
+          expected=$(sha256sum render.mjs | cut -d' ' -f1)
+          {
+            printf 'stage=%s\nexpected=%s\noriginal=%s\n' "$stage" "$expected" "$original"
+            cat <<'REMOTE'
+          set -eu
+          target=/home/rakudadou/www/hope-blog/page-video-ui/render.mjs
+          test -f "$target" && test ! -L "$target"
+          test "$(sha256 -q "$target")" = "$original"
+          test "$(sha256 -q "$stage/render.mjs")" = "$expected"
+          cp -p "$target" "$stage/render.original.mjs"
+          chmod 644 "$stage/render.mjs"
+          mv "$stage/render.mjs" "$target"
+          test "$(sha256 -q "$target")" = "$expected"
+          REMOTE
+          } | connect 'sh -s'
+          curl -fsSL --max-time 20 "https://www.rakudadou.jp/hope-blog/page-video-ui/render.mjs?v=${GITHUB_SHA}" > live.mjs
+          cmp render.mjs live.mjs
+          curl -fsSL --max-time 20 --get --data-urlencode 'site=hope' --data-urlencode 'page=/宇部市/パーソナルジム/' https://www.rakudadou.jp/hope-blog/page-videos.php | python3 -c 'import json,sys;d=json.load(sys.stdin);assert isinstance(d["videos"],list);print("Canonical video API verified")'
+          echo 'Public module and canonical routing verified'
+          rm -f hope_key
