@@ -1,0 +1,81 @@
+name: Enable HOPE Blog production indexing
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/enable-hope-blog-indexing.yml']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Disable confirmed preview flag and verify public pages
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'sh -s' <<'REMOTE'
+          set -eu
+          file=/home/rakudadou/hope-blog-private/data/config.json
+          test -f "$file" && test ! -L "$file"
+          command -v php >/dev/null
+          php <<'PHP'
+          <?php
+          $f='/home/rakudadou/hope-blog-private/data/config.json';
+          $raw=file_get_contents($f);
+          $old=json_decode($raw,true,512,JSON_THROW_ON_ERROR);
+          if (($old['preview']??null)===false) {echo "Preview already disabled\n";exit;}
+          if (($old['preview']??null)!==true) throw new RuntimeException('Unexpected preview value');
+          $new=preg_replace('/("preview"\s*:\s*)true\b/','$1false',$raw,-1,$count);
+          $expected=$old;$expected['preview']=false;
+          if ($count!==1 || json_decode($new,true,512,JSON_THROW_ON_ERROR)!==$expected) throw new RuntimeException('Unexpected config diff');
+          $backup=tempnam(dirname($f),'indexing-backup-');
+          if (!$backup || !chmod($backup,0600) || file_put_contents($backup,$raw)!==strlen($raw)) throw new RuntimeException('Backup failed');
+          $tmp=tempnam(dirname($f),'indexing-tmp-');
+          if (!$tmp || !chmod($tmp,fileperms($f)&0777) || file_put_contents($tmp,$new)!==strlen($new)) throw new RuntimeException('Write failed');
+          if (file_get_contents($f)!==$raw) {unlink($tmp);throw new RuntimeException('Config changed concurrently');}
+          if (!rename($tmp,$f)) throw new RuntimeException('Replace failed');
+          if (json_decode(file_get_contents($f),true,512,JSON_THROW_ON_ERROR)!==$expected) throw new RuntimeException('Post-write verification failed');
+          echo "Verified config: preview true -> false; all other values unchanged. Backup saved privately.\n";
+          PHP
+          REMOTE
+          python3 - <<'PY'
+          import urllib.parse, subprocess, re, os
+          from html.parser import HTMLParser
+          class Meta(HTMLParser):
+              def __init__(self): super().__init__(); self.directives=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if tag=='meta' and (a.get('name') or '').lower() in ('robots','googlebot'):
+                      self.directives.append(a.get('content') or '')
+          base='https://www.rakudadou.jp/hope-blog/'
+          pages=['','blog-entry-120.html','blog-entry-122.html','blog-entry-123.html','スクワット-自宅-家トレ-自宅トレ-ダイエット-おすすめ-補助台-シシースクワット/','スクワット-苦手-フォーム-やり方/']
+          failed=[]
+          for p in pages+['admin.php','video-manager.php']:
+              url=base+urllib.parse.quote(p)
+              r=subprocess.run(['curl','-sSL','--max-time','20','-D','headers','-o','body','-w','%{http_code}',url+'?v='+os.environ['GITHUB_RUN_ID']],capture_output=True,text=True)
+              if r.returncode: failed.append(p);print('FETCH FAILED',p);continue
+              headers=open('headers').read().strip().split('\n\n')[-1]
+              directives=[x.split(':',1)[1].strip() for x in headers.splitlines() if x.lower().startswith('x-robots-tag:')]
+              meta=Meta();meta.feed(open('body',encoding='utf-8',errors='replace').read())
+              blocked=any(re.search(r'\b(noindex|none)\b',x,re.I) for x in directives+meta.directives)
+              print('CHECK',p or '/', 'HTTP',r.stdout,'meta',meta.directives,'header',directives,'noindex',blocked,flush=True)
+              if p in pages and (r.stdout!='200' or blocked): failed.append(p)
+              if p not in pages and r.stdout=='200' and not blocked: failed.append(p)
+          if failed: raise SystemExit('Verification failures: '+repr(failed))
+          print('All selected public routes indexable; management routes remain excluded or inaccessible.')
+          PY
