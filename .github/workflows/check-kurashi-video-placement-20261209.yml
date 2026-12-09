@@ -1,0 +1,52 @@
+name: Check Kurashi video placement on actual server
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-kurashi-video-placement-20261209.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Test actual page parsing and mapping
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          curl -fsSL -D headers --max-time 20 https://rakudadou.sakura.ne.jp/kurashi/ -o kurashi.html
+          grep -iE '^(HTTP/|content-type:|location:)' headers
+          cat > check.php <<'PHP'
+          <?php
+          define('PAGE_VIDEO_DEFINITIONS_ONLY', true);
+          require '/home/rakudadou/www/hope-blog/page-videos.php';
+          foreach ([['kurashi','/kurashi/'],['hope','/宇部市/パーソナルジム/']] as [$site,$path]) {
+              try {
+                  $html=videoPublicStructure($site,$path);
+                  echo "$site HTML fetched: ".strlen($html)." bytes\n";
+                  $p=videoPublicationFile($site,$html);
+                  echo "$site matched: ".basename($p)."\n";
+              } catch(Throwable $e) { echo "$site ERROR: ".$e->getMessage()."\n"; }
+          }
+          PHP
+          connect 'php -d display_errors=stderr -d log_errors=0' < check.php
+          for f in render.mjs placement.mjs admin.mjs; do
+            connect "cat /home/rakudadou/www/hope-blog/page-video-ui/$f" > "$f"
+            node --check "$f"
+          done
+          node --input-type=module <<'JS'
+          import {pageVideoIdentity} from './render.mjs';
+          console.log('Kurashi identity:',JSON.stringify(pageVideoIdentity('https://rakudadou.sakura.ne.jp/kurashi/')));
+          JS
+          connect 'cat /home/rakudadou/www/hope-blog/video-manager.php' | grep -E 'name="page"|name="position"|data-video-inspect|role="status"|<script' 
+          rm -f hope_key
