@@ -1,0 +1,27 @@
+name: Inspect actual HOPE video admin module
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-hope-video-admin-module-20261209.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Inspect public JavaScript modules only
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'cd /home/rakudadou/www/hope-blog/page-video-ui && for f in *.mjs; do echo "MODULE: $f"; sha256 "$f"; grep -nE "new URL|^import |fetch\(|inspect|pageUrl|pageURL" "$f" | head -80 || true; done'
+          rm -f hope_key
