@@ -40,7 +40,10 @@ jobs:
           }
           echo "Storage writable: " . (is_dir('/home/rakudadou/www/page-videos') && is_writable('/home/rakudadou/www/page-videos') && is_writable(DATA) ? "yes" : "no") . "\n";
           PHP
-          connect 'php' < check.php
+          connect 'php -d display_errors=stderr -d log_errors=0' < check.php || true
           connect 'cat /home/rakudadou/www/hope-blog/page-videos.php' > endpoint.php
-          sed -n '36,93p;94,125p;174,245p' endpoint.php | grep -viE 'password|secret|token|credential|cookie|api.?key|session|admin_hash|bearer' || true
+          sed -n '36,55p;68,173p;174,245p' endpoint.php | grep -viE 'password|secret|token|credential|cookie|api.?key|session|admin_hash|bearer' || true
+          curl -fsSL --max-time 20 https://www.rakudadou.jp/ -o home.html
+          sha256sum home.html
+          connect 'find /home/rakudadou/www/hope-mobile -maxdepth 2 -name index.html -type f -exec sha256 {} \;'
           rm -f hope_key endpoint.php
