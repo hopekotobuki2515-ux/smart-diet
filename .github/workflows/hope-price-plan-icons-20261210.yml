@@ -63,7 +63,7 @@ jobs:
           def replace(m):
               k=m.group(1)
               old=m.group()
-              new=f'<svg aria-hidden="true" class="ico" viewBox="0 0 160 160" data-refined-icon="{k}" data-price-plan-icon="{k}" xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;max-width:160px;height:auto;aspect-ratio:1;margin:0 auto;"><image x="2" y="2" width="156" height="156" preserveAspectRatio="xMidYMid meet" href="{images[k]}"/></svg>'
+              new=f'<svg aria-hidden="true" class="ico" viewBox="0 0 160 160" data-refined-icon="{k}" data-price-plan-icon="{k}" xmlns="http://www.w3.org/2000/svg" style="display:block;width:clamp(96px,30vw,160px);height:clamp(96px,30vw,160px);max-width:100%;flex:0 0 auto;align-self:center;margin:0;"><image x="2" y="2" width="156" height="156" preserveAspectRatio="xMidYMid meet" href="{images[k]}"/></svg>'
               pairs.append((old,new))
               return new
           result=s[:start]+pat.sub(replace,region)+s[end:]
@@ -98,11 +98,11 @@ jobs:
                 const m=await icons.evaluateAll(async els=>Promise.all(els.map(async e=>{
                   const art=e.querySelector('image');const img=new Image();img.src=art.getAttribute('href');await img.decode();
                   const b=e.getBoundingClientRect(),c=e.parentElement.getBoundingClientRect(),label=e.parentElement.querySelector('b,h3,strong')||e.nextElementSibling,t=label?.getBoundingClientRect();
-                  return {key:e.dataset.pricePlanIcon,label:e.parentElement.textContent.trim(),w:b.width,h:b.height,l:b.left,r:b.right,top:b.top,bottom:b.bottom,labelTop:t?.top??null,cardL:c.left,cardR:c.right,nw:img.naturalWidth,nh:img.naturalHeight,viewport:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth};
+                  return {key:e.dataset.pricePlanIcon,label:e.parentElement.textContent.trim(),w:b.width,h:b.height,l:b.left,r:b.right,top:b.top,bottom:b.bottom,labelTop:t?.top??null,labelLeft:t?.left??null,cardL:c.left,cardR:c.right,nw:img.naturalWidth,nh:img.naturalHeight,viewport:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth};
                 })));
                 assert.deepEqual(m.map(x=>x.key),['clock','calendar','ticket']);
-                for(const [i,x] of m.entries()) assert.ok(x.label.includes(['都度払い','月会費','回数券'][i])&&x.nw>200&&x.nh>200&&x.w>=60&&x.w>=Math.min(160,x.cardR-x.cardL-24)-1&&Math.abs(x.w-x.h)<1&&Math.abs(x.w-m[0].w)<1&&x.l>=x.cardL-1&&x.r<=x.cardR+1&&Math.abs((x.l+x.r)-(x.cardL+x.cardR))<2&&(x.labelTop===null||x.bottom<=x.labelTop+1)&&x.scroll<=x.viewport+2,JSON.stringify(x));
-                assert.ok(m.every(x=>Math.abs(x.top-m[0].top)<1),JSON.stringify(m));
+                for(const [i,x] of m.entries()) assert.ok(x.label.includes(['都度払い','月会費','回数券'][i])&&x.nw>200&&x.nh>200&&x.w>=96&&Math.abs(x.w-x.h)<1&&Math.abs(x.w-m[0].w)<1&&x.l>=x.cardL-1&&x.r<=x.cardR+1&&x.labelLeft!==null&&x.r<=x.labelLeft+1&&x.scroll<=x.viewport+2,JSON.stringify(x));
+                assert.ok(m.every(x=>Math.abs(x.l-m[0].l)<1&&Math.abs(x.labelLeft-m[0].labelLeft)<1),JSON.stringify(m));
                 console.log('PASS',width,JSON.stringify(m));
                 await p.close();
               }
