@@ -1,0 +1,158 @@
+name: Fix overlapping HOPE exercise diagram only
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fix-hope-exercise-diagram-20261210.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hope-preview-icons-20261210
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Prepare exact two diagram replacements
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir original revised
+          cat > design.json <<'JSON'
+          {"old":"<path d=\"M160 56 79 144H241Z\" fill=\"none\" stroke=\"#c4ae9c\" stroke-width=\"2\" stroke-dasharray=\"4 4\"/><circle cx=\"160\" cy=\"49\" r=\"46\" fill=\"#faf6ef\" stroke=\"#bcae9d\"/><g transform=\"translate(138 15) scale(0.69)\"><circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M22 32h20\" stroke=\"#59483d\" stroke-width=\"6\"/><rect x=\"9\" y=\"24\" width=\"7\" height=\"16\" rx=\"2\" fill=\"#d9b99e\"/><rect x=\"16\" y=\"17\" width=\"9\" height=\"30\" rx=\"3\" fill=\"#9b3038\"/><rect x=\"39\" y=\"17\" width=\"9\" height=\"30\" rx=\"3\" fill=\"#9b3038\"/><rect x=\"48\" y=\"24\" width=\"7\" height=\"16\" rx=\"2\" fill=\"#d9b99e\"/></g></g><text x=\"160\" y=\"76\" text-anchor=\"middle\" font-size=\"14\" fill=\"#302b26\" font-weight=\"600\">筋力</text><circle cx=\"78\" cy=\"146\" r=\"46\" fill=\"#faf6ef\" stroke=\"#bcae9d\"/><g transform=\"translate(56 112) scale(0.69)\"><circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M16 44c4-12 8-22 20-27l6-7 7 5-5 12c-3 5-8 7-13 8l-4 12Z\" fill=\"#e3bd9f\"/><path d=\"m28 29 9-8 7 10-9 8Z\" fill=\"#9b3038\"/><path d=\"m35 38 10 9\" stroke=\"#9b3038\"/></g></g><text x=\"78\" y=\"173\" text-anchor=\"middle\" font-size=\"14\" fill=\"#302b26\" font-weight=\"600\">加圧</text><circle cx=\"242\" cy=\"146\" r=\"46\" fill=\"#faf6ef\" stroke=\"#bcae9d\"/><g transform=\"translate(220 112) scale(0.69)\"><circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"43\" cy=\"14\" r=\"6\" fill=\"#e3bd9f\"/><path d=\"m38 24-12 11-13 9 4 7 15-9 10-7 9 16 7-3-9-20Z\" fill=\"#9b3038\" stroke=\"none\"/><path d=\"M38 25 22 15 10 18\" stroke=\"#8b5947\" stroke-width=\"4\"/></g></g><text x=\"242\" y=\"173\" text-anchor=\"middle\" font-size=\"14\" fill=\"#302b26\" font-weight=\"600\">ストレッチ</text><rect x=\"109\" y=\"92\" width=\"102\" height=\"42\" rx=\"12\" fill=\"#9b3038\"/><text x=\"160\" y=\"109\" fill=\"#fffaf4\" font-size=\"11\" text-anchor=\"middle\">あなたに合った</text><text x=\"160\" y=\"123\" fill=\"#fffaf4\" font-size=\"11\" text-anchor=\"middle\">身体づくり</text>","newBody":"<g fill=\"none\" stroke=\"#b7a394\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M56 112v18h208v-18M160 112v35\"/><path d=\"m156 142 4 5 4-5\"/></g><g data-diagram-card=\"1\"><rect x=\"8\" y=\"8\" width=\"96\" height=\"104\" rx=\"10\" fill=\"#faf6ef\" stroke=\"#d1beb0\"/><circle cx=\"56\" cy=\"43\" r=\"28\" fill=\"#f1e2d4\"/><g data-diagram-art=\"1\" transform=\"translate(29 19) scale(.75)\"><g stroke=\"#634238\" stroke-width=\"2.3\" stroke-linejoin=\"round\"><path d=\"M19 32h34\" stroke-width=\"6\"/><rect x=\"9\" y=\"23\" width=\"8\" height=\"18\" rx=\"2\" fill=\"#d8b89d\"/><rect x=\"17\" y=\"15\" width=\"12\" height=\"34\" rx=\"3\" fill=\"#9b3038\"/><rect x=\"43\" y=\"15\" width=\"12\" height=\"34\" rx=\"3\" fill=\"#9b3038\"/><rect x=\"55\" y=\"23\" width=\"8\" height=\"18\" rx=\"2\" fill=\"#d8b89d\"/></g></g><text data-diagram-label=\"1\" x=\"56\" y=\"91\" text-anchor=\"middle\" font-size=\"15\" font-weight=\"600\" fill=\"#302b26\">筋力</text></g><g data-diagram-card=\"2\"><rect x=\"112\" y=\"8\" width=\"96\" height=\"104\" rx=\"10\" fill=\"#faf6ef\" stroke=\"#d1beb0\"/><circle cx=\"160\" cy=\"43\" r=\"28\" fill=\"#f1e2d4\"/><g data-diagram-art=\"2\" transform=\"translate(133 19) scale(.75)\"><g stroke=\"#634238\" stroke-width=\"2.2\" stroke-linejoin=\"round\"><rect x=\"16\" y=\"12\" width=\"40\" height=\"38\" rx=\"12\" fill=\"#e3bd9f\"/><rect x=\"12\" y=\"23\" width=\"48\" height=\"16\" rx=\"4\" fill=\"#9b3038\"/><rect x=\"37\" y=\"23\" width=\"12\" height=\"16\" rx=\"2\" fill=\"#f7e9da\"/><path d=\"M60 31h5v20\" fill=\"none\" stroke=\"#9b3038\"/><circle cx=\"64\" cy=\"53\" r=\"5\" fill=\"#d8b89d\"/></g></g><text data-diagram-label=\"2\" x=\"160\" y=\"91\" text-anchor=\"middle\" font-size=\"15\" font-weight=\"600\" fill=\"#302b26\">加圧</text></g><g data-diagram-card=\"3\"><rect x=\"216\" y=\"8\" width=\"96\" height=\"104\" rx=\"10\" fill=\"#faf6ef\" stroke=\"#d1beb0\"/><circle cx=\"264\" cy=\"43\" r=\"28\" fill=\"#f1e2d4\"/><g data-diagram-art=\"3\" transform=\"translate(237 19) scale(.75)\"><g stroke=\"#634238\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"38\" cy=\"13\" r=\"7\" fill=\"#e3bd9f\" stroke-width=\"1.5\"/><path d=\"M35 24 25 37\" stroke=\"#9b3038\" stroke-width=\"10\" fill=\"none\"/><path d=\"M34 25 48 7 62 13M31 29 16 23\" fill=\"none\" stroke=\"#b98b70\" stroke-width=\"5\"/><path d=\"M25 37 14 52 6 52M25 37 45 52 57 52\" stroke=\"#634238\" stroke-width=\"6\" fill=\"none\"/></g></g><text data-diagram-label=\"3\" x=\"264\" y=\"91\" text-anchor=\"middle\" font-size=\"15\" font-weight=\"600\" fill=\"#302b26\">ストレッチ</text></g><rect data-diagram-result=\"true\" x=\"53\" y=\"150\" width=\"214\" height=\"47\" rx=\"11\" fill=\"#92313b\"/><text x=\"160\" y=\"169\" text-anchor=\"middle\" fill=\"#fffaf4\" font-size=\"12\" font-weight=\"500\">あなたに合った</text><text x=\"160\" y=\"187\" text-anchor=\"middle\" fill=\"#fffaf4\" font-size=\"15\" font-weight=\"600\">身体づくり</text>","counts":{"training":1,"trial":1}}
+          JSON
+          python3 - <<'PY'
+          import pathlib,json,re,subprocess
+          from xml.etree import ElementTree as ET
+          d=json.loads(pathlib.Path('design.json').read_text())
+          base='https://www.rakudadou.jp/hope-mobile/'
+          for k in d['counts']:
+              name='preview-new-20261210-'+k+'.html'
+              p=pathlib.Path('original',name)
+              subprocess.run(['curl','-fsSL','--max-time','30',base+name+'?v=20261210-icons','-o',str(p)],check=True)
+              raw=p.read_bytes()
+              s=raw.decode('utf-8')
+              old=d['old']
+              assert s.count(old)==1,name
+              assert re.search(r'<svg[^>]*data-refined-diagram="training"[^>]*>'+re.escape(old)+r'</svg>',s),name
+              assert len(re.findall(r'<svg[^>]*data-refined-diagram="training"',s))==1
+              ET.fromstring('<svg>'+d['newBody']+'</svg>')
+              result=s.replace(old,d['newBody'],1)
+              assert result.replace(d['newBody'],old,1)==s
+              pathlib.Path('revised',name).write_bytes(result.encode('utf-8'))
+              print('PASS only diagram changed:',name)
+          PY
+          (cd revised; sha256sum *.html) > SHA256SUMS
+      - name: Verify independent nonoverlapping cards on mobile and desktop
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm install --no-save playwright
+          npx playwright install chromium
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright');
+          const fs=require('fs'),assert=require('node:assert/strict');
+          const d=JSON.parse(fs.readFileSync('design.json'));
+          const base='https://www.rakudadou.jp/hope-mobile/';
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            try{
+              for(const width of [390,1366]){
+                for(const key of Object.keys(d.counts)){
+                  const name='preview-new-20261210-'+key+'.html';
+                  const p=await browser.newPage({viewport:{width,height:900},isMobile:width===390});
+                  if(process.argv[2]==='pre') await p.route('**/*',async route=>{
+                    const u=new URL(route.request().url());
+                    if(u.origin==='https://www.rakudadou.jp'&&u.pathname==='/hope-mobile/'+name) await route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:fs.readFileSync('revised/'+name)});
+                    else await route.continue();
+                  });
+                  const response=await p.goto(base+name+'?v='+Date.now(),{waitUntil:'domcontentloaded',timeout:30000});
+                  assert.equal(response.status(),200);
+                  const svg=p.locator('svg[data-refined-diagram="training"]');
+                  assert.equal(await svg.count(),1);
+                  const m=await svg.evaluate(e=>{
+                    const r=n=>{const b=n.getBoundingClientRect();return {l:b.left,r:b.right,t:b.top,b:b.bottom,w:b.width,h:b.height}};
+                    const cards=[...e.querySelectorAll('[data-diagram-card]')].map(g=>({box:r(g.querySelector('rect')),art:r(g.querySelector('[data-diagram-art]')),label:r(g.querySelector('[data-diagram-label]')),text:g.querySelector('text').textContent}));
+                    return {svg:r(e),cards,result:r(e.querySelector('[data-diagram-result]')),resultText:[...e.querySelectorAll(':scope > text')].map(r),viewport:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth};
+                  });
+                  assert.equal(m.cards.length,3);
+                  assert.deepEqual(m.cards.map(c=>c.text),['筋力','加圧','ストレッチ']);
+                  const within=(a,b)=>a.l>=b.l-1&&a.r<=b.r+1&&a.t>=b.t-1&&a.b<=b.b+1&&a.w>0&&a.h>0;
+                  for(let i=0;i<3;i++){
+                    const c=m.cards[i];
+                    assert.ok(within(c.art,c.box)&&within(c.label,c.box)&&c.art.b<c.label.t,JSON.stringify(c));
+                    assert.ok(within(c.box,m.svg)&&c.box.b<m.result.t,JSON.stringify(c));
+                    if(i) assert.ok(m.cards[i-1].box.r<c.box.l,JSON.stringify(m.cards));
+                  }
+                  assert.ok(m.resultText.every(t=>within(t,m.result)));
+                  assert.ok(m.resultText[0].b<m.resultText[1].t);
+                  assert.ok(m.scroll<=m.viewport+2&&m.svg.l>=-2&&m.svg.r<=m.viewport+2);
+                  console.log('PASS nonoverlapping diagram',width,name,JSON.stringify(m));
+                  await p.close();
+                }
+              }
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node verify.cjs pre
+      - name: Publish only two preview HTML files via existing Sakura connection
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-icons-preview.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-icons-preview.*) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          (cd original; sha256sum *.html) > ORIGINALSUMS
+          tar -cf - revised ORIGINALSUMS SHA256SUMS | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          dir=/home/rakudadou/www/hope-mobile
+          test -d "$dir" && test ! -L "$dir"
+          cd "$stage"
+          valid() {
+            case "$1" in preview-new-20261210-training.html|preview-new-20261210-trial.html) ;; *) exit 1;; esac
+          }
+          while read -r hash file; do
+            valid "$file"
+            test -f "$dir/$file" && test ! -L "$dir/$file"
+            test "$(sha256 -q "$dir/$file")" = "$hash"
+          done < ORIGINALSUMS
+          while read -r hash file; do
+            valid "$file"
+            case "$file" in *-access.html|*-profile.html) exit 1;; esac
+            test "$(sha256 -q "revised/$file")" = "$hash"
+          done < SHA256SUMS
+          mkdir backup
+          while read -r hash file; do cp -p "$dir/$file" "backup/$file"; done < SHA256SUMS
+          while read -r hash file; do
+            temp=$(mktemp "$dir/.hope-icons-preview.XXXXXXXX")
+            cp -p "$dir/$file" "$temp"
+            cat "revised/$file" > "$temp"
+            mv -f "$temp" "$dir/$file"
+          done < SHA256SUMS
+          echo "Published only two preview HTML files; private backups retained."
+          REMOTE
+      - name: Verify published bytes and mobile and desktop rendering
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          while read -r hash file; do
+            curl -fsSL --max-time 30 "https://www.rakudadou.jp/hope-mobile/$file?v=$(date +%s)" -o "live-$file"
+            echo "$hash  live-$file" | sha256sum -c -
+          done < SHA256SUMS
+          node verify.cjs post
