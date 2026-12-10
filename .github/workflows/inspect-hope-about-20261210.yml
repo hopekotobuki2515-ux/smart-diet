@@ -1,0 +1,27 @@
+name: Inspect HOPE about preview for approved two photos
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-hope-about-20261210.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read actual preview HTML only
+        run: |
+          set -eu
+          curl -fsSL --max-time 25 'https://www.rakudadou.jp/hope-mobile/preview-new-20261210-about.html' -o /tmp/about.html
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,hashlib
+          raw=Path('/tmp/about.html').read_bytes()
+          s=raw.decode('utf-8')
+          print('SHA256',hashlib.sha256(raw).hexdigest())
+          s=re.sub(r'data:image/[^"\s]+','[embedded image]',s)
+          print('HEADINGS',re.findall(r'<h[1-6]\b[^>]*>.*?</h[1-6]>',s,re.S|re.I))
+          for m in re.finditer(r'旅行や趣味を楽しむ|洋服|おしゃれ',s):
+              print('MATCH',s[max(0,m.start()-500):m.end()+500])
+          PY
