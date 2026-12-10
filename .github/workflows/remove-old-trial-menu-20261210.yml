@@ -35,20 +35,53 @@ jobs:
           target=$(connect 'php -d display_errors=stderr -d log_errors=0' < locate.php)
           case "$target" in /home/rakudadou/www/hope-mobile/*.html) ;; *) echo 'Unexpected mapping'; exit 1;; esac
           connect "cat '$target'" > original.html
+          url=$(python3 -c "from urllib.parse import quote; print('https://www.rakudadou.jp'+quote('/体験トレーニング/プール/ジム/スポーツクラブ/フィットネスクラブ/24時間/筋トレ/ダイエット/'))")
+          curl -fsSL --max-time 20 "$url?v=$GITHUB_SHA" > before-live.html
+          python3 -m pip install --quiet beautifulsoup4
           python3 - <<'PY'
           import re
           from pathlib import Path
+          from bs4 import BeautifulSoup
           s=Path('original.html').read_bytes().decode()
+          live=Path('before-live.html').read_bytes().decode()
           pat=re.compile(r'<header\b[^>]*class="hope-site-header"[^>]*>.*?</header>',re.S)
           m=list(pat.finditer(s))
-          assert len(m)==1
+          lm=list(pat.finditer(live))
+          assert len(m)==len(lm)==1,(len(m),len(lm))
           h=m[0].group()
-          assert 'SMART Diet' in h and 'おすすめアイテム' in h and '<button' in h
-          # Remove only the legacy header, including its obsolete hamburger and menu.
-          out=s[:m[0].start()]+s[m[0].end():]
-          assert out[:m[0].start()]+h+out[m[0].start():]==s
-          assert 'id="contact"' in out
+          print('LEGACY HEADER',h[:12000])
+          assert h==lm[0].group(),'Public and server legacy header differ'
+          soup=BeautifulSoup(h,'html.parser')
+          header=soup.header
+          labels=[a.get_text(' ',strip=True) for a in header.select('a[href]')]
+          expected=['ホーム','HOPEのトレーニング','SMART Diet','おすすめアイテム','体験のお問い合わせ・ご予約','アクセス']
+          assert labels==expected,labels
+          assert header.select_one('a[href="#contact"]')
+          # Preserve the reservation content and all other markup. Remove the old
+          # menu container alone when it is a self-contained details element.
+          details=[d for d in header.select('details') if [a.get_text(' ',strip=True) for a in d.select('a[href]')]==expected]
+          if len(details)==1:
+              matches=list(re.finditer(r'<details\b[^>]*>.*?</details>',h,re.S))
+              matches=[x for x in matches if [a.get_text(' ',strip=True) for a in BeautifulSoup(x.group(),'html.parser').select('a[href]')]==expected]
+              assert len(matches)==1
+              x=matches[0]
+              left=m[0].start()+x.start()
+              right=m[0].start()+x.end()
+          else:
+              # The verified old header is removable only if it contains no
+              # separate booking button, logo, or unrelated content.
+              assert not header.select('img, form, input, h1, h2, h3')
+              assert not any(a.get('href','').startswith(('tel:','mailto:')) for a in header.select('a[href]'))
+              left,right=m[0].span()
+          removed=s[left:right]
+          out=s[:left]+s[right:]
+          assert out[:left]+removed+out[left:]==s
+          after=BeautifulSoup(out,'html.parser')
+          assert after.select_one('#contact')
+          assert not any([a.get_text(' ',strip=True) for a in n.select('a[href]')]==expected for n in after.select('header,details,nav'))
+          assert len(after.select('a[href^="tel:"],a[href^="mailto:"]'))==len(BeautifulSoup(s,'html.parser').select('a[href^="tel:"],a[href^="mailto:"]'))
           Path('revised.html').write_bytes(out.encode())
+          print('PASS only verified old menu removed; contact and booking links preserved')
           PY
           original=$(sha256sum original.html | cut -d' ' -f1)
           expected=$(sha256sum revised.html | cut -d' ' -f1)
