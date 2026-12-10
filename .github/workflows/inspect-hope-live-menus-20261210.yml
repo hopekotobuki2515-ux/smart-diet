@@ -1,0 +1,46 @@
+name: Inspect HOPE live menus
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-hope-live-menus-20261210.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 -m pip install --quiet beautifulsoup4
+          python3 - <<'PY'
+          from urllib.request import urlopen,Request
+          from urllib.parse import quote,urljoin,urlsplit
+          from bs4 import BeautifulSoup
+          base='https://www.rakudadou.jp'
+          trial='/体験トレーニング/プール/ジム/スポーツクラブ/フィットネスクラブ/24時間/筋トレ/ダイエット/'
+          seen=set()
+          def inspect(path,follow=False):
+              url=urljoin(base,quote(path,safe='/%?=&'))
+              if url in seen:return
+              seen.add(url)
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=20) as r:
+                      soup=BeautifulSoup(r.read(),'html.parser')
+                      print('PAGE',r.geturl(),soup.title.get_text(strip=True) if soup.title else '')
+                  links=[]
+                  for n in soup.select('header,nav,[id*="menu" i],[class*="menu" i],footer'):
+                      if n.name not in ('header','nav','footer') and not n.find('a'):continue
+                      if n.find_parent(['header','nav','footer']):continue
+                      print('MENU',n.name,n.get('id'),n.get('class'),[(a.get_text(' ',strip=True),a.get('href')) for a in n.find_all('a',href=True)])
+                      if n.name!='footer':links+=n.find_all('a',href=True)
+                  if follow:
+                      for a in links:
+                          href=a['href']
+                          u=urljoin(url,href)
+                          if urlsplit(u).netloc=='www.rakudadou.jp' and not href.startswith('#') and not any(x in u for x in ['hope-blog','kurashi','equineris','assets','mailto:','tel:']):
+                              inspect(u)
+              except Exception as e:print('ERROR',url,str(e))
+          inspect(trial,True)
+          inspect('/',True)
+          for p in ['home','about','trial','training','access','price','faq']:
+              inspect('/hope-mobile/preview-new-20261210-'+p+'.html')
+          PY
