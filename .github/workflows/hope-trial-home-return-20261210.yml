@@ -1,4 +1,4 @@
-name: Add home return button to reservation page
+name: Correct reservation return destination to new home
 on:
   push:
     branches: [main]
@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - name: Add only home return button
+      - name: Correct only return link destination
         env:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
           SAKURA_HOST: ${{ vars.SAKURA_HOST }}
@@ -44,23 +44,25 @@ jobs:
           import re
           s=Path('original.html').read_bytes().decode()
           live=Path('before-live.html').read_bytes().decode()
-          old='<div class="hope-header-actions"></div>'
-          assert s.count(old)==live.count(old)==1
-          header=BeautifulSoup(s,'html.parser').select_one('header.hope-site-header')
-          assert header and not header.select('details,nav')
-          href='https://www.rakudadou.jp/%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
-          link='<a href="'+href+'" data-hope-home-return="true" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 12px;box-sizing:border-box;border:1px solid #b91c1c;border-radius:8px;background:#fff;color:#b91c1c;font-size:14px;font-weight:700;line-height:1.4;white-space:nowrap;text-decoration:none;">ホームに戻る</a>'
-          new='<div class="hope-header-actions">'+link+'</div>'
-          out=s.replace(old,new,1)
-          assert out.replace(new,old,1)==s
-          after=BeautifulSoup(out,'html.parser')
-          assert after.select_one('#contact')
-          assert after.select_one('[data-hope-home-return]').get('href')==href
-          assert not after.select_one('header.hope-site-header details')
+          pattern=r'<a href="([^"]+)" data-hope-home-return="true"[^>]*>ホームに戻る</a>'
+          matches=list(re.finditer(pattern,s))
+          assert len(matches)==1
+          m=matches[0]
+          assert m.group() in live
+          old='https://www.rakudadou.jp/%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          new='https://www.rakudadou.jp/hope-mobile/preview-new-20261210-home.html'
+          assert m.group(1)==old
+          out=s[:m.start(1)]+new+s[m.end(1):]
+          assert out[:m.start(1)]+old+out[m.start(1)+len(new):]==s
+          soup=BeautifulSoup(out,'html.parser')
+          assert soup.select_one('[data-hope-home-return]')['href']==new
+          assert soup.select_one('#contact')
+          assert not soup.select_one('header.hope-site-header details')
           Path('revised.html').write_bytes(out.encode())
-          print('PASS only home return link added; old menu remains removed')
+          print('PASS only home button destination changed to new home')
           PY
-          curl -fsSL --max-time 20 -o /dev/null 'https://www.rakudadou.jp/'
+          curl -fsSL --max-time 20 'https://www.rakudadou.jp/hope-mobile/preview-new-20261210-home.html' > home.html
+          python3 -c "from bs4 import BeautifulSoup; from pathlib import Path; s=BeautifulSoup(Path('home.html').read_text(),'html.parser'); assert s.title.get_text(strip=True)=='ホーム | HOPE'; assert s.select_one('a[href=\"preview-new-20261210-trial.html\"]')"
           original=$(sha256sum original.html | cut -d' ' -f1)
           expected=$(sha256sum revised.html | cut -d' ' -f1)
           stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-trial-menu.XXXXXXXX')
@@ -82,4 +84,4 @@ jobs:
           url=$(python3 -c "from urllib.parse import quote; print('https://www.rakudadou.jp'+quote('/体験トレーニング/プール/ジム/スポーツクラブ/フィットネスクラブ/24時間/筋トレ/ダイエット/'))")
           curl -fsSL --max-time 20 "$url?v=$GITHUB_SHA" > live.html
           cmp revised.html live.html
-          echo 'PASS home return button published; obsolete menu stays removed'
+          echo 'PASS home return destination corrected; no other changes'
