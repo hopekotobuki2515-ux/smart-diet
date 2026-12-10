@@ -1,0 +1,173 @@
+name: Update three price plan illustrations
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-price-plan-icons-20261210.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hope-preview-icons-20261210
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Replace only price plan icons
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir original revised
+          f=preview-new-20261210-price.html
+          curl -fsSL --max-time 25 "https://www.rakudadou.jp/hope-mobile/$f" -o "original/$f"
+          base64 -d "$GITHUB_WORKSPACE/hope-about-preview-assets-20261210/price-plan-icons.png.b64" > new.png
+          test "$(git hash-object new.png)" = 22be77f420b3bd46ea170eba5eb94c743b977bff
+          python3 -m pip install --quiet Pillow beautifulsoup4
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          from bs4 import BeautifulSoup
+          import re,io,base64
+          f='preview-new-20261210-price.html'
+          s=Path('original',f).read_bytes().decode('utf-8')
+          im=Image.open('new.png')
+          assert im.mode=='RGBA' and im.size==(2172,724)
+          for x in (724,1448):
+              assert im.getchannel('A').crop((x-4,0,x+4,724)).getextrema()[1]<16
+          keys=['clock','calendar','ticket']
+          images={}
+          for i,k in enumerate(keys):
+              icon=im.crop((i*724,0,(i+1)*724,724))
+              bounds=icon.getchannel('A').getbbox()
+              assert bounds
+              icon=icon.crop(bounds)
+              out=io.BytesIO()
+              icon.save(out,format='PNG',optimize=True)
+              images[k]='data:image/png;base64,'+base64.b64encode(out.getvalue()).decode()
+          heading='どのプランが自分に合う？'
+          assert s.count(heading)==1
+          start=s.index(heading)
+          end=s.index('</section>',start)
+          region=s[start:end]
+          pat=re.compile(r'<svg\b[^>]*data-refined-icon="(clock|calendar|ticket)"[^>]*>.*?</svg>',re.S)
+          matches=list(pat.finditer(region))
+          assert [m.group(1) for m in matches]==keys
+          soup=BeautifulSoup(region,'html.parser')
+          for k,label in zip(keys,['都度払い','月会費','回数券']):
+              e=soup.select_one('[data-refined-icon="'+k+'"]')
+              assert e and label in e.parent.get_text(' ',strip=True),(k,e.parent.get_text(' ',strip=True))
+          pairs=[]
+          def replace(m):
+              k=m.group(1)
+              old=m.group()
+              new=f'<svg aria-hidden="true" class="ico" viewBox="0 0 160 160" data-refined-icon="{k}" data-price-plan-icon="{k}" xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;max-width:160px;height:auto;aspect-ratio:1;margin:0 auto;"><image x="2" y="2" width="156" height="156" preserveAspectRatio="xMidYMid meet" href="{images[k]}"/></svg>'
+              pairs.append((old,new))
+              return new
+          result=s[:start]+pat.sub(replace,region)+s[end:]
+          reverted=result
+          for old,new in pairs:
+              assert reverted.count(new)==1
+              reverted=reverted.replace(new,old,1)
+          assert reverted==s and len(pairs)==3
+          Path('revised',f).write_bytes(result.encode('utf-8'))
+          print('PASS only three price plan icons changed; all original text, prices, links and layout preserved')
+          PY
+          (cd revised; sha256sum *.html) > SHA256SUMS
+          npm install --no-save playwright
+          npx playwright install chromium
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright');
+          const fs=require('fs'),assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            try{
+              for(const width of [320,390,768,1366]){
+                const p=await browser.newPage({viewport:{width,height:900},isMobile:width<=390});
+                const url='https://www.rakudadou.jp/hope-mobile/preview-new-20261210-price.html';
+                if(process.argv[2]==='pre') await p.route('**/*',async route=>{
+                  if(route.request().url().split('?')[0]===url) await route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:fs.readFileSync('revised/preview-new-20261210-price.html')});
+                  else await route.continue();
+                });
+                const response=await p.goto(url+'?v='+Date.now(),{waitUntil:'domcontentloaded',timeout:30000});
+                assert.equal(response.status(),200);
+                const icons=p.locator('svg[data-price-plan-icon]');
+                assert.equal(await icons.count(),3);
+                const m=await icons.evaluateAll(async els=>Promise.all(els.map(async e=>{
+                  const art=e.querySelector('image');const img=new Image();img.src=art.getAttribute('href');await img.decode();
+                  const b=e.getBoundingClientRect(),c=e.parentElement.getBoundingClientRect(),label=e.parentElement.querySelector('b,h3,strong')||e.nextElementSibling,t=label?.getBoundingClientRect();
+                  return {key:e.dataset.pricePlanIcon,label:e.parentElement.textContent.trim(),w:b.width,h:b.height,l:b.left,r:b.right,top:b.top,bottom:b.bottom,labelTop:t?.top??null,cardL:c.left,cardR:c.right,nw:img.naturalWidth,nh:img.naturalHeight,viewport:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth};
+                })));
+                assert.deepEqual(m.map(x=>x.key),['clock','calendar','ticket']);
+                for(const [i,x] of m.entries()) assert.ok(x.label.includes(['都度払い','月会費','回数券'][i])&&x.nw>200&&x.nh>200&&x.w>=60&&x.w>=Math.min(160,x.cardR-x.cardL-24)-1&&Math.abs(x.w-x.h)<1&&Math.abs(x.w-m[0].w)<1&&x.l>=x.cardL-1&&x.r<=x.cardR+1&&Math.abs((x.l+x.r)-(x.cardL+x.cardR))<2&&(x.labelTop===null||x.bottom<=x.labelTop+1)&&x.scroll<=x.viewport+2,JSON.stringify(x));
+                assert.ok(m.every(x=>Math.abs(x.top-m[0].top)<1),JSON.stringify(m));
+                console.log('PASS',width,JSON.stringify(m));
+                await p.close();
+              }
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node verify.cjs pre
+      - name: Publish only one preview HTML file via existing Sakura connection
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-icons-preview.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-icons-preview.*) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          (cd original; sha256sum *.html) > ORIGINALSUMS
+          tar -cf - revised ORIGINALSUMS SHA256SUMS | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          dir=/home/rakudadou/www/hope-mobile
+          test -d "$dir" && test ! -L "$dir"
+          cd "$stage"
+          valid() {
+            case "$1" in preview-new-20261210-price.html) ;; *) exit 1;; esac
+          }
+          while read -r hash file; do
+            valid "$file"
+            test -f "$dir/$file" && test ! -L "$dir/$file"
+            test "$(sha256 -q "$dir/$file")" = "$hash"
+          done < ORIGINALSUMS
+          while read -r hash file; do
+            valid "$file"
+            case "$file" in *-access.html|*-profile.html) exit 1;; esac
+            test "$(sha256 -q "revised/$file")" = "$hash"
+          done < SHA256SUMS
+          mkdir backup
+          while read -r hash file; do cp -p "$dir/$file" "backup/$file"; done < SHA256SUMS
+          while read -r hash file; do
+            temp=$(mktemp "$dir/.hope-icons-preview.XXXXXXXX")
+            cp -p "$dir/$file" "$temp"
+            cat "revised/$file" > "$temp"
+            mv -f "$temp" "$dir/$file"
+          done < SHA256SUMS
+          echo "Published only one preview HTML file; private backups retained."
+          REMOTE
+      - name: Verify published icons and page
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          while read -r hash file; do
+            curl -fsSL --max-time 30 "https://www.rakudadou.jp/hope-mobile/$file?v=$(date +%s)" -o "live-$file"
+            echo "$hash  live-$file" | sha256sum -c -
+          done < SHA256SUMS
+          node verify.cjs post
