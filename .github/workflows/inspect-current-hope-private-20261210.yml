@@ -1,0 +1,22 @@
+name: Locate current HOPE reservation feature group
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-current-hope-private-20261210.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -fsSL --max-time 25 'https://www.rakudadou.jp/hope-mobile/preview-new-20261210-home.html?v=20261210-current' -o current.html
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          s=Path('current.html').read_text()
+          s=re.sub(r'data:image/[^"\s]+','[embedded]',s)
+          for m in re.finditer('完全予約制|マンツーマン|貸し切り|貸切|data-approved-private|data-refined-icon="calendar"|data-refined-icon="person"|data-refined-icon="door"',s):
+              print('CONTEXT',repr(s[max(0,m.start()-700):m.end()+700]))
+          print('FIRST SECTION',s[s.index('<body'):s.index('こんなお悩みはありませんか？')][-12000:])
+          PY
