@@ -1,0 +1,151 @@
+name: Publish completed HOPE website for desktop and mobile
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-completed-20261211.yml']
+permissions:
+  contents: read
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Publish the completed responsive pages using existing Sakura connection
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          mkdir -p source revised
+          connect 'sh -s' > source.tar <<'REMOTE'
+          set -eu
+          cd /home/rakudadou/www/hope-mobile
+          tar -cf - index.html preview-new-20261210-home.html preview-new-20261210-about.html preview-new-20261210-health.html preview-new-20261210-price.html preview-new-20261210-training.html preview-new-20261210-trial.html preview-new-20261210-access.html preview-new-20261210-profile.html
+          REMOTE
+          tar -xf source.tar -C source
+          python3 -m pip install --quiet beautifulsoup4
+          cat > prepare.py <<'PY'
+          from pathlib import Path
+          from urllib.parse import urljoin,quote
+          from urllib.request import Request,urlopen
+          from bs4 import BeautifulSoup
+          import re,hashlib,concurrent.futures
+          base='https://www.rakudadou.jp/'
+          folder=base+'hope-mobile/'
+          home=base+quote('宇部市/パーソナルジム/')
+          keys=['home','about','health','price','training','trial','access','profile']
+          preview={k:'preview-new-20261210-'+k+'.html' for k in keys}
+          urls={k:home if k=='home' else folder+preview[k] for k in keys}
+          ua=['Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1']
+          def get(u,a=ua[0]):
+              with urlopen(Request(u,headers={'User-Agent':a,'Cache-Control':'no-cache'}),timeout=25) as r:
+                  assert r.status==200,(u,r.status)
+                  return r.read(),r.geturl()
+          original=Path('source/index.html').read_bytes()
+          for agent in ua:
+              for u in (base,home):
+                  data,final=get(u,agent)
+                  assert data==original,('Current PC/mobile homepage mapping differs',u,final)
+          for k in keys:
+              p=preview[k]
+              raw=Path('source',p).read_bytes()
+              data,_=get(folder+p)
+              assert raw==data,('Preview source mismatch',k)
+              s=raw.decode('utf-8')
+              soup=BeautifulSoup(s,'html.parser')
+              assert soup.title and soup.select_one('meta[name=viewport]'),k
+              assert not soup.select_one('base'),k
+              if k=='price':
+                  assert len(soup.select('[data-price-plan-icon]'))==3,'Price icons not deployed'
+              # Preserve approved layout, CSS, images and copy. Only resolve navigation/assets and indexing.
+              def link(m):
+                  attr,sep,q,value=m.group(1,2,3,4)
+                  if not value or value.startswith(('#','data:','tel:','mailto:','javascript:','blob:')):return m.group()
+                  absurl=urljoin(folder+p,value)
+                  if absurl.split('?')[0].split('#')[0]==folder+preview['home']:
+                      absurl=home+absurl[len(folder+preview['home']):]
+                  elif k!='home':
+                      return m.group()
+                  return attr+sep+q+absurl+q
+              s=re.sub(r'(\b(?:href|src|poster))(\s*=\s*)(["\x27])([^"\x27]*)\3',link,s,flags=re.I)
+              if k=='home':
+                  def css(m):
+                      val=m.group(2)
+                      if val.startswith(('#','data:')):return m.group()
+                      return 'url('+m.group(1)+urljoin(folder+p,val)+m.group(1)+')'
+                  s=re.sub(r'url\(\s*(["\x27]?)([^)"\x27]+)\1\s*\)',css,s)
+              s=re.sub(r'<meta\b(?=[^>]*\bname\s*=\s*["\x27]robots["\x27])[^>]*>', '',s,flags=re.I)
+              s=re.sub(r'<link\b(?=[^>]*\brel\s*=\s*["\x27]canonical["\x27])[^>]*>', '',s,flags=re.I)
+              assert re.search(r'</head>',s,re.I)
+              s=re.sub(r'</head>',lambda m:'<link rel="canonical" href="'+urls[k]+'">\n'+m.group(),s,count=1,flags=re.I)
+              out='index.html' if k=='home' else p
+              Path('revised',out).write_bytes(s.encode())
+              print('Prepared',k,urls[k])
+          files=['index.html']+[preview[k] for k in keys if k!='home']
+          for n,dir in [('ORIGINALSUMS','source'),('SHA256SUMS','revised')]:
+              Path(n).write_text(''.join(hashlib.sha256(Path(dir,f).read_bytes()).hexdigest()+'  '+f+'\n' for f in files))
+          PY
+          python3 prepare.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-publish.*) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          tar -cf - revised ORIGINALSUMS SHA256SUMS | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          mkdir "$stage/backup"
+          for f in index.html preview-new-20261210-about.html preview-new-20261210-health.html preview-new-20261210-price.html preview-new-20261210-training.html preview-new-20261210-trial.html preview-new-20261210-access.html preview-new-20261210-profile.html; do
+            test -f "$f" && test ! -L "$f"
+            expected=$(awk -v f="$f" '$2==f{print $1}' "$stage/ORIGINALSUMS")
+            revised=$(awk -v f="$f" '$2==f{print $1}' "$stage/SHA256SUMS")
+            test "$(sha256 -q "$f")" = "$expected"
+            test "$(sha256 -q "$stage/revised/$f")" = "$revised"
+            cp -p "$f" "$stage/backup/$f"
+            chmod 644 "$stage/revised/$f"
+          done
+          trap 'for f in "$stage"/backup/*; do cp -p "$f" "./$(basename "$f")"; done' EXIT
+          for f in preview-new-20261210-about.html preview-new-20261210-health.html preview-new-20261210-price.html preview-new-20261210-training.html preview-new-20261210-trial.html preview-new-20261210-access.html preview-new-20261210-profile.html index.html; do
+            mv "$stage/revised/$f" "$f"
+            test "$(sha256 -q "$f")" = "$(awk -v f="$f" '$2==f{print $1}' "$stage/SHA256SUMS")"
+          done
+          trap - EXIT
+          echo 'PASS published eight approved pages with private backup'
+          REMOTE
+          cat > verify.py <<'PY'
+          from urllib.request import Request,urlopen
+          from urllib.parse import quote
+          from pathlib import Path
+          from concurrent.futures import ThreadPoolExecutor
+          from bs4 import BeautifulSoup
+          base='https://www.rakudadou.jp/'
+          ua=['Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1']
+          files=[('index.html',base),('index.html',base+quote('宇部市/パーソナルジム/'))]+[(p.name,base+'hope-mobile/'+p.name) for p in Path('revised').glob('preview*.html')]
+          def verify(pair):
+              f,u,agent=pair
+              with urlopen(Request(u,headers={'User-Agent':agent,'Cache-Control':'no-cache'}),timeout=25) as r:
+                  assert r.status==200 and r.read()==Path('revised',f).read_bytes(),(f,u,agent)
+                  assert 'noindex' not in r.headers.get('X-Robots-Tag','').lower(),u
+              print('PASS',u,agent[:40])
+          with ThreadPoolExecutor(max_workers=6) as ex:list(ex.map(verify,[(f,u,a) for f,u in files for a in ua]))
+          PY
+          if ! python3 verify.py; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          for f in "$stage"/backup/*; do cp -p "$f" "./$(basename "$f")"; done
+          echo 'Rolled back: public verification failed'
+          ROLLBACK
+            exit 1
+          fi
+          echo 'PASS PC and smartphone public responses match all approved page files'
