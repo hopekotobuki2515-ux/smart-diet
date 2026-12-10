@@ -1,0 +1,62 @@
+name: Remove old trial hamburger
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/remove-old-trial-menu-20261210.yml']
+permissions:
+  contents: read
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Remove only legacy trial header
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          cat > locate.php <<'PHP'
+          <?php
+          define('PAGE_VIDEO_DEFINITIONS_ONLY', true);
+          require '/home/rakudadou/www/hope-blog/page-videos.php';
+          $path='/体験トレーニング/プール/ジム/スポーツクラブ/フィットネスクラブ/24時間/筋トレ/ダイエット/';
+          echo videoPublicationFile('hope',videoPublicStructure('hope',$path));
+          PHP
+          target=$(connect 'php -d display_errors=stderr -d log_errors=0' < locate.php)
+          case "$target" in /home/rakudadou/www/hope-mobile/*.html) ;; *) echo 'Unexpected mapping'; exit 1;; esac
+          connect "cat '$target'" > original.html
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          s=Path('original.html').read_bytes().decode()
+          pat=re.compile(r'<header\b[^>]*class="hope-site-header"[^>]*>.*?</header>',re.S)
+          m=list(pat.finditer(s))
+          assert len(m)==1
+          h=m[0].group()
+          assert 'SMART Diet' in h and 'おすすめアイテム' in h and '<button' in h
+          # Remove only the legacy header, including its obsolete hamburger and menu.
+          out=s[:m[0].start()]+s[m[0].end():]
+          assert out[:m[0].start()]+h+out[m[0].start():]==s
+          assert 'id="contact"' in out
+          Path('revised.html').write_bytes(out.encode())
+          PY
+          original=$(sha256sum original.html | cut -d' ' -f1)
+          expected=$(sha256sum revised.html | cut -d' ' -f1)
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-trial-menu.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-trial-menu.*) ;; *) exit 1;; esac
+          connect "cat > '$stage/revised.html'" < revised.html
+          connect "test -f '$target' && test ! -L '$target' && test \"\$(sha256 -q '$target')\" = '$original' && test \"\$(sha256 -q '$stage/revised.html')\" = '$expected' && cp -p '$target' '$stage/original.html' && chmod 644 '$stage/revised.html' && mv '$stage/revised.html' '$target'"
+          url=$(python3 -c "from urllib.parse import quote; print('https://www.rakudadou.jp'+quote('/体験トレーニング/プール/ジム/スポーツクラブ/フィットネスクラブ/24時間/筋トレ/ダイエット/'))")
+          curl -fsSL --max-time 20 "$url?v=$GITHUB_SHA" > live.html
+          cmp revised.html live.html
+          echo 'PASS legacy header removed from public trial page only'
