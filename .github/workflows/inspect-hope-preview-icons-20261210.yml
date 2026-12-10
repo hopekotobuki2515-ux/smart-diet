@@ -1,0 +1,63 @@
+name: Inspect HOPE preview icons only
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-hope-preview-icons-20261210.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read preview HTML via existing Sakura connection
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'cd /home/rakudadou/www/hope-mobile && find . -maxdepth 1 -type f -name "preview-new-20261210*.html" -print | sort' > pages.txt
+          cat pages.txt
+          test -s pages.txt
+          mkdir pages
+          while IFS= read -r path; do
+            f=${path#./}
+            case "$f" in preview-new-20261210*.html) ;; *) exit 1;; esac
+            case "$f" in *[!a-zA-Z0-9_.-]*) exit 1;; esac
+            curl -fsSL --max-time 25 "https://www.rakudadou.jp/hope-mobile/$f" -o "pages/$f"
+          done < pages.txt
+          python3 - <<'PY'
+          import pathlib,re,hashlib
+          from html.parser import HTMLParser
+          class Parser(HTMLParser):
+              def __init__(self):
+                  super().__init__(); self.hits=[]; self.heading=''; self.in_heading=False
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if tag in ('h1','h2','h3','h4'): self.in_heading=True; self.heading=''
+                  if tag in ('svg','img','i','use') or re.search(r'icon|emoji|pictogram|illustration|diagram',a.get('class',''),re.I):
+                      self.hits.append((self.getpos()[0],self.heading,self.get_starttag_text()[:700]))
+              def handle_endtag(self,tag):
+                  if tag in ('h1','h2','h3','h4'): self.in_heading=False
+              def handle_data(self,data):
+                  if self.in_heading: self.heading+=data.strip()
+          for path in sorted(pathlib.Path('pages').glob('*.html')):
+              raw=path.read_bytes(); s=raw.decode('utf-8'); p=Parser(); p.feed(s)
+              print('PAGE',path.name,hashlib.sha256(raw).hexdigest())
+              for hit in p.hits: print('ELEMENT',repr(hit))
+              for m in re.finditer(r'<svg\b[^>]*>.*?</svg>',s,re.S|re.I):
+                  print('SVG',m.group(0)[:4000])
+              for m in re.finditer(r'[^{}\n]{0,150}(?:icon|emoji|pictogram|diagram)[^{}\n]{0,120}\{[^}]{0,700}\}',s,re.I):
+                  print('STYLE',m.group(0))
+              for m in re.finditer(r'[\U0001F300-\U0001FAFF\u2600-\u27BF]',s):
+                  print('SYMBOL',repr(s[max(0,m.start()-100):m.end()+100]))
+          PY
