@@ -88,7 +88,19 @@ jobs:
           stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-trial-menu.XXXXXXXX')
           case "$stage" in /home/rakudadou/hope-trial-menu.*) ;; *) exit 1;; esac
           connect "cat > '$stage/revised.html'" < revised.html
-          connect "test -f '$target' && test ! -L '$target' && test \"\$(sha256 -q '$target')\" = '$original' && test \"\$(sha256 -q '$stage/revised.html')\" = '$expected' && cp -p '$target' '$stage/original.html' && chmod 644 '$stage/revised.html' && mv '$stage/revised.html' '$target'"
+          {
+            printf "target='%s'\nstage='%s'\noriginal='%s'\nexpected='%s'\n" "$target" "$stage" "$original" "$expected"
+            cat <<'REMOTE'
+          set -eu
+          test -f "$target" && test ! -L "$target"
+          test "$(sha256 -q "$target")" = "$original"
+          test "$(sha256 -q "$stage/revised.html")" = "$expected"
+          cp -p "$target" "$stage/original.html"
+          chmod 644 "$stage/revised.html"
+          mv "$stage/revised.html" "$target"
+          test "$(sha256 -q "$target")" = "$expected"
+          REMOTE
+          } | connect 'sh -s'
           url=$(python3 -c "from urllib.parse import quote; print('https://www.rakudadou.jp'+quote('/体験トレーニング/プール/ジム/スポーツクラブ/フィットネスクラブ/24時間/筋トレ/ダイエット/'))")
           curl -fsSL --max-time 20 "$url?v=$GITHUB_SHA" > live.html
           cmp revised.html live.html
