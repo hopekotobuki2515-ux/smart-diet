@@ -1,0 +1,40 @@
+name: Inspect HOPE home training photo
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-hope-home-training-photo-20261210.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          set -eu
+          python3 -m pip install --quiet Pillow
+          python3 - <<'PY'
+          import urllib.request,re,io,base64
+          from PIL import Image,ImageOps,ImageDraw
+          base='https://www.rakudadou.jp/hope-mobile/'
+          s=urllib.request.urlopen(base+'preview-new-20261210-home.html',timeout=25).read().decode()
+          s=re.sub(r'data:image/[^"\s]+','[embedded image]',s)
+          for m in re.finditer(r'<h[1-4][^>]*>.*?</h[1-4]>|<img\b[^>]*>',s,re.S|re.I): print('ELEMENT',m.group()[:800])
+          for m in re.finditer(r'<h[1-4][^>]*>トレーニング</h[1-4]>',s): print('CONTEXT',s[max(0,m.start()-500):m.end()+1000])
+          names=set(re.findall(r'hope-home-photo-\d+-20261210\.jpeg',s))
+          for n in [5275,5276,5277,5278,5279,5280,5281]: names.add(f'hope-home-photo-{n}-20261210.jpeg')
+          thumbs=[]
+          for name in sorted(names):
+              try:
+                  b=urllib.request.urlopen(base+'assets/'+name,timeout=15).read()
+                  im=Image.open(io.BytesIO(b)); im.thumbnail((300,180))
+                  thumbs.append((name,im.copy().convert('RGB')))
+              except Exception as e: print('SKIP',name,str(e))
+          canvas=Image.new('RGB',(600,205*((len(thumbs)+1)//2)),'white'); draw=ImageDraw.Draw(canvas)
+          for i,(name,im) in enumerate(thumbs):
+              x=(i%2)*300;y=(i//2)*205
+              canvas.paste(im,(x,y));draw.text((x+4,y+181),name,fill='black')
+          buf=io.BytesIO();canvas.save(buf,'JPEG',quality=65)
+          b64=base64.b64encode(buf.getvalue()).decode()
+          for i in range(0,len(b64),1000): print('CONTACTSHEET',b64[i:i+1000])
+          PY
