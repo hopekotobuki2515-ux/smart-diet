@@ -1,0 +1,149 @@
+name: Insert approved photos into HOPE about preview only
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/insert-hope-about-photos-20261210.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hope-about-preview-20261210
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare exact minimal HTML change
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          src="$GITHUB_WORKSPACE/hope-about-preview-assets-20261210"
+          test "$(git hash-object "$src/travel.png")" = 7fa74cfc3ff99d6c400688ac2537651467303bdb
+          test "$(git hash-object "$src/shopping.png")" = b8901a87f159bc8dbb4f3317b796c93efb844f1a
+          cp "$src/travel.png" preview-new-20261210-about-travel.png
+          cp "$src/shopping.png" preview-new-20261210-about-shopping.png
+          curl -fsSL --max-time 25 'https://www.rakudadou.jp/hope-mobile/preview-new-20261210-about.html' -o original.html
+          echo '646c70008780292418785e81d51f3223adb16ce458a30ac1dff6f06b6f288bc9  original.html' | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          original=Path('original.html').read_bytes()
+          old='<ul class="hope-life"><li>おしゃれを楽しむ</li><li>旅行や趣味を楽しむ</li></ul>'.encode()
+          new='<ul class="hope-life"><li>おしゃれを楽しむ<img src="preview-new-20261210-about-shopping.png" alt="洋服選びを楽しむ男女"></li><li>旅行や趣味を楽しむ<img src="preview-new-20261210-about-travel.png" alt="旅行先で景色と写真撮影を楽しむ男女"></li></ul>'.encode()
+          assert original.count(old)==1
+          result=original.replace(old,new,1)
+          assert result.count(new)==1 and result.replace(new,old,1)==original
+          Path('preview-new-20261210-about.html').write_bytes(result)
+          print('Verified: only two img tags inserted; all other HTML, text and CSS bytes unchanged.')
+          PY
+          sha256sum preview-new-20261210-about.html preview-new-20261210-about-travel.png preview-new-20261210-about-shopping.png > SHA256SUMS
+      - name: Verify desktop and mobile browser before deployment
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm install --no-save playwright
+          npx playwright install chromium
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright');
+          const fs=require('fs');
+          const assert=require('node:assert/strict');
+          const base='https://www.rakudadou.jp/hope-mobile/';
+          const pageName='preview-new-20261210-about.html';
+          const files=[pageName,'preview-new-20261210-about-travel.png','preview-new-20261210-about-shopping.png'];
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            try{
+              for(const width of [390,1366]){
+                const p=await browser.newPage({viewport:{width,height:900},isMobile:width===390,userAgent:width===390?'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1':undefined});
+                if(process.argv[2]==='pre'){
+                  await p.route('**/*',async route=>{
+                    const u=new URL(route.request().url());
+                    const f=u.pathname.split('/').pop();
+                    if(u.origin==='https://www.rakudadou.jp' && files.includes(f)){
+                      await route.fulfill({status:200,contentType:f.endsWith('.html')?'text/html; charset=utf-8':'image/png',body:fs.readFileSync(f)});
+                    }else await route.continue();
+                  });
+                }
+                const response=await p.goto(base+pageName+'?v='+Date.now(),{waitUntil:'load',timeout:30000});
+                assert.equal(response.status(),200);
+                const images=p.locator('.hope-life li img');
+                assert.equal(await images.count(),2);
+                for(let i=0;i<2;i++){
+                  const img=images.nth(i);
+                  await img.scrollIntoViewIfNeeded();
+                  await img.evaluate(el=>el.decode());
+                  const info=await img.evaluate(el=>{
+                    const r=el.getBoundingClientRect(),li=el.closest('li').getBoundingClientRect();
+                    return {src:el.getAttribute('src'),label:el.closest('li').textContent.trim(),naturalWidth:el.naturalWidth,naturalHeight:el.naturalHeight,width:r.width,height:r.height,left:r.left,right:r.right,liLeft:li.left,liRight:li.right,viewport:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth};
+                  });
+                  assert.equal(info.src,files[i===0?2:1]);
+                  assert.equal(info.label,i===0?'おしゃれを楽しむ':'旅行や趣味を楽しむ');
+                  assert.ok(info.naturalWidth>0&&info.naturalHeight>0&&info.width>0&&info.height>0);
+                  assert.ok(info.left>=info.liLeft-2&&info.right<=info.liRight+2&&info.left>=-2&&info.right<=info.viewport+2&&info.scroll<=info.viewport+2,JSON.stringify(info));
+                  console.log('PASS',width,JSON.stringify(info));
+                }
+                await p.close();
+              }
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node verify.cjs pre
+      - name: Publish preview and two photos using existing Sakura connection
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-about-preview.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-about-preview.*) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          tar -cf - preview-new-20261210-about.html preview-new-20261210-about-travel.png preview-new-20261210-about-shopping.png SHA256SUMS | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          dir=/home/rakudadou/www/hope-mobile
+          page=preview-new-20261210-about.html
+          test -d "$dir" && test ! -L "$dir" && test -f "$dir/$page" && test ! -L "$dir/$page"
+          test "$(sha256 -q "$dir/$page")" = 646c70008780292418785e81d51f3223adb16ce458a30ac1dff6f06b6f288bc9
+          cd "$stage"
+          while read -r hash file; do
+            case "$file" in preview-new-20261210-about.html|preview-new-20261210-about-travel.png|preview-new-20261210-about-shopping.png) ;; *) exit 1;; esac
+            test "$(sha256 -q "$file")" = "$hash"
+          done < SHA256SUMS
+          for f in preview-new-20261210-about-travel.png preview-new-20261210-about-shopping.png; do
+            test ! -e "$dir/$f" && test ! -L "$dir/$f"
+          done
+          cp -p "$dir/$page" "$stage/original.html"
+          for f in preview-new-20261210-about-travel.png preview-new-20261210-about-shopping.png; do
+            chmod 644 "$stage/$f"
+            mv "$stage/$f" "$dir/$f"
+          done
+          temp=$(mktemp "$dir/.hope-about-preview.XXXXXXXX")
+          cp -p "$dir/$page" "$temp"
+          cat "$stage/$page" > "$temp"
+          mv -f "$temp" "$dir/$page"
+          echo 'Only preview HTML and two preview assets installed; backup retained privately.'
+          REMOTE
+      - name: Verify published bytes and desktop and mobile rendering
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          while read -r hash file; do
+            curl -fsSL --max-time 30 "https://www.rakudadou.jp/hope-mobile/$file?v=$(date +%s)" -o "live-$file"
+            echo "$hash  live-$file" | sha256sum -c -
+          done < SHA256SUMS
+          node verify.cjs post
