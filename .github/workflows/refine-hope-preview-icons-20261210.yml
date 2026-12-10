@@ -1,0 +1,165 @@
+name: Replace only verified HOPE preview icons and diagrams
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/refine-hope-preview-icons-20261210.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hope-preview-icons-20261210
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Prepare exact SVG-only changes
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir original revised
+          cat > design.json <<'JSON'
+          {"hashes":{"about":"89d310efc7305e6a44e76609ae6ae319f00f8433914937cd148b8a279551dee8","health":"5c6b25686e4a6701cb0eeab22e29a250507e3af0942d37b983e926b606c3195c","home":"8c057569b8297b678afa125f65f6bde205b07f4619d373f72c91dd81ba16172d","price":"c14e04ef1161a99fd812554f0dbd36cdd4b8fc1668027ff61a977e0cc5991798","training":"32f6a3c41172ff38193c2c38c00a11efc00db2476cf175e8314c65a8493767f4","trial":"7a1bfbc66054ac4bf0ff1e76a3c811a968e803172c7fa03203c07d57c1c59484","access":"f3bdfd3c206d6b69338a394ca992ad10e653733ff94072e3f66aadba153395bb","profile":"54693f781988457320a587bafd0d2d6d48dc7d3116ace60285afea6132d77d4d"},"keys":{"calendar":"M7 3v4","door":"M4 22h16","person":"M4 21v-2","battery":"M22 10v4","shirt":"m8 3-5 3","body":"M4 9h16","clock":"M12 7v6","chat":"M4 3h16a2","dumbbell":"M2 9v6","clipboard":"m9 14 2 2","phone":"M10 18h4","ticket":"M2 6h20","heart":"M12 21 3 12"},"icons":{"calendar":"<circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"13\" y=\"17\" width=\"38\" height=\"35\" rx=\"5\" fill=\"#fffaf4\"/><path d=\"M13 22a5 5 0 0 1 5-5h28a5 5 0 0 1 5 5v7H13Z\" fill=\"#9b3038\" stroke=\"none\"/><path d=\"M23 13v9m18-9v9\" stroke=\"#fffaf4\"/><path d=\"m23 39 6 6 13-13\" stroke=\"#9b3038\" stroke-width=\"3.2\"/></g>","door":"<circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M13 51h39M19 51V12h28v39\" fill=\"#fffaf4\"/><path d=\"m23 14 19 5v32l-19 4Z\" fill=\"#d9b99e\"/><circle cx=\"36\" cy=\"35\" r=\"2\" fill=\"#9b3038\" stroke=\"none\"/><path d=\"M13 55h39\"/></g>","person":"<circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"32\" cy=\"20\" r=\"10\" fill=\"#e3bd9f\"/><path d=\"M13 51v-6a19 19 0 0 1 38 0v6Z\" fill=\"#9b3038\" stroke=\"none\"/><path d=\"M25 34l7 7 7-7\" stroke=\"#fffaf4\"/><path d=\"M19 51h26\" stroke=\"#733039\"/></g>","battery":"<circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"10\" y=\"19\" width=\"43\" height=\"27\" rx=\"5\" fill=\"#fffaf4\"/><path d=\"M55 27h3v11h-3\" fill=\"#d9b99e\"/><rect x=\"15\" y=\"24\" width=\"13\" height=\"17\" rx=\"2\" fill=\"#9b3038\" stroke=\"none\"/><path d=\"m37 22-5 11h7l-4 10\" stroke=\"#a27355\"/></g>","shirt":"<circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m23 13-13 7-5 12 11 6 4-7v22h24V31l4 7 11-6-5-12-13-7c-2 8-16 8-18 0Z\" fill=\"#d9b99e\"/><path d=\"M23 14c2 10 16 10 18 0M25 48h14\" stroke=\"#9b3038\"/><path d=\"M43 31v16\" stroke=\"#fffaf4\"/></g>","body":"<circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"32\" cy=\"12\" r=\"6\" fill=\"#e3bd9f\"/><path d=\"M25 22h14l5 15-7 2-2-9v12l9 14h-8l-4-9-4 9h-8l9-14V30l-2 9-7-2Z\" fill=\"#9b3038\" stroke=\"none\"/><path d=\"M25 27 18 34m21-7 7 7\" stroke=\"#8b5947\"/></g>","clock":"<circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"32\" cy=\"32\" r=\"22\" fill=\"#fffaf4\"/><path d=\"M32 15v3m0 28v3M15 32h3m28 0h3\" stroke=\"#a27355\"/><path d=\"M32 20v13l11 6\" stroke=\"#9b3038\" stroke-width=\"3.6\"/><circle cx=\"32\" cy=\"32\" r=\"2.5\" fill=\"#9b3038\" stroke=\"none\"/></g>","chat":"<circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M11 14h42v28H30L17 52V42h-6Z\" fill=\"#fffaf4\"/><path d=\"M19 23h26M19 31h20\" stroke=\"#9b3038\"/><circle cx=\"46\" cy=\"35\" r=\"2.5\" fill=\"#a27355\" stroke=\"none\"/></g>","dumbbell":"<circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M22 32h20\" stroke=\"#59483d\" stroke-width=\"6\"/><rect x=\"9\" y=\"24\" width=\"7\" height=\"16\" rx=\"2\" fill=\"#d9b99e\"/><rect x=\"16\" y=\"17\" width=\"9\" height=\"30\" rx=\"3\" fill=\"#9b3038\"/><rect x=\"39\" y=\"17\" width=\"9\" height=\"30\" rx=\"3\" fill=\"#9b3038\"/><rect x=\"48\" y=\"24\" width=\"7\" height=\"16\" rx=\"2\" fill=\"#d9b99e\"/></g>","clipboard":"<circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"14\" y=\"14\" width=\"36\" height=\"43\" rx=\"5\" fill=\"#fffaf4\"/><rect x=\"23\" y=\"9\" width=\"18\" height=\"11\" rx=\"4\" fill=\"#d9b99e\"/><path d=\"m21 33 4 4 8-9m-12 18 4 4 8-9\" stroke=\"#9b3038\"/><path d=\"M37 34h6m-6 13h6\" stroke=\"#a27355\"/></g>","phone":"<circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"18\" y=\"8\" width=\"28\" height=\"48\" rx=\"6\" fill=\"#fffaf4\"/><path d=\"M27 14h10m-9 36h8\"/><rect x=\"23\" y=\"20\" width=\"18\" height=\"23\" rx=\"2\" fill=\"#ead9c5\" stroke=\"none\"/><path d=\"m27 31 4 4 7-9\" stroke=\"#9b3038\" stroke-width=\"2.8\"/></g>","ticket":"<circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 18h46v9a5 5 0 0 0 0 10v9H9v-9a5 5 0 0 0 0-10Z\" fill=\"#fffaf4\"/><path d=\"M41 18v28\" stroke-dasharray=\"3 4\" stroke=\"#a27355\"/><path d=\"m24 24 2.5 5.5 6 .5-4.5 4 1.5 6-5.5-3-5.5 3 1.5-6-4.5-4 6-.5Z\" fill=\"#9b3038\" stroke=\"none\"/></g>","heart":"<circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M32 51 13 33C-1 19 17 7 28 19l4 5 4-5C47 7 65 19 51 33Z\" fill=\"#9b3038\" stroke=\"none\"/><path d=\"M12 32h11l4-9 7 16 5-7h13\" stroke=\"#fffaf4\" stroke-width=\"2.8\"/></g>"},"diagrams":{"home":"<path d=\"M106 48h12m84 0h12\" stroke=\"#bcae9d\" stroke-width=\"2\" stroke-linecap=\"round\"/><rect x=\"22\" y=\"3\" width=\"84\" height=\"92\" rx=\"12\" fill=\"#faf6ef\" stroke=\"#d6c6b5\"/><g transform=\"translate(47 8) scale(0.53)\"><circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M22 32h20\" stroke=\"#59483d\" stroke-width=\"6\"/><rect x=\"9\" y=\"24\" width=\"7\" height=\"16\" rx=\"2\" fill=\"#d9b99e\"/><rect x=\"16\" y=\"17\" width=\"9\" height=\"30\" rx=\"3\" fill=\"#9b3038\"/><rect x=\"39\" y=\"17\" width=\"9\" height=\"30\" rx=\"3\" fill=\"#9b3038\"/><rect x=\"48\" y=\"24\" width=\"7\" height=\"16\" rx=\"2\" fill=\"#d9b99e\"/></g></g><text x=\"64\" y=\"63\" text-anchor=\"middle\" font-size=\"15\" fill=\"#302b26\" font-weight=\"600\">運動</text><text x=\"64\" y=\"80\" text-anchor=\"middle\" font-size=\"10\" fill=\"#302b26\" >筋力・加圧</text><rect x=\"118\" y=\"3\" width=\"84\" height=\"92\" rx=\"12\" fill=\"#faf6ef\" stroke=\"#d6c6b5\"/><g transform=\"translate(143 8) scale(0.53)\"><circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"32\" cy=\"32\" r=\"20\" fill=\"#fffaf4\"/><circle cx=\"32\" cy=\"32\" r=\"13\" fill=\"#e5d3be\"/><path d=\"M24 35c2-9 11-13 17-8-2 9-8 13-17 8Z\" fill=\"#9b3038\" stroke=\"none\"/><path d=\"m25 35 13-7\"/></g></g><text x=\"160\" y=\"63\" text-anchor=\"middle\" font-size=\"15\" fill=\"#302b26\" font-weight=\"600\">食事</text><text x=\"160\" y=\"80\" text-anchor=\"middle\" font-size=\"10\" fill=\"#302b26\" >栄養バランス</text><rect x=\"214\" y=\"3\" width=\"84\" height=\"92\" rx=\"12\" fill=\"#faf6ef\" stroke=\"#d6c6b5\"/><g transform=\"translate(239 8) scale(0.53)\"><circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M42 12a22 22 0 1 0 10 37A23 23 0 0 1 42 12Z\" fill=\"#d9b99e\"/><path d=\"m44 15 2 5 5 2-5 2-2 5-2-5-5-2 5-2Z\" fill=\"#9b3038\" stroke=\"none\"/></g></g><text x=\"256\" y=\"63\" text-anchor=\"middle\" font-size=\"15\" fill=\"#302b26\" font-weight=\"600\">休養</text><text x=\"256\" y=\"80\" text-anchor=\"middle\" font-size=\"10\" fill=\"#302b26\" >身体を整える</text><text x=\"160\" y=\"110\" text-anchor=\"middle\" font-size=\"12\" fill=\"#302b26\" >無理なく続ける身体づくり</text>","health":"<path d=\"M160 47 80 165H240Z\" fill=\"none\" stroke=\"#c4ae9c\" stroke-width=\"2\" stroke-dasharray=\"4 4\"/><circle cx=\"160\" cy=\"48\" r=\"43\" fill=\"#faf6ef\" stroke=\"#bcae9d\"/><g transform=\"translate(140 16) scale(0.63)\"><circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M22 32h20\" stroke=\"#59483d\" stroke-width=\"6\"/><rect x=\"9\" y=\"24\" width=\"7\" height=\"16\" rx=\"2\" fill=\"#d9b99e\"/><rect x=\"16\" y=\"17\" width=\"9\" height=\"30\" rx=\"3\" fill=\"#9b3038\"/><rect x=\"39\" y=\"17\" width=\"9\" height=\"30\" rx=\"3\" fill=\"#9b3038\"/><rect x=\"48\" y=\"24\" width=\"7\" height=\"16\" rx=\"2\" fill=\"#d9b99e\"/></g></g><text x=\"160\" y=\"72\" text-anchor=\"middle\" font-size=\"15\" fill=\"#302b26\" font-weight=\"600\">運動</text><circle cx=\"80\" cy=\"165\" r=\"43\" fill=\"#faf6ef\" stroke=\"#bcae9d\"/><g transform=\"translate(60 133) scale(0.63)\"><circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"32\" cy=\"32\" r=\"20\" fill=\"#fffaf4\"/><circle cx=\"32\" cy=\"32\" r=\"13\" fill=\"#e5d3be\"/><path d=\"M24 35c2-9 11-13 17-8-2 9-8 13-17 8Z\" fill=\"#9b3038\" stroke=\"none\"/><path d=\"m25 35 13-7\"/></g></g><text x=\"80\" y=\"189\" text-anchor=\"middle\" font-size=\"15\" fill=\"#302b26\" font-weight=\"600\">食事</text><circle cx=\"240\" cy=\"165\" r=\"43\" fill=\"#faf6ef\" stroke=\"#bcae9d\"/><g transform=\"translate(220 133) scale(0.63)\"><circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M42 12a22 22 0 1 0 10 37A23 23 0 0 1 42 12Z\" fill=\"#d9b99e\"/><path d=\"m44 15 2 5 5 2-5 2-2 5-2-5-5-2 5-2Z\" fill=\"#9b3038\" stroke=\"none\"/></g></g><text x=\"240\" y=\"189\" text-anchor=\"middle\" font-size=\"15\" fill=\"#302b26\" font-weight=\"600\">休養</text><rect x=\"109\" y=\"100\" width=\"102\" height=\"44\" rx=\"12\" fill=\"#9b3038\"/><text x=\"160\" y=\"118\" fill=\"#fffaf4\" font-size=\"12\" text-anchor=\"middle\">健康的な</text><text x=\"160\" y=\"134\" fill=\"#fffaf4\" font-size=\"12\" text-anchor=\"middle\">身体づくり</text>","training":"<path d=\"M160 56 79 144H241Z\" fill=\"none\" stroke=\"#c4ae9c\" stroke-width=\"2\" stroke-dasharray=\"4 4\"/><circle cx=\"160\" cy=\"49\" r=\"46\" fill=\"#faf6ef\" stroke=\"#bcae9d\"/><g transform=\"translate(138 15) scale(0.69)\"><circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M22 32h20\" stroke=\"#59483d\" stroke-width=\"6\"/><rect x=\"9\" y=\"24\" width=\"7\" height=\"16\" rx=\"2\" fill=\"#d9b99e\"/><rect x=\"16\" y=\"17\" width=\"9\" height=\"30\" rx=\"3\" fill=\"#9b3038\"/><rect x=\"39\" y=\"17\" width=\"9\" height=\"30\" rx=\"3\" fill=\"#9b3038\"/><rect x=\"48\" y=\"24\" width=\"7\" height=\"16\" rx=\"2\" fill=\"#d9b99e\"/></g></g><text x=\"160\" y=\"76\" text-anchor=\"middle\" font-size=\"14\" fill=\"#302b26\" font-weight=\"600\">筋力</text><circle cx=\"78\" cy=\"146\" r=\"46\" fill=\"#faf6ef\" stroke=\"#bcae9d\"/><g transform=\"translate(56 112) scale(0.69)\"><circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M16 44c4-12 8-22 20-27l6-7 7 5-5 12c-3 5-8 7-13 8l-4 12Z\" fill=\"#e3bd9f\"/><path d=\"m28 29 9-8 7 10-9 8Z\" fill=\"#9b3038\"/><path d=\"m35 38 10 9\" stroke=\"#9b3038\"/></g></g><text x=\"78\" y=\"173\" text-anchor=\"middle\" font-size=\"14\" fill=\"#302b26\" font-weight=\"600\">加圧</text><circle cx=\"242\" cy=\"146\" r=\"46\" fill=\"#faf6ef\" stroke=\"#bcae9d\"/><g transform=\"translate(220 112) scale(0.69)\"><circle cx=\"32\" cy=\"32\" r=\"31\" fill=\"#f4e9db\" stroke=\"none\"/><g stroke=\"#5b4339\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"43\" cy=\"14\" r=\"6\" fill=\"#e3bd9f\"/><path d=\"m38 24-12 11-13 9 4 7 15-9 10-7 9 16 7-3-9-20Z\" fill=\"#9b3038\" stroke=\"none\"/><path d=\"M38 25 22 15 10 18\" stroke=\"#8b5947\" stroke-width=\"4\"/></g></g><text x=\"242\" y=\"173\" text-anchor=\"middle\" font-size=\"14\" fill=\"#302b26\" font-weight=\"600\">ストレッチ</text><rect x=\"109\" y=\"92\" width=\"102\" height=\"42\" rx=\"12\" fill=\"#9b3038\"/><text x=\"160\" y=\"109\" fill=\"#fffaf4\" font-size=\"11\" text-anchor=\"middle\">あなたに合った</text><text x=\"160\" y=\"123\" fill=\"#fffaf4\" font-size=\"11\" text-anchor=\"middle\">身体づくり</text>"},"counts":{"about":3,"health":2,"home":12,"price":3,"training":1,"trial":5,"access":0,"profile":0}}
+          JSON
+          python3 - <<'PY'
+          import pathlib, json, hashlib, re, subprocess
+          from xml.etree import ElementTree as ET
+          d=json.loads(pathlib.Path('design.json').read_text())
+          base='https://www.rakudadou.jp/hope-mobile/'
+          pattern=re.compile(r'<svg\b[^>]*>.*?</svg>',re.S|re.I)
+          for key,expected in d['hashes'].items():
+              name='preview-new-20261210-'+key+'.html'
+              p=pathlib.Path('original',name)
+              subprocess.run(['curl','-fsSL','--max-time','30',base+name,'-o',str(p)],check=True)
+              raw=p.read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==expected,name
+              s=raw.decode('utf-8')
+              pairs=[]
+              def replace(m):
+                  old=m.group()
+                  opening=old[:old.index('>')+1]
+                  if re.search(r'class=["\']ico["\']',opening):
+                      matches=[k for k,v in d['keys'].items() if v in old]
+                      assert len(matches)==1,(name,old)
+                      k=matches[0]
+                      new='<svg aria-hidden="true" class="ico" viewBox="0 0 64 64" data-refined-icon="'+k+'" xmlns="http://www.w3.org/2000/svg">'+d['icons'][k]+'</svg>'
+                  elif re.search(r'class=["\']diagram(?: venn)?["\']',opening):
+                      k='training' if key=='trial' else key
+                      assert k in d['diagrams'],(key,old)
+                      opening=re.sub(r'viewbox=', 'viewBox=',opening,flags=re.I)
+                      new=opening[:-1]+' data-refined-diagram="'+k+'">'+d['diagrams'][k]+'</svg>'
+                  else:
+                      raise AssertionError((name,old[:100]))
+                  ET.fromstring(new)
+                  pairs.append((old,new))
+                  return new
+              result=pattern.sub(replace,s)
+              assert len(pairs)==d['counts'][key],(name,len(pairs))
+              assert pattern.sub('SVG_PLACEHOLDER',result)==pattern.sub('SVG_PLACEHOLDER',s),name
+              if pairs: pathlib.Path('revised',name).write_bytes(result.encode('utf-8'))
+              print('PASS SVG ONLY',name,len(pairs))
+          assert len(list(pathlib.Path('revised').glob('*.html')))==6
+          PY
+          (cd revised; sha256sum *.html) > SHA256SUMS
+      - name: Verify browser rendering before publication
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm install --no-save playwright
+          npx playwright install chromium
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright');
+          const fs=require('fs'),assert=require('node:assert/strict');
+          const d=JSON.parse(fs.readFileSync('design.json'));
+          const base='https://www.rakudadou.jp/hope-mobile/';
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            try{
+              for(const width of [390,1366]){
+                for(const [key,count] of Object.entries(d.counts)){
+                  const name='preview-new-20261210-'+key+'.html';
+                  const p=await browser.newPage({viewport:{width,height:900},isMobile:width===390});
+                  if(process.argv[2]==='pre' && count){
+                    await p.route('**/*',async route=>{
+                      const u=new URL(route.request().url());
+                      if(u.origin==='https://www.rakudadou.jp'&&u.pathname==='/hope-mobile/'+name){
+                        await route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:fs.readFileSync('revised/'+name)});
+                      }else await route.continue();
+                    });
+                  }
+                  const response=await p.goto(base+name+'?v='+Date.now(),{waitUntil:'domcontentloaded',timeout:30000});
+                  assert.equal(response.status(),200);
+                  const icons=p.locator('svg[data-refined-icon],svg[data-refined-diagram]');
+                  assert.equal(await icons.count(),count,name);
+                  const sizes=await icons.evaluateAll(els=>els.map(e=>{const r=e.getBoundingClientRect();return {width:r.width,height:r.height,left:r.left,right:r.right,viewBox:e.viewBox.baseVal.width,viewport:document.documentElement.clientWidth}}));
+                  for(const r of sizes) assert.ok(r.width>0&&r.height>0&&r.viewBox>0&&r.left>=-2&&r.right<=r.viewport+2,JSON.stringify(r));
+                  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2),name+' overflow');
+                  console.log('PASS',width,name,count);
+                  await p.close();
+                }
+              }
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node verify.cjs pre
+      - name: Publish only six preview HTML files via existing Sakura connection
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-icons-preview.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-icons-preview.*) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          (cd original; sha256sum *.html) > ORIGINALSUMS
+          tar -cf - revised ORIGINALSUMS SHA256SUMS | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          dir=/home/rakudadou/www/hope-mobile
+          test -d "$dir" && test ! -L "$dir"
+          cd "$stage"
+          valid() {
+            case "$1" in preview-new-20261210-about.html|preview-new-20261210-health.html|preview-new-20261210-home.html|preview-new-20261210-price.html|preview-new-20261210-training.html|preview-new-20261210-trial.html|preview-new-20261210-access.html|preview-new-20261210-profile.html) ;; *) exit 1;; esac
+          }
+          while read -r hash file; do
+            valid "$file"
+            test -f "$dir/$file" && test ! -L "$dir/$file"
+            test "$(sha256 -q "$dir/$file")" = "$hash"
+          done < ORIGINALSUMS
+          while read -r hash file; do
+            valid "$file"
+            case "$file" in *-access.html|*-profile.html) exit 1;; esac
+            test "$(sha256 -q "revised/$file")" = "$hash"
+          done < SHA256SUMS
+          mkdir backup
+          while read -r hash file; do cp -p "$dir/$file" "backup/$file"; done < SHA256SUMS
+          while read -r hash file; do
+            temp=$(mktemp "$dir/.hope-icons-preview.XXXXXXXX")
+            cp -p "$dir/$file" "$temp"
+            cat "revised/$file" > "$temp"
+            mv -f "$temp" "$dir/$file"
+          done < SHA256SUMS
+          echo "Published only six preview HTML files; private backups retained."
+          REMOTE
+      - name: Verify published bytes and mobile and desktop rendering
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          while read -r hash file; do
+            curl -fsSL --max-time 30 "https://www.rakudadou.jp/hope-mobile/$file?v=$(date +%s)" -o "live-$file"
+            echo "$hash  live-$file" | sha256sum -c -
+          done < SHA256SUMS
+          node verify.cjs post
