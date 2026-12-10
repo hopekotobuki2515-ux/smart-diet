@@ -3,6 +3,23 @@ on:
   push:
     branches: [main]
     paths: ['.github/workflows/publish-hope-completed-20261211.yml']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish approved changes (false = read-only preflight)'
+        type: boolean
+        default: false
+      approved_files:
+        description: 'Exact changed HTML filenames, comma-separated, from preflight'
+        type: string
+        required: false
+      approved_manifest:
+        description: 'SHA256 approval fingerprint from read-only preflight'
+        type: string
+        required: false
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -15,6 +32,9 @@ jobs:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
           SAKURA_HOST: ${{ vars.SAKURA_HOST }}
           SAKURA_USER: ${{ vars.SAKURA_USER }}
+          REQUEST_PUBLISH: ${{ inputs.publish }}
+          APPROVED_FILES: ${{ inputs.approved_files }}
+          APPROVED_MANIFEST: ${{ inputs.approved_manifest }}
         run: |
           set -euo pipefail
           test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
@@ -95,6 +115,57 @@ jobs:
               Path(n).write_text(''.join(hashlib.sha256(Path(dir,f).read_bytes()).hexdigest()+'  '+f+'\n' for f in files))
           PY
           python3 prepare.py
+          # Read-only preflight on every push; a write requires a separately approved
+          # exact file set and fingerprint of all original and candidate HTML bytes.
+          python3 - <<'GATE'
+          import hashlib, os, re
+          from pathlib import Path
+          pages = ['about','health','price','training','trial','access','profile']
+          allowed = ['preview-new-20261210-'+p+'.html' for p in pages] + ['index.html']
+          def digest(p):
+              assert p.is_file() and not p.is_symlink(), str(p)
+              return hashlib.sha256(p.read_bytes()).hexdigest()
+          def gate(approved, changed, fingerprint, expected):
+              assert len(approved)==len(set(approved)), 'Duplicate approval'
+              assert approved and set(approved)<=set(allowed), 'Invalid approved file'
+              assert set(approved)==set(changed), 'Approved scope differs from candidate changes'
+              assert re.fullmatch('[0-9a-f]{64}',expected or ''), 'Missing approval fingerprint'
+              assert expected==fingerprint, 'Candidate or source changed after approval'
+          # Negative tests run even on the read-only path.
+          for bad, changed, fp, expected in [
+              (['index.html'], ['index.html','preview-new-20261210-price.html'], 'a'*64, 'a'*64),
+              (['../index.html'], ['../index.html'], 'a'*64, 'a'*64),
+              (['index.html'], ['index.html'], 'a'*64, 'b'*64),
+              (['index.html','index.html'], ['index.html'], 'a'*64, 'a'*64)]:
+              try: gate(bad,changed,fp,expected)
+              except AssertionError: pass
+              else: raise RuntimeError('Scope gate negative test failed')
+          gate(['index.html'], ['index.html'], 'a'*64, 'a'*64)
+          assert set(p.name for p in Path('revised').iterdir())==set(allowed), 'Unexpected generated file'
+          before={f:digest(Path('source',f)) for f in allowed}
+          after={f:digest(Path('revised',f)) for f in allowed}
+          changed=[f for f in allowed if before[f]!=after[f]]
+          manifest=''.join(f'{f} {before[f]} {after[f]}\n' for f in allowed)
+          fingerprint=hashlib.sha256(manifest.encode()).hexdigest()
+          print('APPROVED_FILES candidate:',','.join(changed))
+          print('APPROVED_MANIFEST candidate:',fingerprint)
+          writing=os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and os.environ.get('REQUEST_PUBLISH')=='true'
+          if writing:
+              assert os.environ.get('GITHUB_REF')=='refs/heads/main', 'Only main can publish'
+              approved=[s.strip() for s in os.environ.get('APPROVED_FILES','').split(',') if s.strip()]
+              gate(approved,changed,fingerprint,os.environ.get('APPROVED_MANIFEST',''))
+              for filename, hashes in [('ORIGINALSUMS',before),('SHA256SUMS',after)]:
+                  Path(filename).write_text(''.join(f'{hashes[f]}  {f}\n' for f in changed))
+              # Transfer only files that passed the exact scope gate.
+              for f in allowed:
+                  if f not in changed: Path('revised',f).unlink()
+              Path('write-approved').touch()
+          print('PASS scope gate tests and source/candidate fingerprint')
+          GATE
+          if [ ! -f write-approved ]; then
+            echo 'PASS read-only preflight; production has not been changed'
+            exit 0
+          fi
           stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
           case "$stage" in /home/rakudadou/hope-publish.*) ;; *) exit 1;; esac
           case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
@@ -104,7 +175,8 @@ jobs:
           stage=$1
           cd /home/rakudadou/www/hope-mobile
           mkdir "$stage/backup"
-          for f in index.html preview-new-20261210-about.html preview-new-20261210-health.html preview-new-20261210-price.html preview-new-20261210-training.html preview-new-20261210-trial.html preview-new-20261210-access.html preview-new-20261210-profile.html; do
+          while read -r approved_hash f; do
+            case "$f" in index.html|preview-new-20261210-about.html|preview-new-20261210-health.html|preview-new-20261210-price.html|preview-new-20261210-training.html|preview-new-20261210-trial.html|preview-new-20261210-access.html|preview-new-20261210-profile.html) ;; *) exit 1;; esac
             test -f "$f" && test ! -L "$f"
             expected=$(awk -v f="$f" '$2==f{print $1}' "$stage/ORIGINALSUMS")
             revised=$(awk -v f="$f" '$2==f{print $1}' "$stage/SHA256SUMS")
@@ -112,14 +184,15 @@ jobs:
             test "$(sha256 -q "$stage/revised/$f")" = "$revised"
             cp -p "$f" "$stage/backup/$f"
             chmod 644 "$stage/revised/$f"
-          done
+          done < "$stage/ORIGINALSUMS"
           trap 'for f in "$stage"/backup/*; do cp -p "$f" "./$(basename "$f")"; done' EXIT
-          for f in preview-new-20261210-about.html preview-new-20261210-health.html preview-new-20261210-price.html preview-new-20261210-training.html preview-new-20261210-trial.html preview-new-20261210-access.html preview-new-20261210-profile.html index.html; do
+          while read -r approved_hash f; do
+            case "$f" in index.html|preview-new-20261210-about.html|preview-new-20261210-health.html|preview-new-20261210-price.html|preview-new-20261210-training.html|preview-new-20261210-trial.html|preview-new-20261210-access.html|preview-new-20261210-profile.html) ;; *) exit 1;; esac
             mv "$stage/revised/$f" "$f"
             test "$(sha256 -q "$f")" = "$(awk -v f="$f" '$2==f{print $1}' "$stage/SHA256SUMS")"
-          done
+          done < "$stage/SHA256SUMS"
           trap - EXIT
-          echo 'PASS published eight approved pages with private backup'
+          echo 'PASS published only approved changed pages with private backup'
           REMOTE
           cat > verify.py <<'PY'
           from urllib.request import Request,urlopen
@@ -129,11 +202,12 @@ jobs:
           from bs4 import BeautifulSoup
           base='https://www.rakudadou.jp/'
           ua=['Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1']
-          files=[('index.html',base),('index.html',base+quote('宇部市/パーソナルジム/'))]+[(p.name,base+'hope-mobile/'+p.name) for p in Path('revised').glob('preview*.html')]
+          files=[('index.html',base),('index.html',base+quote('宇部市/パーソナルジム/'))]+[(p.name,base+'hope-mobile/'+p.name) for p in Path('source').glob('preview*.html') if p.name!='preview-new-20261210-home.html']
           def verify(pair):
               f,u,agent=pair
               with urlopen(Request(u,headers={'User-Agent':agent,'Cache-Control':'no-cache'}),timeout=25) as r:
-                  assert r.status==200 and r.read()==Path('revised',f).read_bytes(),(f,u,agent)
+                  expected=Path('revised',f) if Path('revised',f).exists() else Path('source',f)
+                  assert r.status==200 and r.read()==expected.read_bytes(),(f,u,agent)
                   assert 'noindex' not in r.headers.get('X-Robots-Tag','').lower(),u
               print('PASS',u,agent[:40])
           with ThreadPoolExecutor(max_workers=6) as ex:list(ex.map(verify,[(f,u,a) for f,u in files for a in ua]))
