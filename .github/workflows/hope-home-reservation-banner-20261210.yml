@@ -1,0 +1,161 @@
+name: Install approved HOPE reservation banner
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-home-reservation-banner-20261210.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hope-preview-icons-20261210
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Replace only the three top icons with approved banner
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir original revised
+          f=preview-new-20261210-home.html
+          curl -fsSL --max-time 25 "https://www.rakudadou.jp/hope-mobile/$f" -o "original/$f"
+          base64 -d "$GITHUB_WORKSPACE/hope-about-preview-assets-20261210/approved-reservation-icons.png.b64" > approved.png
+          test "$(git hash-object approved.png)" = 301e9a8168e19d4456d27d8b9436dde768ade130
+          python3 - <<'PY'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          import re,base64
+          f='preview-new-20261210-home.html'
+          s=Path('original',f).read_bytes().decode('utf-8')
+          class Group(HTMLParser):
+              def __init__(self,s):
+                  super().__init__(); self.lines=s.splitlines(keepends=True); self.offset=[0]
+                  for l in self.lines: self.offset.append(self.offset[-1]+len(l))
+                  self.depth=0; self.groups=[]; self.start=None
+              def pos(self):
+                  l,c=self.getpos(); return self.offset[l-1]+c
+              def handle_starttag(self,tag,attrs):
+                  if tag!='div': return
+                  if self.start is not None: self.depth+=1
+                  elif dict(attrs).get('class')=='icons plain':
+                      self.start=self.pos();self.depth=1
+              def handle_endtag(self,tag):
+                  if tag=='div' and self.start is not None:
+                      self.depth-=1
+                      if self.depth==0:
+                          self.groups.append((self.start,self.pos()+6));self.start=None
+          p=Group(s);p.feed(s)
+          candidates=[]
+          for a,b in p.groups:
+              g=s[a:b]
+              keys=re.findall(r'data-refined-icon="([^"]+)"',g)
+              if keys==['calendar','person','door'] and a<s.index('こんなお悩みはありませんか？'): candidates.append((a,b,g))
+          assert len(candidates)==1,[(a,b,re.findall(r'data-refined-icon="([^"]+)"',s[a:b])) for a,b in p.groups]
+          a,b,old=candidates[0]
+          assert all(t in old for t in ['完全予約制','マンツーマン']) and ('貸切' in old or '貸し切り' in old)
+          raw=Path('approved.png').read_bytes()
+          assert raw[:8]==bytes.fromhex('89504e470d0a1a0a')
+          assert int.from_bytes(raw[16:20],'big')==2172 and int.from_bytes(raw[20:24],'big')==724
+          src=base64.b64encode(raw).decode()
+          new='<div class="icons plain"><img data-approved-reservation="true" alt="完全予約制・マンツーマン・貸し切り空間" width="2172" height="724" style="display:block;grid-column:1/-1;width:100%;height:auto;" src="data:image/png;base64,'+src+'"/></div>'
+          result=s[:a]+new+s[b:]
+          assert result.replace(new,old,1)==s and result.count('data-approved-concern=')==4
+          Path('revised',f).write_bytes(result.encode('utf-8'))
+          print('PASS exact approved banner; only top icon group changed')
+          PY
+          (cd revised; sha256sum *.html) > SHA256SUMS
+          npm install --no-save playwright
+          npx playwright install chromium
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright');
+          const fs=require('fs'),assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            try{
+              for(const width of [390,1366]){
+                const p=await browser.newPage({viewport:{width,height:900},isMobile:width===390});
+                const url='https://www.rakudadou.jp/hope-mobile/preview-new-20261210-home.html';
+                if(process.argv[2]==='pre') await p.route('**/*',async route=>{
+                  if(route.request().url().split('?')[0]===url) await route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:fs.readFileSync('revised/preview-new-20261210-home.html')});
+                  else await route.continue();
+                });
+                const response=await p.goto(url+'?v='+Date.now(),{waitUntil:'domcontentloaded',timeout:30000});
+                assert.equal(response.status(),200);
+                const img=p.locator('img[data-approved-reservation]');
+                assert.equal(await img.count(),1);
+                const m=await img.evaluate(async e=>{await e.decode();const b=e.getBoundingClientRect(),c=e.parentElement.getBoundingClientRect();return {nw:e.naturalWidth,nh:e.naturalHeight,w:b.width,h:b.height,cw:c.width,l:b.left,r:b.right,viewport:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}});
+                assert.equal(m.nw,2172);assert.equal(m.nh,724);
+                assert.ok(m.w>=300&&Math.abs(m.w-m.cw)<1&&Math.abs(m.w/m.h-3)<.02&&m.l>=-2&&m.r<=m.viewport+2&&m.scroll<=m.viewport+2,JSON.stringify(m));
+                assert.equal(await p.locator('[data-approved-concern]').count(),4);
+                console.log('PASS',width,JSON.stringify(m));
+                await p.close();
+              }
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node verify.cjs pre
+      - name: Publish only one preview HTML file via existing Sakura connection
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-icons-preview.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-icons-preview.*) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          (cd original; sha256sum *.html) > ORIGINALSUMS
+          tar -cf - revised ORIGINALSUMS SHA256SUMS | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          dir=/home/rakudadou/www/hope-mobile
+          test -d "$dir" && test ! -L "$dir"
+          cd "$stage"
+          valid() {
+            case "$1" in preview-new-20261210-home.html) ;; *) exit 1;; esac
+          }
+          while read -r hash file; do
+            valid "$file"
+            test -f "$dir/$file" && test ! -L "$dir/$file"
+            test "$(sha256 -q "$dir/$file")" = "$hash"
+          done < ORIGINALSUMS
+          while read -r hash file; do
+            valid "$file"
+            case "$file" in *-access.html|*-profile.html) exit 1;; esac
+            test "$(sha256 -q "revised/$file")" = "$hash"
+          done < SHA256SUMS
+          mkdir backup
+          while read -r hash file; do cp -p "$dir/$file" "backup/$file"; done < SHA256SUMS
+          while read -r hash file; do
+            temp=$(mktemp "$dir/.hope-icons-preview.XXXXXXXX")
+            cp -p "$dir/$file" "$temp"
+            cat "revised/$file" > "$temp"
+            mv -f "$temp" "$dir/$file"
+          done < SHA256SUMS
+          echo "Published only one preview HTML file; private backups retained."
+          REMOTE
+      - name: Verify published icons and page
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          while read -r hash file; do
+            curl -fsSL --max-time 30 "https://www.rakudadou.jp/hope-mobile/$file?v=$(date +%s)" -o "live-$file"
+            echo "$hash  live-$file" | sha256sum -c -
+          done < SHA256SUMS
+          node verify.cjs post
