@@ -28,14 +28,11 @@ jobs:
           import re
           f='preview-new-20261210-home.html'
           s=Path('original',f).read_bytes().decode('utf-8')
-          heading='<h2>あなたの生活に合った身体づくりを。</h2>'
-          assert s.count(heading)==1
-          start=s.index(heading)
-          end=s.index('</section>',start)
-          region=s[start:end]
           pat=re.compile(r'<svg\b[^>]*data-refined-diagram="home"[^>]*>.*?</svg>',re.S)
-          matches=list(pat.finditer(region))
-          assert len(matches)==1
+          matches=list(pat.finditer(s))
+          assert len(matches)==1, len(matches)
+          old_svg=matches[0].group()
+          assert all(t in old_svg for t in ['運動','食事','休養','筋力・加圧','栄養バランス','身体を整える'])
           old=matches[0].group()
           new=old
           def change(a,b):
