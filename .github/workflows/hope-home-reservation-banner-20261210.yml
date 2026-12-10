@@ -53,7 +53,9 @@ jobs:
           for a,b in p.groups:
               g=s[a:b]
               keys=re.findall(r'data-refined-icon="([^"]+)"',g)
-              if keys==['calendar','person','door'] and a<s.index('こんなお悩みはありませんか？'): candidates.append((a,b,g))
+              clean=re.sub(r'data:image/[^"\s]+','[image]',g)
+              print('GROUP',clean[:2400])
+              if a<s.index('こんなお悩みはありませんか？') and all(t in g for t in ['完全予約制','マンツーマン']) and ('貸切' in g or '貸し切り' in g): candidates.append((a,b,g))
           assert len(candidates)==1,[(a,b,re.findall(r'data-refined-icon="([^"]+)"',s[a:b])) for a,b in p.groups]
           a,b,old=candidates[0]
           assert all(t in old for t in ['完全予約制','マンツーマン']) and ('貸切' in old or '貸し切り' in old)
