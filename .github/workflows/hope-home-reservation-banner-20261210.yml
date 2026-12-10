@@ -33,11 +33,11 @@ jobs:
           s=Path('original',f).read_bytes().decode('utf-8')
           class Group(HTMLParser):
               def __init__(self,s):
-                  super().__init__(); self.lines=s.splitlines(keepends=True); self.offset=[0]
-                  for l in self.lines: self.offset.append(self.offset[-1]+len(l))
+                  super().__init__(); self.lines=s.splitlines(keepends=True); self.line_offsets=[0]
+                  for l in self.lines: self.line_offsets.append(self.line_offsets[-1]+len(l))
                   self.depth=0; self.groups=[]; self.start=None
               def pos(self):
-                  l,c=self.getpos(); return self.offset[l-1]+c
+                  l,c=self.getpos(); return self.line_offsets[l-1]+c
               def handle_starttag(self,tag,attrs):
                   if tag!='div': return
                   if self.start is not None: self.depth+=1
