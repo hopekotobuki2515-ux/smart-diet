@@ -1,0 +1,22 @@
+name: Inspect trial recommendation icons
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-trial-recommendations-20261210.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -fsSL --max-time 25 'https://www.rakudadou.jp/hope-mobile/preview-new-20261210-trial.html' -o current.html
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          s=Path('current.html').read_text()
+          start=s.index('こんな方におすすめです。')
+          end=s.index('</section>',start)
+          region=s[start:end]
+          print('SECTION',re.sub(r'<svg\b[^>]*data-refined-icon="([^"]+)"[^>]*>.*?</svg>',r'[ICON \1]',region,flags=re.S))
+          PY
