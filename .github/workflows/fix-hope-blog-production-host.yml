@@ -30,7 +30,7 @@ jobs:
           const after=process.argv.includes('--after');
           (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{
             const p=await b.newPage({viewport:{width:1366,height:900}});
-            async function guide(){const r=await p.goto(target,{waitUntil:'domcontentloaded'});const g=p.locator('#article-guide');if(!r.ok()||new URL(p.url()).pathname!=='/hope-blog/'||!await g.isVisible()||await g.locator('details').count()!==6||await g.locator('details a').count()!==33)throw Error('Target guide unavailable');return g;}
+            async function guide(){const r=await p.goto(target,{waitUntil:'domcontentloaded'});const g=p.locator('#article-guide');if((r&&!r.ok())||new URL(p.url()).pathname!=='/hope-blog/'||!await g.isVisible()||await g.locator('details').count()!==6||await g.locator('details a').count()!==33)throw Error('Target guide unavailable');return g;}
             await guide();
             const old=[];
             for(const route of [root+'?all',root+'blog-entry-1.html']){
@@ -40,8 +40,8 @@ jobs:
               const href=await a.getAttribute('href');await a.click();await p.waitForLoadState('domcontentloaded');
               const u=new URL(p.url());const ok=u.origin===new URL(root).origin&&u.pathname==='/hope-blog/'&&u.hash==='#article-guide'&&await p.locator('#article-guide').isVisible();
               console.log('CLICK',route,href,p.url(),ok);
-              if(!ok)old.push(href);
-              if(after&&!ok)throw Error('Theme navigation still fails');
+              if(!after&&href==='/hope-blog/#article-guide')old.push(href);else if(!ok)throw Error('Unexpected failing link '+href);
+              if(after&&(!ok||href!=='/hope-blog/?v=20261212-theme#article-guide'))throw Error('Theme navigation still uses the old route');
             }
             if(!after){if(new Set(old).size>1)throw Error('Different broken links');fs.writeFileSync('theme-old.txt',old[0]||'');return;}
             for(const width of [1366,390]){await p.setViewportSize({width,height:900});const g=await guide();const groups=await g.locator('details').evaluateAll(es=>es.map(e=>({id:e.id,links:[...e.querySelectorAll('a')].map(a=>a.href)})));
@@ -51,7 +51,7 @@ jobs:
           JS
           node verify-theme.cjs
           if [ ! -s theme-old.txt ]; then
-            echo 'No fresh-browser defect reproduced; no production edit.'
+            echo 'No exact legacy theme anchor found; no production edit.'
             node verify-theme.cjs --after
             exit 0
           fi
@@ -66,11 +66,11 @@ jobs:
           remote=(ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST")
           result=$("${remote[@]}" "sh -s -- '$old64'" <<'REMOTE'
           set -eu
-          php /dev/stdin "$1" <<'PHP'
+          OBSERVED_THEME="$1" php <<'PHP'
           <?php
           $d='/home/rakudadou/hope-blog-private/data';
           $f=$d.'/fragments.json';
-          $observed=base64_decode($argv[1],true);
+          $observed=base64_decode(getenv('OBSERVED_THEME'),true);
           if(!$observed||!is_file($f)||is_link($f))throw new RuntimeException('Unexpected source');
           $raw=file_get_contents($f);
           $data=json_decode($raw,true,512,JSON_THROW_ON_ERROR);
@@ -102,7 +102,7 @@ jobs:
           read -r backup sha <<< "$result"
           [[ "$backup" =~ ^/home/rakudadou/hope-blog-private/data/theme-menu-backup-[a-zA-Z0-9]+$ ]]
           [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
-          echo 'Changed only exact reproduced theme anchor.'
+          echo 'Changed only exact audited theme anchor to bypass the previously permanent redirect.'
           if ! node verify-theme.cjs --after; then
             "${remote[@]}" "sh -s -- '$backup' '$sha'" <<'ROLLBACK'
           set -eu
