@@ -58,16 +58,17 @@ jobs:
           python3 -m pip install --quiet beautifulsoup4
           cat > prepare.py <<'PY'
           from pathlib import Path
-          from urllib.parse import urljoin,quote
+          from urllib.parse import urljoin,quote,urlsplit
           from urllib.request import Request,urlopen
           from bs4 import BeautifulSoup
-          import re,hashlib,concurrent.futures
+          import re,hashlib
           base='https://www.rakudadou.jp/'
           folder=base+'hope-mobile/'
           home=base+quote('宇部市/パーソナルジム/')
+          blog=base+'hope-blog/'
+          access=folder+'preview-new-20261210-access.html'
           keys=['home','about','health','price','training','trial','access','profile']
           preview={k:'preview-new-20261210-'+k+'.html' for k in keys}
-          urls={k:home if k=='home' else folder+preview[k] for k in keys}
           ua=['Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1']
           def get(u,a=ua[0]):
               with urlopen(Request(u,headers={'User-Agent':a,'Cache-Control':'no-cache'}),timeout=25) as r:
@@ -78,44 +79,85 @@ jobs:
               for u in (base,home):
                   data,final=get(u,agent)
                   assert data==original,('Current PC/mobile homepage mapping differs',u,final)
+              data,final=get(blog,agent)
+              assert urlsplit(final).path=='/hope-blog/',('Blog destination redirects',final)
+              blog_soup=BeautifulSoup(data,'html.parser')
+              assert blog_soup.title and 'ブログ' in blog_soup.title.get_text(),('Destination is not the blog',final)
           for k in keys:
               p=preview[k]
               raw=Path('source',p).read_bytes()
               data,_=get(folder+p)
               assert raw==data,('Preview source mismatch',k)
-              s=raw.decode('utf-8')
-              soup=BeautifulSoup(s,'html.parser')
+              soup=BeautifulSoup(raw,'html.parser')
               assert soup.title and soup.select_one('meta[name=viewport]'),k
               assert not soup.select_one('base'),k
               if k=='price':
                   assert len(soup.select('[data-price-plan-icon]'))==3,'Price icons not deployed'
-              # Preserve approved layout, CSS, images and copy. Only resolve navigation/assets and indexing.
-              def link(m):
-                  attr,sep,q,value=m.group(1,2,3,4)
-                  if not value or value.startswith(('#','data:','tel:','mailto:','javascript:','blob:')):return m.group()
-                  absurl=urljoin(folder+p,value)
-                  if absurl.split('?')[0].split('#')[0]==folder+preview['home']:
-                      absurl=home+absurl[len(folder+preview['home']):]
-                  elif k!='home':
-                      return m.group()
-                  return attr+sep+q+absurl+q
-              s=re.sub(r'(\b(?:href|src|poster))(\s*=\s*)(["\x27])([^"\x27]*)\3',link,s,flags=re.I)
-              if k=='home':
-                  def css(m):
-                      val=m.group(2)
-                      if val.startswith(('#','data:')):return m.group()
-                      return 'url('+m.group(1)+urljoin(folder+p,val)+m.group(1)+')'
-                  s=re.sub(r'url\(\s*(["\x27]?)([^)"\x27]+)\1\s*\)',css,s)
-              s=re.sub(r'<meta\b(?=[^>]*\bname\s*=\s*["\x27]robots["\x27])[^>]*>', '',s,flags=re.I)
-              s=re.sub(r'<link\b(?=[^>]*\brel\s*=\s*["\x27]canonical["\x27])[^>]*>', '',s,flags=re.I)
-              assert re.search(r'</head>',s,re.I)
-              s=re.sub(r'</head>',lambda m:'<link rel="canonical" href="'+urls[k]+'">\n'+m.group(),s,count=1,flags=re.I)
-              out='index.html' if k=='home' else p
-              Path('revised',out).write_bytes(s.encode())
-              print('Prepared',k,urls[k])
+              if k!='home':
+                  Path('revised',p).write_bytes(raw)
+          s=original.decode('utf-8')
+          soup=BeautifulSoup(s,'html.parser')
+          def label(a):return a.get_text(strip=True)
+          def is_menu(a):return a.find_parent(['header','nav']) is not None
+          def is_blog(a):return urljoin(home,a.get('href','')).split('?')[0].rstrip('/')==blog.rstrip('/')
+          menu=[a for a in soup.find_all('a',href=True) if is_menu(a)]
+          existing=[a for a in menu if is_blog(a)]
+          if existing:
+              assert len(existing)==2 and all(label(a)=='HOPEブログ' for a in existing),'Unexpected existing menu blog links'
+              candidate=s
+          else:
+              peers=[a for a in menu if a['href']==access and label(a)=='アクセス']
+              assert len(peers)==2,('Expected two verified access menu entries',len(peers))
+              def safe(tag):
+                  assert not any(k=='id' or k=='aria-current' or k.lower().startswith('on') for k in tag.attrs),('Unexpected anchor attributes',tag.attrs)
+              for a in peers:
+                  safe(a)
+                  if a.parent.name=='li':safe(a.parent)
+                  else:assert a.parent.name in ('div','nav','header'),('Unexpected menu item container',a.parent.name)
+              matches=[]
+              for m in re.finditer(r'<a\b[^>]*>.*?</a\s*>',s,re.I|re.S):
+                  fragment=BeautifulSoup(m.group(),'html.parser').find('a')
+                  if fragment and fragment.get('href')==access and label(fragment)=='アクセス':matches.append(m)
+              assert len(matches)==len(peers),('Ambiguous access link locations',len(matches))
+              insertions=[]
+              for m,peer in zip(matches,peers):
+                  raw=m.group()
+                  assert BeautifulSoup(raw,'html.parser').find('a')==peer,'Source/menu anchor mismatch'
+                  assert raw.count(access)==1 and raw.count('アクセス')==1,'Unverified access item contents'
+                  cloned=raw.replace(access,blog,1).replace('アクセス','HOPEブログ',1)
+                  where=m.end()
+                  if peer.parent.name=='li':
+                      opening=re.search(r'<li\b[^>]*>\s*$',s[:m.start()],re.I)
+                      closing=re.match(r'\s*</li\s*>',s[where:],re.I)
+                      assert opening and closing,'Unverified list-item source'
+                      assert len(peer.parent.find_all('a'))==1,'Complex list item'
+                      cloned=opening.group()+cloned+closing.group()
+                      where+=len(closing.group())
+                  insertions.append((where,cloned))
+                  print('Verified menu insertion:',peer.parent.name,cloned[:500])
+              candidate=s
+              for where,cloned in reversed(insertions):candidate=candidate[:where]+cloned+candidate[where:]
+              restored=candidate
+              offset=0
+              for where,cloned in insertions:
+                  idx=where+offset
+                  assert restored[idx:idx+len(cloned)]==cloned
+                  restored=restored[:idx]+restored[idx+len(cloned):]
+              assert restored==s,'Other homepage content changed'
+              revised_soup=BeautifulSoup(candidate,'html.parser')
+              revised_menu=[a for a in revised_soup.find_all('a',href=True) if is_menu(a)]
+              new=[a for a in revised_menu if is_blog(a)]
+              assert len(new)==2 and all(label(a)=='HOPEブログ' for a in new)
+              for a in new:
+                  assert a.find_previous_sibling('a') is not None or a.parent.name=='li'
+              assert [(a['href'],label(a)) for a in revised_menu if not is_blog(a)]==[(a['href'],label(a)) for a in menu],'Other menu entries changed'
+              assert len(revised_soup.find_all('a',href=True))==len(soup.find_all('a',href=True))+2
+          Path('revised/index.html').write_bytes(candidate.encode('utf-8'))
           files=['index.html']+[preview[k] for k in keys if k!='home']
           for n,dir in [('ORIGINALSUMS','source'),('SHA256SUMS','revised')]:
               Path(n).write_text(''.join(hashlib.sha256(Path(dir,f).read_bytes()).hexdigest()+'  '+f+'\n' for f in files))
+          assert all(Path('source',f).read_bytes()==Path('revised',f).read_bytes() for f in files if f!='index.html')
+          print('PASS only the two existing homepage menus receive the verified HOPE blog link; all other bytes unchanged.')
           PY
           python3 prepare.py
           # Read-only preflight on every push; a write requires a separately approved
