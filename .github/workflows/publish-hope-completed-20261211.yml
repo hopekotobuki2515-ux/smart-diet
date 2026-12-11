@@ -329,12 +329,13 @@ jobs:
               p.on('response',r=>{if(r.request().isNavigationRequest())console.log('NAV',r.status(),r.url());});
               const res=await p.goto(home,{waitUntil:'domcontentloaded',timeout:30000});
               console.log('HOME',width,res.status(),p.url(),await p.title());
-              const details=p.locator('details').filter({has:p.getByRole('link',{name:'HOPEブログ',exact:true,includeHidden:true})});
-              for(const d of await details.all()){
+              const links=p.locator('a[href="https://www.rakudadou.jp/hope-blog/"]');
+              console.log('BEFORE',width,JSON.stringify(await links.evaluateAll(es=>es.map(e=>({outer:e.outerHTML,ancestors:[e,...(function*(x){while(x.parentElement){x=x.parentElement;yield x}})(e)].map(x=>({tag:x.tagName,cls:x.className,id:x.id,display:getComputedStyle(x).display,visibility:getComputedStyle(x).visibility,overflow:getComputedStyle(x).overflow,rect:x.getBoundingClientRect().toJSON(),open:x.open})).slice(0,8)})))));
+              console.log('MENUS',width,JSON.stringify(await p.locator('header,nav,details').evaluateAll(es=>es.map(e=>({html:e.outerHTML.slice(0,3500),display:getComputedStyle(e).display,rect:e.getBoundingClientRect().toJSON()})))));
+              for(const d of await p.locator('details').all()){
                 const summary=d.locator('summary').first();
-                if(await summary.isVisible() && !(await d.evaluate(e=>e.open)))await summary.click();
+                if(await summary.count()&&await summary.isVisible()&&await d.locator('a[href="https://www.rakudadou.jp/hope-blog/"]').count()&&!(await d.evaluate(e=>e.open)))await summary.click();
               }
-              const links=p.getByRole('link',{name:'HOPEブログ',exact:true,includeHidden:true});
               console.log('LINKS',width,JSON.stringify(await links.evaluateAll(es=>es.map(e=>({outer:e.outerHTML,visible:!!(e.offsetWidth&&e.offsetHeight),parent:e.parentElement.tagName,rect:e.getBoundingClientRect().toJSON(),pointer:getComputedStyle(e).pointerEvents})))));
               const visible=links.filter({visible:true});
               if(await visible.count()){
