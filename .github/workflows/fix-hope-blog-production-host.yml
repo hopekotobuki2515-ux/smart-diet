@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Restore original tag directory and disclosure control only
+      - name: Inspect desktop guide navigation without changing site
         env:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
           SAKURA_HOST: ${{ vars.SAKURA_HOST }}
@@ -33,54 +33,18 @@ jobs:
           php <<'PHP'
           <?php
           $d='/home/rakudadou/hope-blog-private/data';
-          $target=$d.'/home-page.php';
-          if(!is_file($target)||is_link($target))throw new RuntimeException('Unexpected template');
-          $old=file_get_contents($target);
-          if(hash('sha256',$old)!=='b43a2eeb76468012670686129af07bcfc2ab65836f6a0e3e9026e9075abe7f40')throw new RuntimeException('Template changed');
-          $rows=json_decode(file_get_contents($d.'/articles.json'),true,512,JSON_THROW_ON_ERROR);
-          $tags=[];
-          foreach($rows as $a){
-            if($a['status']!=='public'||$a['date']>date('Y-m-d H:i:s'))continue;
-            foreach(preg_split('/[,、，;\r\n]+/u',(string)($a['keywords']??''),-1,PREG_SPLIT_NO_EMPTY) as $tag){$tag=trim($tag);if($tag!=='')$tags[$tag]=($tags[$tag]??0)+1;}
-          }
-          if(count($tags)<13)throw new RuntimeException('Existing keyword data does not contain enough tags');
-          if(substr_count($old,'</main>')!==1||str_contains($old,'hope-tag-more'))throw new RuntimeException('Tag insertion point mismatch');
-          $block= <<<'TAG'
-          <style>
-          #tag-title{margin:0 0 19px;padding:0 0 10px;border-bottom:3px solid var(--orange)}
-          [aria-labelledby="tag-title"]{--hope-red:#e53935;--hope-red-dark:#b71c1c;--hope-red-soft:#fff0ef}
-          .hope-tags{display:flex;flex-wrap:wrap;gap:9px}.hope-tags a,.hope-tags a:visited{border:1px solid #efc4c2;background:var(--hope-red-soft);color:var(--hope-red-dark);border-radius:999px;padding:9px 14px;font-weight:800;font-size:13px;max-width:100%;overflow-wrap:anywhere}.hope-tags a:hover{background:var(--hope-red);color:#fff;border-color:var(--hope-red)}
-          .hope-tags-primary a:nth-child(n+13){display:none}.hope-tag-more{margin-top:16px}.hope-tag-more summary{cursor:pointer;color:#b71c1c;font-weight:700;padding:10px 0}.hope-tag-more .hope-tags{margin-top:10px}.hope-tag-more .hope-tags a:nth-child(-n+12){display:none}
-          </style>
-          <?php
-          $hopeTagCounts=[];
-          foreach($rows as $hopeRow)foreach(preg_split('/[,、，;\r\n]+/u',(string)($hopeRow['keywords']??''),-1,PREG_SPLIT_NO_EMPTY) as $hopeTag){$hopeTag=trim($hopeTag);if($hopeTag!=='')$hopeTagCounts[$hopeTag]=($hopeTagCounts[$hopeTag]??0)+1;}
-          arsort($hopeTagCounts,SORT_NUMERIC);
-          ?>
-          <section class="section hope-section" aria-labelledby="tag-title"><div class="hope-section__head"><h2 id="tag-title">タグで探す</h2></div><div class="hope-tags hope-tags-primary"><?php foreach($hopeTagCounts as $hopeTag=>$hopeCount):?><a href="<?=e(url('?q='.rawurlencode((string)$hopeTag)))?>"><?=e($hopeTag)?></a><?php endforeach;?></div><details class="hope-tag-more"><summary>すべてのタグを見る</summary><div class="hope-tags"><?php foreach($hopeTagCounts as $hopeTag=>$hopeCount):?><a href="<?=e(url('?q='.rawurlencode((string)$hopeTag)))?>"><?=e($hopeTag)?></a><?php endforeach;?></div></details></section>
-          TAG;
-          $new=str_replace('</main>',$block."\n</main>",$old);
-          if(str_replace($block."\n</main>",'</main>',$new)!==$old)throw new RuntimeException('Unexpected change');
-          $backup=$d.'/tags-restore-backup-20261211.php';
-          if(file_exists($backup)||file_put_contents($backup,$old)!==strlen($old)||!chmod($backup,0600))throw new RuntimeException('Backup failed');
-          $tmp=tempnam($d,'tags-stage-');
-          try{
-            if(!$tmp||!chmod($tmp,fileperms($target)&0777)||file_put_contents($tmp,$new)!==strlen($new))throw new RuntimeException('Stage failed');
-            exec(escapeshellarg(PHP_BINARY).' -l '.escapeshellarg($tmp),$out,$rc);
-            if($rc!==0||file_get_contents($target)!==$old)throw new RuntimeException('Validation failed');
-            if(!rename($tmp,$target)||file_get_contents($target)!==$new)throw new RuntimeException('Replace failed');
-          }finally{if($tmp&&is_file($tmp))unlink($tmp);}
-          echo 'RESTORED tag directory and original disclosure button; existing search route; tag count=',count($tags),PHP_EOL;
-          echo 'NEW_SHA ',hash('sha256',$new),PHP_EOL;
+          $p='/home/rakudadou/www/hope-blog/';
+          foreach(['index.php','common.php'] as $n){echo "FILE ",$n,PHP_EOL;echo file_get_contents($p.$n),PHP_EOL;}
+          $s=file_get_contents($d.'/home-page.php');
+          if(preg_match('~<section\b[^>]*\bid="article-guide"[^>]*>.*?</section>~s',$s,$m))echo "GUIDE ",$m[0],PHP_EOL;
+          echo "HOME NAV ",PHP_EOL;foreach(explode("\n",$s) as $l){if(str_contains($l,'<header')||str_contains($l,'<nav')||str_contains($l,'theme-directory')||str_contains($l,'記事一覧'))echo substr($l,0,1600),PHP_EOL;}
           PHP
           REMOTE
-      - name: Verify restored tag and disclosure buttons
+      - name: Check actual desktop navigation and titles
         run: |
           cd "$RUNNER_TEMP"
           npm install --no-audit --no-fund playwright
           node - <<'JS'
           const {chromium}=require('playwright');
-          (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{
-          for(const width of [390,1366]){const p=await b.newPage({viewport:{width,height:900}});const base='https://www.rakudadou.jp/hope-blog/';await p.goto(base+'?v=20261211-tags-restored',{waitUntil:'domcontentloaded'});const section=p.locator('section[aria-labelledby="tag-title"]');const primary=section.locator('.hope-tags-primary a:visible');const more=section.locator('.hope-tag-more');if(await primary.count()!==12||await more.locator('a:visible').count()!==0)throw Error('initial tags');await more.locator('summary').click();const extra=more.locator('a:visible');if(await extra.count()<1)throw Error('no extra tags');const link=extra.first();const href=await link.getAttribute('href');await link.click();await p.waitForLoadState('domcontentloaded');if(new URL(p.url()).pathname!=='/hope-blog/'||!new URL(p.url()).searchParams.get('q')||!(await p.title()).includes('検索結果'))throw Error('Tag route '+p.url());console.log('PASS',width,'tag expansion and tag destination',href);await p.close();}
-          }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
+          (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{const p=await b.newPage({viewport:{width:1366,height:900}});await p.goto('https://www.rakudadou.jp/hope-blog/?v=desktop-audit',{waitUntil:'domcontentloaded'});console.log('ROOT',p.url(),await p.title());const section=p.locator('#article-guide');console.log('GUIDE',await section.innerText());await section.locator('details').first().locator('summary').click();const links=await section.locator('a:visible').evaluateAll(a=>a.map(x=>[x.innerText,x.href]));console.log('LINKS',JSON.stringify(links));for(const [label,href] of links){await p.goto(href,{waitUntil:'domcontentloaded'});console.log('DEST',JSON.stringify({label,href,actual:p.url(),title:await p.title(),h1:await p.locator('h1').allTextContents(),h2:(await p.locator('h2').allTextContents()).slice(0,4)}));}}finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
           JS
