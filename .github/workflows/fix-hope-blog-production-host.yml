@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Link admin view to the saved public article
+      - name: Verify actual admin draft-to-public article-view flow
         env:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
           SAKURA_HOST: ${{ vars.SAKURA_HOST }}
@@ -30,76 +30,74 @@ jobs:
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           remote=(ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST")
-          manifest=$("${remote[@]}" 'php' <<'PHP'
+          mkdir -p /tmp/hope-admin-check/public/hope-blog /tmp/hope-admin-check/private
+          for name in admin.php common.php; do
+            "${remote[@]}" "cat /home/rakudadou/www/hope-blog/$name" > "/tmp/hope-admin-check/public/hope-blog/$name"
+          done
+          sed -i 's|/home/rakudadou/hope-blog-private/data/|/tmp/hope-admin-check/private/|g' /tmp/hope-admin-check/public/hope-blog/common.php
+          grep -Fq "const DATA='/tmp/hope-admin-check/private/';" /tmp/hope-admin-check/public/hope-blog/common.php
+          php -l /tmp/hope-admin-check/public/hope-blog/admin.php
+          cat > /tmp/hope-admin-fixture.php <<'FIXTURE'
           <?php
-          $p='/home/rakudadou/www/hope-blog/admin.php';
-          $d='/home/rakudadou/hope-blog-private/data';
-          require dirname($p).'/common.php';
-          if(!is_file($p)||is_link($p))throw new RuntimeException('Unexpected source');
-          $raw=file_get_contents($p);
-          $a='<a href="/hope-blog/?all">ブログを見る</a>';
-          $b=<<<'HTML'
-          <?php $viewRows=publicrows(loadj('articles.json'));$viewArticle=null;if(isset($_GET['edit'])||isset($_GET['new'])){$viewId=(int)($_GET['edit']??0);foreach($viewRows as $viewRow){if((int)$viewRow['id']===$viewId){$viewArticle=$viewRow;break;}}}else{$viewArticle=$viewRows[0]??null;}if($viewArticle!==null):?><a href="<?=e(articleurl($viewArticle['id']))?>">ブログを見る</a><?php else:?><span aria-disabled="true" title="記事を公開して保存すると確認できます">ブログを見る</span><?php endif;?>
-          HTML;
-          if(substr_count($raw,$a)!==1||substr_count($raw,$b)!==0)throw new RuntimeException('Exact audited anchor changed');
-          $new=str_replace($a,$b,$raw);
-          if(str_replace($b,$a,$new)!==$raw)throw new RuntimeException('Unexpected unrelated change');
-          $pub=publicrows(loadj('articles.json'));
-          if(count($pub)<2)throw new RuntimeException('Not enough public articles for verification');
-          function renderView($snippet,$query){$old=$_GET;$_GET=$query;ob_start();try{eval('?>'.$snippet);return ob_get_clean();}finally{$_GET=$old;}}
-          $cases=[[],['edit'=>$pub[0]['id'],'saved'=>1],['edit'=>$pub[1]['id'],'saved'=>1],['new'=>1],['edit'=>0]];
-          foreach($cases as $i=>$q){
-            $html=renderView($b,$q);
-            if($i<3){$expected=$pub[$i===2?1:0]['id'];if($html!=='<a href="'.e(articleurl($expected)).'">ブログを見る</a>')throw new RuntimeException('Article routing test failed');}
-            elseif(!str_contains($html,'aria-disabled="true"')||str_contains($html,'href='))throw new RuntimeException('Unpublished view test failed');
-          }
-          foreach(loadj('articles.json') as $row){if($row['status']!=='public'||$row['date']>date('Y-m-d H:i:s')){if(str_contains(renderView($b,['edit'=>$row['id']]),'href='))throw new RuntimeException('Unpublished article exposed');}}
-          $urls=[articleurl($pub[0]['id']),articleurl($pub[1]['id'])];
-          $backup=tempnam($d,'admin-blog-view-backup-');
-          $tmp=tempnam($d,'admin-blog-view-stage-');
-          if(!$backup||!$tmp||!chmod($backup,0600)||file_put_contents($backup,$raw)!==strlen($raw)||!file_put_contents($tmp,$new))throw new RuntimeException('Stage failed');
-          try{
-            exec(escapeshellarg(PHP_BINARY).' -l '.escapeshellarg($tmp),$out,$rc);
-            if($rc!==0||file_get_contents($tmp)!==$new||file_get_contents($p)!==$raw||!chmod($tmp,fileperms($p)&0777)||!rename($tmp,$p)||file_get_contents($p)!==$new)throw new RuntimeException('Lint or write failed');
-          }finally{if(is_file($tmp))unlink($tmp);}
-          echo base64_encode(json_encode(['backup'=>$backup,'sha'=>hash('sha256',$new),'urls'=>$urls],JSON_THROW_ON_ERROR)),PHP_EOL;
-          PHP
-          )
-          [[ "$manifest" =~ ^[A-Za-z0-9+/=]+$ ]]
-          echo 'PASS saved article ID selection, latest public fallback, unpublished prevention, PHP lint and exact source replacement.'
-          export MANIFEST="$manifest"
-          if ! node - <<'JS'
+          $d=$argv[1];$pw=bin2hex(random_bytes(24));
+          file_put_contents($d.'/test-password',$pw);
+          file_put_contents($d.'/config.json',json_encode(['admin_hash'=>password_hash($pw,PASSWORD_DEFAULT),'restricted_hash'=>'','cats'=>[0=>'未分類',23=>'加圧トレーニング',24=>'ダイエット',25=>'ストレッチ']]));
+          file_put_contents($d.'/articles.json',json_encode([['id'=>120,'title'=>'Existing article','date'=>'2026-01-01 00:00:00','category'=>23,'status'=>'public','body'=>'<p>Body</p>','more'=>'','excerpt'=>'','keywords'=>'','description'=>'Original list summary','titlelist_description'=>'Original all list summary','image'=>'','comments'=>[],'allow_comments'=>true,'convert_breaks'=>false]]));
+          FIXTURE
+          php /tmp/hope-admin-fixture.php /tmp/hope-admin-check/private
+          php -S 127.0.0.1:18765 -t /tmp/hope-admin-check/public > /tmp/hope-admin-check/server.log 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          for i in 1 2 3 4 5; do if curl --fail --silent http://127.0.0.1:18765/hope-blog/admin.php >/dev/null; then break; fi; sleep 1; done
+          node - <<'JS'
           const {chromium}=require('playwright');
-          const m=JSON.parse(Buffer.from(process.env.MANIFEST,'base64').toString('utf8'));
-          const base='https://www.rakudadou.jp/hope-blog/';
+          const fs=require('fs');
+          const assert=require('node:assert/strict');
+          const base='http://127.0.0.1:18765/hope-blog/admin.php';
+          const data='/tmp/hope-admin-check/private/';
+          const read=()=>JSON.parse(fs.readFileSync(data+'articles.json','utf8'));
           (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{
-            for(const width of [1366,390]){
-              const p=await b.newPage({viewport:{width,height:900}});
-              for(const path of m.urls){
-                const u=new URL(path,base);
-                if(u.origin!==new URL(base).origin||!u.pathname.startsWith('/hope-blog/')||u.pathname==='/hope-blog/')throw Error('Invalid article destination');
-                const r=await p.goto(u.href,{waitUntil:'domcontentloaded'});
-                const final=new URL(p.url());
-                if(!r||!r.ok()||final.origin!==u.origin||decodeURIComponent(final.pathname)!==decodeURIComponent(u.pathname)||!(await p.title()).includes('HOPE FITNESS'))throw Error('Public article did not open');
-                console.log('PASS public article',width,p.url(),await p.title());
-              }
-              await p.close();
-            }
+            const p=await b.newPage({viewport:{width:1366,height:900}});
+            await p.goto(base);
+            await p.locator('input[name=password]').fill(fs.readFileSync(data+'test-password','utf8'));
+            await Promise.all([p.waitForNavigation(),p.locator('input[name=action][value=login]').locator('..').locator('button').click()]);
+            assert.match(await p.locator('body').innerText(),/記事一覧/);
+            await p.goto(base+'?new=1');
+            assert.equal(await p.getByRole('link',{name:'ブログを見る',exact:true}).count(),0);
+            await p.locator('input[name=title]').fill('Synthetic publication check');
+            await p.locator('input[name=date]').fill('2026-01-02T00:00:00');
+            await p.locator('select[name=category]').selectOption('23');
+            await p.locator('select[name=status]').selectOption('draft');
+            await p.locator('textarea[name=body]').fill('<p>Synthetic body</p>');
+            await Promise.all([p.waitForNavigation(),p.getByRole('button',{name:'記事を保存',exact:true}).click()]);
+            assert.match(await p.locator('body').innerText(),/保存しました/);
+            const id=read().find(x=>x.title==='Synthetic publication check').id;
+            assert.equal(read().find(x=>x.id===id).status,'draft');
+            assert.equal(await p.getByRole('link',{name:'ブログを見る',exact:true}).count(),0);
+            await p.locator('select[name=status]').selectOption('public');
+            await Promise.all([p.waitForNavigation(),p.getByRole('button',{name:'記事を保存',exact:true}).click()]);
+            assert.match(await p.locator('body').innerText(),/保存しました/);
+            assert.equal(read().find(x=>x.id===id).status,'public');
+            assert.equal(new URL(p.url()).searchParams.get('edit'),String(id));
+            const view=p.getByRole('link',{name:'ブログを見る',exact:true});
+            assert.equal(await view.count(),1);
+            const dest=new URL(await view.getAttribute('href'),p.url());
+            assert.equal(dest.pathname,'/hope-blog/blog-entry-'+id+'.html');
+            // Intercept only the synthetic article request; no production test content is published.
+            await p.route(dest.href,route=>route.fulfill({status:200,contentType:'text/html',body:'<h1>Synthetic publication check</h1><p>Synthetic body</p>'}));
+            await Promise.all([p.waitForNavigation(),view.click()]);
+            assert.equal(p.url(),dest.href);
+            assert.equal(await p.locator('h1').innerText(),'Synthetic publication check');
+            console.log('PASS isolated real admin login, draft save, public save, exact saved article link and click; synthetic destination intercepted');
+            await p.goto(base+'?edit=120');
+            assert.equal(new URL(await p.getByRole('link',{name:'ブログを見る',exact:true}).getAttribute('href'),p.url()).pathname,'/hope-blog/blog-entry-120.html');
+            console.log('PASS selected older article is not replaced by latest article');
+            const live=await b.newPage({viewport:{width:390,height:900}});
+            const resp=await live.goto('https://www.rakudadou.jp/hope-blog/blog-entry-124.html',{waitUntil:'domcontentloaded'});
+            assert.ok(resp.ok());
+            assert.match(await live.title(),/子どもの運動会/);
+            assert.equal(new URL(live.url()).pathname,'/hope-blog/blog-entry-124.html');
+            console.log('PASS real published article destination');
           }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
           JS
-          then
-            "${remote[@]}" "sh -s -- '$manifest'" <<'ROLLBACK'
-          set -eu
-          MANIFEST="$1" php <<'PHP'
-          <?php
-          $m=json_decode(base64_decode(getenv('MANIFEST'),true),true,512,JSON_THROW_ON_ERROR);
-          $p='/home/rakudadou/www/hope-blog/admin.php';
-          $b=$m['backup'];
-          if(!str_starts_with($b,'/home/rakudadou/hope-blog-private/data/admin-blog-view-backup-')||!is_file($b)||is_link($b)||hash_file('sha256',$p)!==$m['sha'])throw new RuntimeException('Unsafe rollback');
-          $s=file_get_contents($b);$t=tempnam(dirname($b),'admin-blog-view-rollback-');
-          if(!$t||file_put_contents($t,$s)!==strlen($s)||!chmod($t,fileperms($p)&0777)||!rename($t,$p)||file_get_contents($p)!==$s)throw new RuntimeException('Rollback failed');
-          PHP
-          ROLLBACK
-            exit 1
-          fi
-          echo 'PASS production selected public article links. Authenticated UI click not tested.'
+          echo 'PASS read-only production verification; no live article or admin code changed.'
