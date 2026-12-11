@@ -1,0 +1,46 @@
+name: Audit HOPE server write boundary (read only)
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audit-hope-write-boundary.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report effective permissions without modifying server files
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > "$tmp/key"
+          unset SSH_KEY
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > "$tmp/hosts"
+          ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/hosts" -i "$tmp/key" "$SAKURA_USER@$SAKURA_HOST" 'sh -s' <<'REMOTE'
+          set -eu
+          check() {
+            label=$1
+            path=$2
+            if test ! -e "$path"; then printf '%s: absent\n' "$label"; return; fi
+            if test -w "$path"; then printf '%s: writable\n' "$label"; else printf '%s: not-writable\n' "$label"; fi
+            if test -L "$path"; then printf '%s: symlink\n' "$label"; fi
+            if test -O "$path"; then printf '%s: owned-by-connected-account\n' "$label"; fi
+          }
+          check hope-directory /home/rakudadou/www/hope-mobile
+          check hope-index /home/rakudadou/www/hope-mobile/index.html
+          check web-parent /home/rakudadou/www
+          check verifier /home/rakudadou/.hope-workflow-probe/verify.php
+          check verifier-directory /home/rakudadou/.hope-workflow-probe
+          check equineris-directory /home/rakudadou/www/smart-diet/equineris
+          check account-home /home/rakudadou
+          echo 'PASS read-only permission audit; no files were written'
+          REMOTE
