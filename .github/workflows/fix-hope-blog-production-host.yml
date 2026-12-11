@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Locate exact article stylesheet insertion point
+      - name: Inspect existing all-article list pagination
         env:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
           SAKURA_HOST: ${{ vars.SAKURA_HOST }}
@@ -30,8 +30,11 @@ jobs:
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           remote=(ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST")
-          "${remote[@]}" 'php' <<'PHP'
-          <?php
-          $p='/home/rakudadou/www/hope-blog/index.php';
-          foreach(file($p) as $i=>$line){if(preg_match('~</head>|<head|stylesheet|<style|article-body|entry-body|blog-entry|articleurl|render.*article~i',$line))echo ($i+1),': ',substr($line,0,2200),PHP_EOL;}
-          PHP
+          "${remote[@]}" 'sed -n "1,58p" /home/rakudadou/www/hope-blog/index.php'
+          node - <<'JS'
+          const {chromium}=require('playwright');
+          (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{
+          const p=await b.newPage({viewport:{width:390,height:900}});await p.goto('https://www.rakudadou.jp/hope-blog/?all',{waitUntil:'domcontentloaded'});
+          console.log('BASELINE',JSON.stringify(await p.evaluate(()=>({url:location.href,items:document.querySelectorAll('.titlelist_list .titlelist_item').length,first:[...document.querySelectorAll('.titlelist_list .titlelist_item')].slice(0,2).map(e=>({html:e.outerHTML.slice(0,1800),w:e.clientWidth,h:e.clientHeight})),pager:[...document.querySelectorAll('.pager')].map(e=>e.outerHTML.slice(0,1000))}))));
+          }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
+          JS
