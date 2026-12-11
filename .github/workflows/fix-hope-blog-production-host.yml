@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Read existing listing and link data without altering restored page
+      - name: Restore two omitted articles using original cards and existing listing template
         env:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
           SAKURA_HOST: ${{ vars.SAKURA_HOST }}
@@ -33,24 +33,50 @@ jobs:
           php <<'PHP'
           <?php
           $d='/home/rakudadou/hope-blog-private/data';
-          $p='/home/rakudadou/www/hope-blog';
-          $f=json_decode(file_get_contents($d.'/fragments.json'),true,512,JSON_THROW_ON_ERROR);
-          foreach(['header','footer','titlelist_item','item'] as $k){echo 'FRAGMENT ',$k,' ',$f[$k],PHP_EOL;}
-          $rows=json_decode(file_get_contents($d.'/articles.json'),true,512,JSON_THROW_ON_ERROR);
-          foreach($rows as $a)if((int)$a['id']>=120)echo 'ARTICLE ',json_encode(array_intersect_key($a,array_flip(['id','title','status','date','category'])),JSON_UNESCAPED_UNICODE),PHP_EOL;
-          echo 'HTACCESS ',file_get_contents($p.'/.htaccess'),PHP_EOL;
-          foreach(file($p.'/index.php') as $i=>$l)if($i<15)echo 'INDEX ',($i+1),':',$l;
-          foreach(file($p.'/common.php') as $i=>$l)if($i>=6&&$i<=13)echo 'COMMON ',($i+1),':',$l;
-          foreach(file($d.'/home-page.php') as $i=>$l)if(preg_match('/hope-blog-new|macoo|hope-rice-desktop/i',$l))echo 'CARD ',($i+1),':',substr($l,0,500),PHP_EOL;
+          $target='/home/rakudadou/www/hope-blog/index.php';
+          $home=$d.'/home-page.php';
+          foreach([$target,$home] as $p)if(!is_file($p)||is_link($p))throw new RuntimeException('Unexpected file');
+          $old=file_get_contents($target);$h=file_get_contents($home);
+          if(hash('sha256',$old)!=='611121b17845d0ba85d0cb385324466f9248d4079b2e352bad5bb1814ad23adf'||hash('sha256',$h)!=='b43a2eeb76468012670686129af07bcfc2ab65836f6a0e3e9026e9075abe7f40')throw new RuntimeException('Revision changed');
+          if(!preg_match('~<a id="hope-blog-new-squat-investment-20261208"[^>]*>.*?</a>~s',$h,$sq)||!preg_match('~<a class="article-card hope-rice-desktop"[^>]*>.*?</a>~s',$h,$ri))throw new RuntimeException('Original article cards missing');
+          $extra=[];
+          foreach([[$sq[0],'2026-12-08'],[$ri[0],'2026-11-30']] as [$card,$date]){
+            if(!preg_match('~<a [^>]*href="([^"]+)"~',$card,$link)||!preg_match('~<h3[^>]*>(.*?)</h3>~s',$card,$title)||!preg_match('~<img[^>]*src="([^"]+)"~',$card,$img))throw new RuntimeException('Existing card fields not found');
+            if(!str_starts_with($link[1],'/hope-blog/')||!preg_match('~^(?:/hope-blog/|https://)~',$img[1]))throw new RuntimeException('Unexpected URL');
+            $cat='';if(preg_match('~<span class="category-tag">(.*?)</span>~s',$card,$cm))$cat=strip_tags($cm[1]);
+            $desc='';if($date==='2026-11-30'&&preg_match('~<section id="hope-blog-new-brown-rice".*?</section>~s',$h,$sec)&&preg_match_all('~<p(?: [^>]*)?>(.*?)</p>~s',$sec[0],$ps))$desc=strip_tags(end($ps[1]));
+            $extra[]=['date'=>$date,'href'=>html_entity_decode($link[1],ENT_QUOTES,'UTF-8'),'title'=>html_entity_decode(strip_tags($title[1]),ENT_QUOTES,'UTF-8'),'image'=>html_entity_decode($img[1],ENT_QUOTES,'UTF-8'),'category'=>html_entity_decode($cat,ENT_QUOTES,'UTF-8'),'description'=>html_entity_decode($desc,ENT_QUOTES,'UTF-8')];
+          }
+          $anchor='foreach(array_slice($listing,$page*$limit,$limit) as $a){';
+          if(substr_count($old,$anchor)!==1)throw new RuntimeException('Listing anchor mismatch');
+          $insert= <<<'CODE'
+          $hopeExtra=isset($_GET['all'])?__EXTRA__:[];$hopeExtraRender=function($x)use($f,$c,$v){$catId=array_search($x['category'],$c['cats'],true);$dt=explode('-',$x['date']);$values=['topentry_link'=>e($x['href']),'topentry_title'=>e($x['title']),'topentry_titlelist_description'=>e($x['description']),'topentry_category'=>e($x['category']),'topentry_category_link'=>e($catId===false?url('?all'):categoryurl($catId)),'topentry_year'=>$dt[0],'topentry_month'=>$dt[1],'topentry_day'=>$dt[2]];$card=fill($f['titlelist_item'],$v+$values);if($catId===false)$card=preg_replace('~<a class="titlelist_item_category"[^>]*>.*?</a>~s','',$card,1);$cover='<a class="hope-all-cover" href="'.e($x['href']).'" aria-label="'.e($x['title']).'"><img src="'.e($x['image']).'" alt="'.e($x['title']).'" loading="lazy" decoding="async" width="640" height="426" onerror="this.parentElement.hidden=true"></a>';return preg_replace_callback('~<li\b[^>]*>~i',fn($m)=>$m[0].$cover,$card,1);};foreach(array_slice($listing,$page*$limit,$limit) as $a){while($hopeExtra&&$hopeExtra[0]['date']>substr($a['date'],0,10))$content.=$hopeExtraRender(array_shift($hopeExtra));
+          CODE;
+          $insert=str_replace('__EXTRA__',var_export($extra,true),$insert);
+          $tail='}$content.=$end;$pageurl=';
+          if(substr_count($old,$tail)!==1)throw new RuntimeException('Listing end mismatch');
+          $new=str_replace([$anchor,$tail],[$insert,'}while($hopeExtra)$content.=$hopeExtraRender(array_shift($hopeExtra));$content.=$end;$pageurl='],$old);
+          if(str_replace([$insert,'}while($hopeExtra)$content.=$hopeExtraRender(array_shift($hopeExtra));$content.=$end;$pageurl='],[$anchor,$tail],$new)!==$old)throw new RuntimeException('Unrelated changes');
+          $backup=tempnam($d,'listing-restore-backup-');
+          if(!$backup||!chmod($backup,0600)||file_put_contents($backup,$old)!==strlen($old))throw new RuntimeException('Backup failed');
+          $tmp=tempnam(dirname($target),'.listing-stage-');
+          try{
+            if(!$tmp||!chmod($tmp,fileperms($target)&0777)||file_put_contents($tmp,$new)!==strlen($new))throw new RuntimeException('Stage failed');
+            exec(escapeshellarg(PHP_BINARY).' -l '.escapeshellarg($tmp),$out,$rc);
+            if($rc!==0||file_get_contents($target)!==$old)throw new RuntimeException('Validation failed');
+            if(!rename($tmp,$target)||file_get_contents($target)!==$new)throw new RuntimeException('Replace failed');
+          }finally{if($tmp&&is_file($tmp))unlink($tmp);}
+          echo 'RESTORED ',json_encode($extra,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),PHP_EOL;
+          echo 'BACKUP ',$backup,PHP_EOL;
           PHP
           REMOTE
-      - name: Verify current public blog links and responsive layouts
+      - name: Verify all article listing and link destinations
         run: |
           cd "$RUNNER_TEMP"
           npm install --no-audit --no-fund playwright
           node - <<'JS'
           const {chromium}=require('playwright');
           (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{
-          for(const width of [390,1366]){const p=await b.newPage({viewport:{width,height:900}});for(const route of ['?v=20261211-theme-restore','?all','blog-entry-122.html','blog-category-23.html']){const r=await p.goto('https://www.rakudadou.jp/hope-blog/'+route,{waitUntil:'domcontentloaded'});console.log('PAGE',width,route,r.status(),p.url(),await p.title(),JSON.stringify(await p.evaluate(()=>({overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,listing:document.querySelectorAll('.titlelist_item').length,links:[...document.querySelectorAll('a[href]')].filter(a=>/記事一覧|全記事|すべての記事|テーマ別|もっと見る|表示|タグ|カテゴリー|カテゴリ/.test(a.innerText.trim())&&a.innerText.trim().length<80).map(a=>({text:a.innerText.trim(),href:a.href})).slice(0,35),tags:[...document.querySelectorAll('a[href*="tag"],a[href*="keyword"],.category-tag a')].map(a=>({text:a.innerText,href:a.href})).slice(0,30)}))));}await p.close();}
+          for(const width of [390,1366]){const p=await b.newPage({viewport:{width,height:900}});const base='https://www.rakudadou.jp/hope-blog/';await p.goto(base+'?all&v=20261211-list-restore',{waitUntil:'domcontentloaded'});const items=p.locator('.titlelist_item');if(await items.count()!==120)throw Error('count '+await items.count());for(const title of ['飲み会2回分','玄米パックご飯おすすめランキング10選']){const a=p.locator('.titlelist_item_title').filter({hasText:title});if(await a.count()!==1)throw Error('missing '+title);const href=await a.getAttribute('href');const r=await p.request.get(new URL(href,base).href);if(r.status()!==200||!new URL(r.url()).pathname.startsWith('/hope-blog/'))throw Error('destination '+href);}const overflow=await p.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);if(overflow>1)throw Error('overflow '+overflow);console.log('PASS',width,'120 entries, two restored destinations, no horizontal overflow');await p.close();}
           }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
           JS
