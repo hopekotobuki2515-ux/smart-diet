@@ -113,7 +113,7 @@ jobs:
               for a in peers:
                   safe(a)
                   if a.parent.name=='li':safe(a.parent)
-                  else:assert a.parent.name in ('div','nav','header'),('Unexpected menu item container',a.parent.name)
+                  else:assert a.parent.name in ('div','nav','header','details'),('Unexpected menu item container',a.parent.name)
               matches=[]
               for m in re.finditer(r'<a\b[^>]*>.*?</a\s*>',s,re.I|re.S):
                   fragment=BeautifulSoup(m.group(),'html.parser').find('a')
