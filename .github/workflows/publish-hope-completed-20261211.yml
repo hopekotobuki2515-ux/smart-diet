@@ -223,3 +223,30 @@ jobs:
             exit 1
           fi
           echo 'PASS PC and smartphone public responses match all approved page files'
+  identity-probe:
+    if: github.event_name == 'push' || inputs.publish == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - name: Verify this workflow identity without publishing
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > "$tmp/key"
+          unset SSH_KEY
+          ssh-keyscan -T 10 -H rakudadou.sakura.ne.jp > "$tmp/hosts"
+          remote() { ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/hosts" -i "$tmp/key" rakudadou@rakudadou.sakura.ne.jp "$@"; }
+          probe() {
+            curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" |
+              jq -er '.value | select(type == "string" and length > 0)' |
+              remote 'php /home/rakudadou/.hope-workflow-probe/verify.php'
+          }
+          reply=$(probe)
+          test "$reply" = 'IDENTITY VERIFIED (read only)'
+          echo 'PASS canonical HOPE workflow identity'
