@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Reproduce and repair exact desktop theme navigation
+      - name: Repair the reported blog title and latest navigation only
         env:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
           SAKURA_HOST: ${{ vars.SAKURA_HOST }}
@@ -22,39 +22,64 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP"
           npm install --no-audit --no-fund playwright
-          cat > verify-theme.cjs <<'JS'
+          cat > verify-nav.cjs <<'JS'
           const {chromium}=require('playwright');
           const fs=require('fs');
           const root='https://www.rakudadou.jp/hope-blog/';
-          const target=root+'?v=20261212-theme#article-guide';
+          const fresh=root+'?v=20261212-blog-nav';
           const after=process.argv.includes('--after');
+          const defs=[{key:'brand',rx:/^(?:HOPE FITNESS\s*)?加圧トレーニング(?:専門|専用)ブログ$/},{key:'latest',rx:/^最新記事$/}];
           (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{
             const p=await b.newPage({viewport:{width:1366,height:900}});
-            async function guide(){const r=await p.goto(target,{waitUntil:'domcontentloaded'});const g=p.locator('#article-guide');if((r&&!r.ok())||new URL(p.url()).pathname!=='/hope-blog/'||!await g.isVisible()||await g.locator('details').count()!==6||await g.locator('details a').count()!==33)throw Error('Target guide unavailable');return g;}
-            await guide();
-            const old=[];
-            for(const route of [root+'?all',root+'blog-entry-1.html']){
+            let r=await p.goto(fresh,{waitUntil:'domcontentloaded'});
+            if(!r||!r.ok()||new URL(p.url()).pathname!=='/hope-blog/'||!await p.locator('#article-guide').isVisible())throw Error('Blog destination missing');
+            if(await p.locator('#latest').count()!==1||!await p.locator('#latest').isVisible())throw Error('Original latest anchor missing');
+            const seen=[];
+            for(const route of [root+'?all',root+'blog-entry-1.html',fresh]){
               await p.goto(route,{waitUntil:'domcontentloaded'});
-              const a=p.getByRole('link',{name:/^テーマ別の?記事案内$/});
-              if(await a.count()!==1||!await a.isVisible())throw Error('Exact desktop menu missing '+route);
-              const href=await a.getAttribute('href');await a.click();await p.waitForLoadState('domcontentloaded');
-              const u=new URL(p.url());const ok=u.origin===new URL(root).origin&&u.pathname==='/hope-blog/'&&u.hash==='#article-guide'&&await p.locator('#article-guide').isVisible();
-              console.log('CLICK',route,href,p.url(),ok);
-              if(!after&&href==='/hope-blog/#article-guide')old.push(href);else if(!ok)throw Error('Unexpected failing link '+href);
-              if(after&&(!ok||href!=='/hope-blog/?v=20261212-theme#article-guide'))throw Error('Theme navigation still uses the old route');
+              for(const def of defs){
+                const items=await p.locator('header a').evaluateAll((els)=>els.map(e=>({text:e.innerText.trim().replace(/\s+/g,' '),href:e.getAttribute('href'),visible:!!(e.offsetWidth&&e.offsetHeight)})));
+                const matching=items.filter(x=>def.rx.test(x.text));
+                console.log('HEADER',route,def.key,JSON.stringify(matching));
+                if(matching.length>1)throw Error('Ambiguous header link');
+                if(!matching.length)continue;
+                const {href,text,visible}=matching[0];
+                const expected='/hope-blog/?v=20261212-blog-nav'+(def.key==='latest'?'#latest':'');
+                if(after&&href!==expected)throw Error('Unexpected repaired href '+href);
+                if(!after){
+                  const u=new URL(href,route);
+                  const oldHash=def.key==='latest'?'#latest':'';
+                  if(href!==expected&&!(u.hash===oldHash&&((u.origin===new URL(root).origin&&u.pathname==='/hope-blog/'&&!u.search)||(u.origin==='https://hope-fitness.jp'&&u.pathname==='/'&&!u.search))))throw Error('Unrecognized link '+href);
+                  seen.push({key:def.key,href,source:route===fresh?'home':'fragment'});
+                }
+                if(visible){
+                  const a=p.locator('header a').filter({hasText:def.rx});
+                  if(await a.count()!==1)throw Error('Click locator mismatch');
+                  await a.click();await p.waitForLoadState('domcontentloaded');
+                  const u=new URL(p.url());
+                  const ok=u.origin===new URL(root).origin&&u.pathname==='/hope-blog/'&&u.hash===(def.key==='latest'?'#latest':'')&&await p.locator(def.key==='latest'?'#latest':'#article-guide').isVisible();
+                  console.log('CLICK',route,text,href,p.url(),ok);
+                  if(after&&!ok)throw Error('Failed repaired link '+text);
+                  await p.goto(route,{waitUntil:'domcontentloaded'});
+                }
+              }
             }
-            if(!after){if(new Set(old).size>1)throw Error('Different broken links');fs.writeFileSync('theme-old.txt',old[0]||'');return;}
-            for(const width of [1366,390]){await p.setViewportSize({width,height:900});const g=await guide();const groups=await g.locator('details').evaluateAll(es=>es.map(e=>({id:e.id,links:[...e.querySelectorAll('a')].map(a=>a.href)})));
-              for(const group of groups){await guide();const d=p.locator('#'+group.id);if(!await d.evaluate(e=>e.open))await d.locator('summary').click();if(await d.locator('a:visible').count()!==group.links.length)throw Error('Theme expansion '+group.id);for(const href of group.links){const r=await p.goto(href,{waitUntil:'domcontentloaded'});if(!r.ok()||new URL(p.url()).origin!==new URL(root).origin||new URL(p.url()).pathname!==new URL(href).pathname||!(await p.title()).includes('HOPE FITNESS'))throw Error('Article route '+href+' '+p.url());}console.log('PASS',width,group.id,group.links.length);}
+            if(!after){
+              for(const d of defs)if(!seen.some(x=>x.key===d.key&&x.source==='fragment'))throw Error('Reported PC link not observed '+d.key);
+              fs.writeFileSync('nav-observed.json',JSON.stringify([...new Map(seen.map(x=>[x.source+':'+x.key,x])).values()]));
+            }else{
+              for(const width of [1366,390]){
+                await p.setViewportSize({width,height:900});await p.goto(fresh,{waitUntil:'domcontentloaded'});
+                if(!await p.locator('#article-guide').isVisible()||await p.locator('#article-guide details').count()!==6||await p.locator('#article-guide details a').count()!==33||!await p.locator('#latest').isVisible())throw Error('Existing content not preserved');
+                console.log('PASS existing guide and latest',width);
+                await p.goto(root+'?all',{waitUntil:'domcontentloaded'});
+                const theme=p.getByRole('link',{name:/^テーマ別の?記事案内$/});
+                if(await theme.count()!==1||await theme.getAttribute('href')!=='/hope-blog/?v=20261212-theme#article-guide')throw Error('Previous theme repair changed');
+              }
             }
           }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
           JS
-          node verify-theme.cjs
-          if [ ! -s theme-old.txt ]; then
-            echo 'No exact legacy theme anchor found; no production edit.'
-            node verify-theme.cjs --after
-            exit 0
-          fi
+          node verify-nav.cjs
           test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
           test "$SAKURA_USER" = rakudadou
           test -n "$SSH_KEY"
@@ -62,58 +87,93 @@ jobs:
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
-          old64=$(base64 -w0 theme-old.txt)
+          old64=$(base64 -w0 nav-observed.json)
           remote=(ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST")
           result=$("${remote[@]}" "sh -s -- '$old64'" <<'REMOTE'
           set -eu
-          OBSERVED_THEME="$1" php <<'PHP'
+          OBSERVED_NAV="$1" php <<'PHP'
           <?php
           $d='/home/rakudadou/hope-blog-private/data';
-          $f=$d.'/fragments.json';
-          $observed=base64_decode(getenv('OBSERVED_THEME'),true);
-          if(!$observed||!is_file($f)||is_link($f))throw new RuntimeException('Unexpected source');
-          $raw=file_get_contents($f);
-          $data=json_decode($raw,true,512,JSON_THROW_ON_ERROR);
-          $header=$data['header'];
-          $pattern='~<a\b[^>]*\bhref=(["\x27])([^"\x27]+)\1[^>]*>\s*テーマ別の?記事案内\s*</a>~u';
-          if(preg_match_all($pattern,$header,$m,PREG_SET_ORDER)!==1)throw new RuntimeException('Exact theme anchor not found');
-          $a=$m[0][0];$href=$m[0][2];
-          $rendered=html_entity_decode(str_replace('<%url>','/hope-blog/',$href),ENT_QUOTES,'UTF-8');
-          if($rendered!==$observed)throw new RuntimeException('Source does not match reproduced click');
-          $dest='/hope-blog/?v=20261212-theme#article-guide';
-          $newa=preg_replace_callback('~\bhref=(["\x27])[^"\x27]+\1~u',fn($m)=>'href='.$m[1].$dest.$m[1],$a,1);
-          if(!$newa||$newa===$a)throw new RuntimeException('No change');
-          $expected=$data;$expected['header']=str_replace($a,$newa,$header);
-          $patched=null;
-          foreach([0,JSON_UNESCAPED_SLASHES,JSON_UNESCAPED_UNICODE,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE] as $flags){
-            $x=substr(json_encode($a,$flags|JSON_THROW_ON_ERROR),1,-1);
-            $y=substr(json_encode($newa,$flags|JSON_THROW_ON_ERROR),1,-1);
-            if(substr_count($raw,$x)===1){$candidate=str_replace($x,$y,$raw);if(json_decode($candidate,true,512,JSON_THROW_ON_ERROR)===$expected){$patched=$candidate;break;}}
+          $observed=json_decode(base64_decode(getenv('OBSERVED_NAV'),true),true,512,JSON_THROW_ON_ERROR);
+          $files=['fragment'=>$d.'/fragments.json','home'=>$d.'/home-page.php'];
+          $plans=[];
+          foreach($files as $source=>$f){
+            $items=array_values(array_filter($observed,fn($x)=>$x['source']===$source));
+            if(!$items)continue;
+            if(!is_file($f)||is_link($f))throw new RuntimeException('Unexpected source');
+            $raw=file_get_contents($f);
+            $data=$source==='fragment'?json_decode($raw,true,512,JSON_THROW_ON_ERROR):null;
+            $header=$source==='fragment'?$data['header']:$raw;
+            $updated=$header;$patched=$raw;
+            foreach($items as $item){
+              $key=$item['key'];$observedHref=$item['href'];
+              $dest='/hope-blog/?v=20261212-blog-nav'.($key==='latest'?'#latest':'');
+              if($observedHref===$dest)continue;
+              $label=$key==='latest'?'最新記事':'加圧トレーニング(?:専門|専用)ブログ';
+              $pattern='~<a\b[^>]*\bhref=(["\x27])((?:(?!\1).)+)\1[^>]*>(?:(?!</a>).)*?</a>~su';
+              preg_match_all($pattern,$updated,$matches,PREG_SET_ORDER);
+              $found=[];
+              foreach($matches as $m){
+                $txt=trim(preg_replace('/\s+/u',' ',strip_tags(preg_replace('~^<a\b.*?>~s','',$m[0]))));
+                if(!preg_match('~^(?:HOPE FITNESS\s*)?'.$label.'$~u',$txt))continue;
+                $rendered=html_entity_decode(str_replace(['<%url>','<?=e(url())?>'],['/hope-blog/','/hope-blog/'],$m[2]),ENT_QUOTES,'UTF-8');
+                if($rendered===$observedHref)$found[]=$m;
+              }
+              if(count($found)!==1)throw new RuntimeException('Exact source anchor mismatch '.$source.' '.$key);
+              $a=$found[0][0];$oldHref=$found[0][2];
+              $newa=str_replace('href='.$found[0][1].$oldHref.$found[0][1],'href='.$found[0][1].$dest.$found[0][1],$a);
+              if($newa===$a||substr_count($updated,$a)!==1)throw new RuntimeException('Unexpected replacement');
+              $updated=str_replace($a,$newa,$updated);
+              if($source==='home'){$patched=$updated;continue;}
+              $ok=false;
+              foreach([0,JSON_UNESCAPED_SLASHES,JSON_UNESCAPED_UNICODE,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE] as $flags){
+                $x=substr(json_encode($a,$flags|JSON_THROW_ON_ERROR),1,-1);$y=substr(json_encode($newa,$flags|JSON_THROW_ON_ERROR),1,-1);
+                if(substr_count($patched,$x)===1){$candidate=str_replace($x,$y,$patched);$expected=$data;$expected['header']=$updated;if(json_decode($candidate,true,512,JSON_THROW_ON_ERROR)===$expected){$patched=$candidate;$ok=true;break;}}
+              }
+              if(!$ok)throw new RuntimeException('Cannot preserve all unrelated bytes');
+            }
+            if($raw===$patched)continue;
+            $plans[]=[$f,$raw,$patched];
           }
-          if($patched===null)throw new RuntimeException('Cannot preserve all unrelated bytes');
-          $backup=tempnam($d,'theme-menu-backup-');
-          if(!$backup||!chmod($backup,0600)||file_put_contents($backup,$raw)!==strlen($raw))throw new RuntimeException('Backup failed');
-          $tmp=tempnam($d,'theme-menu-stage-');
-          try{if(!$tmp||!chmod($tmp,fileperms($f)&0777)||file_put_contents($tmp,$patched)!==strlen($patched)||file_get_contents($f)!==$raw||!rename($tmp,$f)||file_get_contents($f)!==$patched)throw new RuntimeException('Atomic edit failed');}finally{if($tmp&&is_file($tmp))unlink($tmp);}
-          echo $backup,' ',hash('sha256',$patched),PHP_EOL;
+          $manifest=[];
+          foreach($plans as [$f,$raw,$patched]){
+            $backup=tempnam($d,'blog-nav-backup-');
+            if(!$backup||!chmod($backup,0600)||file_put_contents($backup,$raw)!==strlen($raw))throw new RuntimeException('Backup failed');
+            $tmp=tempnam($d,'blog-nav-stage-');
+            if(!$tmp||!chmod($tmp,fileperms($f)&0777)||file_put_contents($tmp,$patched)!==strlen($patched))throw new RuntimeException('Stage failed');
+            if(str_ends_with($f,'.php')){exec(escapeshellarg(PHP_BINARY).' -l '.escapeshellarg($tmp),$out,$rc);if($rc!==0)throw new RuntimeException('PHP lint failed');}
+            $manifest[]=['f'=>$f,'backup'=>$backup,'tmp'=>$tmp,'before'=>hash('sha256',$raw),'after'=>hash('sha256',$patched)];
+          }
+          $done=[];
+          try{
+            foreach($manifest as $m){
+              if(hash_file('sha256',$m['f'])!==$m['before']||!rename($m['tmp'],$m['f']))throw new RuntimeException('Concurrent change or replacement failed');
+              $done[]=$m;
+              if(hash_file('sha256',$m['f'])!==$m['after'])throw new RuntimeException('Write verification failed');
+            }
+          }catch(Throwable $e){foreach(array_reverse($done) as $m){if(hash_file('sha256',$m['f'])!==$m['after'])throw new RuntimeException('Rollback unsafe');$t=tempnam($d,'blog-nav-rollback-');$s=file_get_contents($m['backup']);if(!$t||file_put_contents($t,$s)!==strlen($s)||!chmod($t,fileperms($m['f'])&0777)||!rename($t,$m['f']))throw new RuntimeException('Rollback failed');}throw $e;}
+          echo base64_encode(json_encode($manifest,JSON_THROW_ON_ERROR)),PHP_EOL;
           PHP
           REMOTE
           )
-          read -r backup sha <<< "$result"
-          [[ "$backup" =~ ^/home/rakudadou/hope-blog-private/data/theme-menu-backup-[a-zA-Z0-9]+$ ]]
-          [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
-          echo 'Changed only exact audited theme anchor to bypass the previously permanent redirect.'
-          if ! node verify-theme.cjs --after; then
-            "${remote[@]}" "sh -s -- '$backup' '$sha'" <<'ROLLBACK'
+          [[ "$result" =~ ^[A-Za-z0-9+/=]+$ ]]
+          echo 'Applied only observed blog title and latest anchors.'
+          if ! node verify-nav.cjs --after; then
+            "${remote[@]}" "sh -s -- '$result'" <<'ROLLBACK'
           set -eu
-          php -r '
-          $f="/home/rakudadou/hope-blog-private/data/fragments.json";
-          if(hash_file("sha256",$f)!==$argv[2]||!is_file($argv[1])||is_link($argv[1]))throw new RuntimeException("Cannot safely roll back");
-          $s=file_get_contents($argv[1]);$t=tempnam(dirname($f),"theme-menu-rollback-");
-          if(!$t||!chmod($t,fileperms($f)&0777)||file_put_contents($t,$s)!==strlen($s)||!rename($t,$f)||file_get_contents($f)!==$s)throw new RuntimeException("Rollback failed");
-          echo "Restored original fragment after failed verification\n";
-          ' "$1" "$2"
+          NAV_MANIFEST="$1" php <<'PHP'
+          <?php
+          $d='/home/rakudadou/hope-blog-private/data';
+          $ms=json_decode(base64_decode(getenv('NAV_MANIFEST'),true),true,512,JSON_THROW_ON_ERROR);
+          foreach(array_reverse($ms) as $m){
+            $f=$m['f'];$b=$m['backup'];
+            if(!in_array($f,[$d.'/fragments.json',$d.'/home-page.php'],true)||!str_starts_with($b,$d.'/blog-nav-backup-')||!is_file($b)||is_link($b)||hash_file('sha256',$f)!==$m['after']||hash_file('sha256',$b)!==$m['before'])throw new RuntimeException('Unsafe rollback');
+            $s=file_get_contents($b);$t=tempnam($d,'blog-nav-rollback-');
+            if(!$t||file_put_contents($t,$s)!==strlen($s)||!chmod($t,fileperms($f)&0777)||!rename($t,$f)||hash_file('sha256',$f)!==$m['before'])throw new RuntimeException('Rollback failed');
+          }
+          echo 'Restored original anchors after verification failure',PHP_EOL;
+          PHP
           ROLLBACK
             exit 1
           fi
-          echo 'PASS desktop theme navigation and all 33 article links on PC and mobile.'
+          echo 'PASS reported blog title and latest navigation; existing theme guide preserved.'
