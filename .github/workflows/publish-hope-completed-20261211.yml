@@ -24,6 +24,9 @@ permissions:
   contents: read
 jobs:
   fix:
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -162,6 +165,15 @@ jobs:
               Path('write-approved').touch()
           print('PASS scope gate tests and source/candidate fingerprint')
           GATE
+          # Enforce the existing server identity check in the actual publish job.
+          # Run it on read-only preflight too, so the same gate is exercised without writing.
+          identity_reply=$(
+            curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" |
+              jq -er '.value | select(type == "string" and length > 0)' |
+              connect 'php /home/rakudadou/.hope-workflow-probe/verify.php'
+          )
+          test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
+          echo 'PASS mandatory workflow identity gate in actual publish job'
           if [ ! -f write-approved ]; then
             echo 'PASS read-only preflight; production has not been changed'
             exit 0
