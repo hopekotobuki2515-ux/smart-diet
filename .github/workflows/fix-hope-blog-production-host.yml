@@ -13,124 +13,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Paginate existing article cards without changing their markup
-        env:
-          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
-          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
-          SAKURA_USER: ${{ vars.SAKURA_USER }}
+      - name: Measure page navigation overlap and test scoped adjustment
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
           npm install --no-audit --no-fund playwright
-          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
-          test "$SAKURA_USER" = rakudadou
-          test -n "$SSH_KEY"
-          umask 077
-          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
-          ssh-keygen -y -f hope_key >/dev/null
-          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
-          remote=(ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST")
-          cat > verify.cjs <<'JS'
-          const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:assert/strict');
-          const base='https://www.rakudadou.jp/hope-blog/';
-          const url=n=>base+'?all'+(n?'&page='+n:'')+'&v=20261212-list';
-          const cards=async p=>{
-            await p.evaluate(async()=>{document.body.getBoundingClientRect();await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
-            return p.locator('.titlelist_list .titlelist_item').evaluateAll(es=>es.map(e=>{const s=getComputedStyle(e);return {href:e.querySelector('.titlelist_item_title').href,html:e.outerHTML,images:[...e.querySelectorAll('img')].map(i=>i.getAttribute('src')),width:e.clientWidth,height:e.clientHeight,style:{padding:s.padding,margin:s.margin,border:s.border,boxSizing:s.boxSizing},children:[...e.children].map(c=>{const t=getComputedStyle(c);return {cls:c.className,h:c.clientHeight,w:c.clientWidth,padding:t.padding,margin:t.margin,font:t.fontFamily,size:t.fontSize,line:t.lineHeight}})};}));
-          };
+          node - <<'JS'
+          const {chromium}=require('playwright');
           (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{
-            for(const width of [390,1366]){
-              const p=await b.newPage({viewport:{width,height:900}});
-              if(process.argv[2]==='before'){
-                const r=await p.goto(url(0),{waitUntil:'domcontentloaded'});assert.ok(r.ok());
-                const c=await cards(p);assert.ok(c.length>10);fs.writeFileSync('baseline-'+width+'.json',JSON.stringify(c));
-                console.log('BASELINE',width,c.length);
-              }else{
-                const old=JSON.parse(fs.readFileSync('baseline-'+width+'.json','utf8'));
-                const total=Math.ceil(old.length/10);let all=[];
-                for(let n=0;n<total;n++){
-                  if(process.argv[2]==='stage')await p.route(url(n),route=>route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:fs.readFileSync('stage-'+n+'.html','utf8')}));
-                  const r=await p.goto(url(n),{waitUntil:'domcontentloaded'});assert.ok(r.ok());
-                  const c=await cards(p),expected=old.slice(n*10,n*10+10);
-                  assert.equal(c.length,expected.length,'page count '+n);
-                  assert.deepEqual(c.map(x=>[x.href,x.images]),expected.map(x=>[x.href,x.images]),'card order and image paths '+n);
-                  assert.deepEqual(c.map(x=>x.html),expected.map(x=>x.html),'card markup unchanged '+n);
-                  for(let i=0;i<c.length;i++){
-                    const before=expected[i],after=c[i];
-                    assert.equal(after.width,before.width,'card width');
-                    assert.deepEqual(after.children,before.children,'card content dimensions');
-                    if(after.height!==before.height){
-                      assert.equal(i,c.length-1,'only final card may lose trailing padding');
-                      assert.equal(before.style.padding,'0px 0px 16px');
-                      assert.equal(after.style.padding,'0px');
-                      assert.equal(before.height-after.height,16);
-                    }
-                  }
-                  assert.equal(await p.locator('nav.hope-all-pager').count(),2);
-                  for(const nav of await p.locator('nav.hope-all-pager').all()){
-                    if(n>0)assert.equal(new URL(await nav.getByRole('link',{name:'前のページ'}).getAttribute('href'),url(n)).searchParams.get('page')||'0',String(n-1));
-                    if(n<total-1)assert.equal(new URL(await nav.getByRole('link',{name:'次のページ'}).getAttribute('href'),url(n)).searchParams.get('page'),String(n+1));
-                  }
-                  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-                  all.push(...c);
-                  if(process.argv[2]==='stage')await p.unroute(url(n));
-                }
-                assert.equal(all.length,old.length);
-                console.log('PASS',process.argv[2],width,total,'pages',all.length,'cards, unchanged markup/image paths/content dimensions, existing final-card spacing, both pagers');
-              }
-              await p.close();
-            }
+          for(const width of [320,390,1366]){
+            const p=await b.newPage({viewport:{width,height:900}});
+            await p.goto('https://www.rakudadou.jp/hope-blog/?all&page=3',{waitUntil:'domcontentloaded'});
+            console.log('PAGER',width,JSON.stringify(await p.locator('nav.hope-all-pager').evaluateAll(es=>es.map(e=>[...e.querySelectorAll('a')].map(a=>{
+              const r=a.getBoundingClientRect(),s=getComputedStyle(a),x=getComputedStyle(a,'::before'),y=getComputedStyle(a,'::after');
+              const range=document.createRange();range.selectNodeContents(a);const t=range.getBoundingClientRect();
+              const props=z=>({content:z.content,position:z.position,left:z.left,right:z.right,top:z.top,width:z.width,height:z.height,transform:z.transform,margin:z.margin});
+              return {html:a.outerHTML,box:{x:r.x,y:r.y,w:r.width,h:r.height},text:{x:t.x,y:t.y,w:t.width,h:t.height},padding:s.padding,align:s.textAlign,position:s.position,before:props(x),after:props(y)};
+            })))));
+            await p.close();
+          }
           }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
           JS
-          node verify.cjs before
-          manifest=$("${remote[@]}" 'php' <<'PHP'
-          <?php
-          $p='/home/rakudadou/www/hope-blog/index.php';$d='/home/rakudadou/hope-blog-private/data';
-          if(!is_file($p)||is_link($p))throw new RuntimeException('Unexpected source');
-          $raw=file_get_contents($p);$new=$raw;
-          function exactReplace(&$s,$a,$b){if(substr_count($s,$a)!==1)throw new RuntimeException('Exact source mismatch: '.substr($a,0,120));$s=str_replace($a,$b,$s);}
-          exactReplace($new, '$heading=\'全記事一覧\';$limit=max(1,count($rows));$canonical=\'/?all\';', '$heading=\'全記事一覧\';$limit=10;$page=max(0,(int)($_GET[\'page\']??0));$canonical=\'/?all\';');
-          $old='};foreach(array_slice($listing,$page*$limit,$limit) as $a){while($hopeExtra&&$hopeExtra[0][\'date\']>substr($a[\'date\'],0,10))$content.=$hopeExtraRender(array_shift($hopeExtra));';
-          $replacement=<<<'CODE'
-          };if(isset($_GET['all'])){$merged=[];foreach($listing as $r){while($hopeExtra&&$hopeExtra[0]['date']>substr($r['date'],0,10))$merged[]=['hope_extra'=>array_shift($hopeExtra)];$merged[]=$r;}while($hopeExtra)$merged[]=['hope_extra'=>array_shift($hopeExtra)];$listing=$merged;$pages=max(1,(int)ceil(count($listing)/$limit));$page=min($page,$pages-1);$canonical='/?all'.($page?'&page='.$page:'');$allpager=function()use($page,$pages){$link=fn($n)=>url('?all'.($n?'&page='.$n:''));$s='<nav class="hope-all-pager" aria-label="記事一覧のページ送り"><p style="text-align:center">'.($page+1).' / '.$pages.' ページ</p><div class="pager have_prev have_next">';if($page>0)$s.='<div class="pager_prev"><a class="pager_prev_link arrow" href="'.e($link($page-1)).'">前のページ</a></div>';if($page+1<$pages)$s.='<div class="pager_next"><a class="pager_next_link arrow" href="'.e($link($page+1)).'">次のページ</a></div>';return $s.'</div></nav>';};$content=str_replace('<ul class="titlelist_list">',$allpager().'<ul class="titlelist_list">',$content);}foreach(array_slice($listing,$page*$limit,$limit) as $a){if(isset($a['hope_extra'])){$content.=$hopeExtraRender($a['hope_extra']);continue;}while($hopeExtra&&$hopeExtra[0]['date']>substr($a['date'],0,10))$content.=$hopeExtraRender(array_shift($hopeExtra));
-          CODE;
-          exactReplace($new,$old,$replacement);
-          exactReplace($new,'if($page>0||count($listing)>($page+1)*$limit){$content.=','if(isset($_GET[\'all\'])){$content.=$allpager();}elseif($page>0||count($listing)>($page+1)*$limit){$content.=');
-          $stage=tempnam($d,'all-list-stage-');if(!$stage||file_put_contents($stage,$new)!==strlen($new))throw new RuntimeException('Stage failed');
-          exec(escapeshellarg(PHP_BINARY).' -l '.escapeshellarg($stage),$out,$rc);if($rc!==0){unlink($stage);throw new RuntimeException('PHP syntax failed');}
-          echo $stage,' ',hash('sha256',$raw),' ',hash('sha256',$new),PHP_EOL;
-          PHP
-          )
-          read -r stage oldsha newsha <<< "$manifest"
-          [[ "$stage" =~ ^/home/rakudadou/hope-blog-private/data/all-list-stage-[a-zA-Z0-9]+$ ]]
-          [[ "$oldsha" =~ ^[a-f0-9]{64}$ && "$newsha" =~ ^[a-f0-9]{64}$ ]]
-          pages=$(node -p 'Math.ceil(JSON.parse(require("fs").readFileSync("baseline-390.json")).length/10)')
-          for ((n=0;n<pages;n++)); do
-            "${remote[@]}" "php -r '\$_GET=[\"all\"=>\"\",\"page\"=>\$argv[2]];\$_SERVER[\"HTTP_HOST\"]=\"www.rakudadou.jp\";\$_SERVER[\"HTTPS\"]=\"on\";\$_SERVER[\"REQUEST_URI\"]=\"/hope-blog/?all&page=\".\$argv[2];\$_SERVER[\"SCRIPT_NAME\"]=\"/hope-blog/index.php\";\$_SERVER[\"REQUEST_METHOD\"]=\"GET\";\$s=file_get_contents(\$argv[1]);\$s=str_replace(\"__DIR__.\x27/common.php\x27\",\"\x27/home/rakudadou/www/hope-blog/common.php\x27\",\$s);eval(\"?>\".\$s);' '$stage' '$n'" > "stage-$n.html"
-          done
-          node verify.cjs stage
-          backup=$("${remote[@]}" "sh -s -- '$stage' '$oldsha' '$newsha'" <<'INSTALL'
-          set -eu
-          php -r '
-          $p="/home/rakudadou/www/hope-blog/index.php";$s=$argv[1];
-          if(hash_file("sha256",$p)!==$argv[2]||hash_file("sha256",$s)!==$argv[3])throw new RuntimeException("Source changed");
-          $b=tempnam(dirname($s),"all-list-backup-");
-          if(!$b||!copy($p,$b)||!chmod($b,0600)||!chmod($s,fileperms($p)&0777)||!rename($s,$p))throw new RuntimeException("Install failed");
-          echo $b;
-          ' "$1" "$2" "$3"
-          INSTALL
-          )
-          [[ "$backup" =~ ^/home/rakudadou/hope-blog-private/data/all-list-backup-[a-zA-Z0-9]+$ ]]
-          if ! node verify.cjs live; then
-            "${remote[@]}" "sh -s -- '$backup' '$newsha'" <<'ROLLBACK'
-          set -eu
-          php -r '
-          $p="/home/rakudadou/www/hope-blog/index.php";$b=$argv[1];
-          if(hash_file("sha256",$p)!==$argv[2])throw new RuntimeException("Unsafe rollback");
-          $t=tempnam(dirname($b),"all-list-rollback-");
-          if(!$t||!copy($b,$t)||!chmod($t,fileperms($p)&0777)||!rename($t,$p))throw new RuntimeException("Rollback failed");
-          ' "$1" "$2"
-          ROLLBACK
-            exit 1
-          fi
-          echo 'PASS production pagination, original article cards preserved.'
