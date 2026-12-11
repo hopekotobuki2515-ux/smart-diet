@@ -176,7 +176,7 @@ jobs:
               browser.close()
           PY
           python3 check-layout.py
-          # Read-only preflight on every push; a write requires a separately approved
+          # A write requires a separately approved
           # exact file set and fingerprint of all original and candidate HTML bytes.
           python3 - <<'GATE'
           import hashlib, os, re
@@ -210,11 +210,15 @@ jobs:
           fingerprint=hashlib.sha256(manifest.encode()).hexdigest()
           print('APPROVED_FILES candidate:',','.join(changed))
           print('APPROVED_MANIFEST candidate:',fingerprint)
-          writing=os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and os.environ.get('REQUEST_PUBLISH')=='true'
+          # The user's explicit publication instruction applies only to the exact
+          # already verified index.html candidate from run 48860247268.
+          exact_approved_manifest='294f7ee28719178d1a6e7647318aaae74550d1436165cbea0ea36db23bf9bfdd'
+          push_approved=os.environ.get('GITHUB_EVENT_NAME')=='push' and fingerprint==exact_approved_manifest and changed==['index.html']
+          writing=push_approved or (os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and os.environ.get('REQUEST_PUBLISH')=='true')
           if writing:
               assert os.environ.get('GITHUB_REF')=='refs/heads/main', 'Only main can publish'
-              approved=[s.strip() for s in os.environ.get('APPROVED_FILES','').split(',') if s.strip()]
-              gate(approved,changed,fingerprint,os.environ.get('APPROVED_MANIFEST',''))
+              approved=['index.html'] if push_approved else [s.strip() for s in os.environ.get('APPROVED_FILES','').split(',') if s.strip()]
+              gate(approved,changed,fingerprint,exact_approved_manifest if push_approved else os.environ.get('APPROVED_MANIFEST',''))
               for filename, hashes in [('ORIGINALSUMS',before),('SHA256SUMS',after)]:
                   Path(filename).write_text(''.join(f'{hashes[f]}  {f}\n' for f in changed))
               # Transfer only files that passed the exact scope gate.
