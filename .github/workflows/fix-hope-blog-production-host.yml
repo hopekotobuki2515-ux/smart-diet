@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Correct production host and verify public pages
+      - name: Inspect historical theme guide without modifying production
         env:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
           SAKURA_HOST: ${{ vars.SAKURA_HOST }}
@@ -28,93 +28,26 @@ jobs:
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
-          result=$(ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'sh -s' <<'REMOTE'
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'sh -s' <<'REMOTE'
           set -eu
           php <<'PHP'
           <?php
-          $f='/home/rakudadou/www/hope-blog/.htaccess';
-          $private='/home/rakudadou/hope-blog-private/data/';
-          if(!is_file($f)||is_link($f)||!is_dir($private))throw new RuntimeException('Unexpected target');
-          $raw=file_get_contents($f);
-          if($raw===false)throw new RuntimeException('Read failed');
-          $lines=[
-            'RewriteCond %{THE_REQUEST} /hope-blog/(index[.]php)?[?[:space:]] [NC]',
-            'RewriteCond %{QUERY_STRING} ^$ [OR]',
-            'RewriteCond %{QUERY_STRING} ^(utm_[A-Za-z0-9_]+=[^&]*|gclid=[^&]*|fbclid=[^&]*|v=[^&]*)([&](utm_[A-Za-z0-9_]+=[^&]*|gclid=[^&]*|fbclid=[^&]*|v=[^&]*))*$ [NC]',
-            'RewriteRule ^(index\.php)?$ https://www.rakudadou.jp/ [R=301,L]'
-          ];
-          $nl=str_contains($raw,"\r\n")?"\r\n":"\n";
-          $block=implode($nl,$lines).$nl;
-          if(substr_count($raw,$block)!==1)throw new RuntimeException('Exact audited redirect block missing or ambiguous');
-          $pos=strpos($raw,$block);
-          if($pos!==0&&substr($raw,$pos-1,1)!=="\n")throw new RuntimeException('Unexpected line boundary');
-          $before=substr($raw,0,$pos);
-          $prior=preg_split('/\r?\n/',rtrim($before));
-          foreach(array_reverse($prior) as $line){
-            $line=trim($line);if($line===''||str_starts_with($line,'#'))continue;
-            if(preg_match('/^RewriteCond\b/i',$line))throw new RuntimeException('Unexpected preceding condition');
-            break;
+          $roots=['/home/rakudadou/www/hope-blog','/home/rakudadou/hope-blog-private'];
+          $count=0;
+          foreach($roots as $root){
+            if(!is_dir($root))continue;
+            $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root,FilesystemIterator::SKIP_DOTS));
+            foreach($it as $f){
+              if(!$f->isFile()||$f->isLink()||$f->getSize()>4000000)continue;
+              $p=$f->getPathname();
+              if(!preg_match('/(?:index|template|home|backup|guide|theme|layout)/i',basename($p)))continue;
+              if(!preg_match('/(?:php|html|htm|bak|backup|tpl|txt|json|[a-z0-9]{6})$/i',$p))continue;
+              $s=file_get_contents($p);if($s===false)continue;
+              if(!str_contains($s,'article-guide')&&!str_contains($s,'テーマから記事を探す')&&!str_contains($s,'テーマ別の記事案内'))continue;
+              printf("CANDIDATE %s %s %d %s guide=%d heading=%d details=%d\n",$p,date('c',$f->getMTime()),strlen($s),hash('sha256',$s),substr_count($s,'article-guide'),substr_count($s,'テーマから記事を探す'),substr_count($s,'<details'));
+              if(++$count>=100)break 2;
+            }
           }
-          $patched=substr_replace($raw,'',$pos,strlen($block));
-          if(substr_replace($patched,$block,$pos,0)!==$raw||!str_contains($patched,'DirectoryIndex index.php')||!str_contains($patched,'index.php [L,QSA]'))throw new RuntimeException('Preservation verification failed');
-          $backup=tempnam($private,'blog-root-redirect-backup-');
-          if(!$backup||!chmod($backup,0600)||file_put_contents($backup,$raw)!==strlen($raw))throw new RuntimeException('Backup failed');
-          $tmp=tempnam(dirname($f),'.blog-root-redirect-');
-          if(!$tmp)throw new RuntimeException('Stage failed');
-          try{
-            if(!chmod($tmp,fileperms($f)&0777)||file_put_contents($tmp,$patched)!==strlen($patched))throw new RuntimeException('Stage write failed');
-            if(file_get_contents($f)!==$raw)throw new RuntimeException('Concurrent change');
-            if(!rename($tmp,$f))throw new RuntimeException('Atomic replace failed');
-            if(file_get_contents($f)!==$patched)throw new RuntimeException('Post-write mismatch');
-          }finally{if(is_file($tmp))unlink($tmp);}
-          echo $backup,' ',hash('sha256',$patched),PHP_EOL;
+          echo "PASS read-only theme inventory; no production writes\n";
           PHP
           REMOTE
-          )
-          read -r backup newsha <<< "$result"
-          [[ "$backup" =~ ^/home/rakudadou/hope-blog-private/data/blog-root-redirect-backup-[a-zA-Z0-9]+$ ]]
-          [[ "$newsha" =~ ^[a-f0-9]{64}$ ]]
-          echo 'PASS exact audited redirect block removed; all other bytes preserved; private backup retained.'
-          if ! python3 - <<'PY'
-          import re
-          from urllib.request import Request,urlopen
-          from urllib.parse import urlsplit
-          from html.parser import HTMLParser
-          class Page(HTMLParser):
-              def __init__(self): super().__init__(); self.in_title=False;self.title='';self.hrefs=[]
-              def handle_starttag(self,t,attrs):
-                  a=dict(attrs)
-                  if t=='title': self.in_title=True
-                  if t=='a': self.hrefs.append(a.get('href',''))
-              def handle_endtag(self,t):
-                  if t=='title': self.in_title=False
-              def handle_data(self,s):
-                  if self.in_title:self.title+=s
-          base='https://www.rakudadou.jp/hope-blog/'
-          for ua in ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1']:
-              for route in ['','?v=20261211-blog-root','blog-entry-122.html']:
-                  u=base+route
-                  with urlopen(Request(u,headers={'User-Agent':ua,'Cache-Control':'no-cache'}),timeout=25) as r:
-                      assert r.status==200,(u,r.status)
-                      assert urlsplit(r.geturl()).path==urlsplit(u).path,(u,r.geturl())
-                      p=Page();p.feed(r.read().decode('utf-8','replace'))
-                      assert p.title.strip() and p.title.strip()!='ホーム | HOPE',(u,p.title)
-                      if route in ('','?v=20261211-blog-root'):
-                          assert any(re.search(r'blog-(?:entry|category)-\d+',x) for x in p.hrefs),(u,'Blog navigation missing')
-                      print('PASS',r.geturl(),p.title.strip(),ua[:35],flush=True)
-          PY
-          then
-            ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "sh -s -- '$backup' '$newsha'" <<'ROLLBACK'
-          set -eu
-          php -r '
-          $f="/home/rakudadou/www/hope-blog/.htaccess";
-          $b=$argv[1];$h=$argv[2];
-          if(!is_file($b)||is_link($b)||!is_file($f)||is_link($f)||hash_file("sha256",$f)!==$h)throw new RuntimeException("Cannot safely roll back");
-          $s=file_get_contents($b);$t=tempnam(dirname($f),".blog-root-rollback-");
-          if(!$t||file_put_contents($t,$s)!==strlen($s)||!chmod($t,fileperms($f)&0777)||!rename($t,$f)||file_get_contents($f)!==$s)throw new RuntimeException("Rollback failed");
-          echo "Restored original redirect configuration after failed public verification\n";
-          ' "$1" "$2"
-          ROLLBACK
-            exit 1
-          fi
-          echo 'PASS public blog root and existing article on PC and smartphone; no other files changed.'
