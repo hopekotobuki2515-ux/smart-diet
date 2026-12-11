@@ -11,6 +11,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
+    # Retired one-time cross-site change: do not update HOPE outside the canonical path.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
