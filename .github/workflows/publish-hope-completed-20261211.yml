@@ -97,33 +97,85 @@ jobs:
                   Path('revised',p).write_bytes(raw)
           s=original.decode('utf-8')
           soup=BeautifulSoup(s,'html.parser')
-          target=blog+'?all'
-          previous=blog+'?v=20261211-1400'
-          old='href="'+previous+'"'
-          new='href="'+target+'"'
-          anchors=soup.find_all('a',href=previous)
-          if anchors:
-              assert len(anchors)==3 and s.count(old)==3 and s.count(new)==0
-              assert sorted(a.parent.name for a in anchors)==['details','div','nav']
-              assert all('HOPEブログ' in a.get_text(strip=True) for a in anchors)
-              candidate=s.replace(old,new)
-              assert candidate.replace(new,old)==s
-          else:
-              assert len(soup.find_all('a',href=target))==3 and s.count(new)==3
-              candidate=s
-          assert len(BeautifulSoup(candidate,'html.parser').find_all('a',href=target))==3
-          for agent in ua:
-              data,final=get(target,agent)
-              assert urlsplit(final).path=='/hope-blog/' and urlsplit(final).query in ('all','all=') and '全記事一覧' in BeautifulSoup(data,'html.parser').title.get_text()
-          print('PASS verified all-articles URL for exactly three homepage links')
+          # Desktop layout only; verify the actual live source matches the approved design.
+          assert len(soup.select('.layout > nav'))==1 and len(soup.select('.layout > main'))==1
+          assert len(soup.select('main > section.hero'))==1
+          css_source='\n'.join(t.get_text() for t in soup.find_all('style'))
+          assert re.search(r'main\s*\{[^{}]*max-width\s*:\s*780px',css_source), 'Live width rule differs from approved source'
+          assert re.search(r'\.layout\s*\{[^{}]*grid-template-columns\s*:\s*220px\s+minmax\(0,1fr\)',css_source), 'Live desktop layout differs from approved source'
+          hero=soup.select_one('main > section.hero')
+          assert len(hero.select(':scope > img'))==1 and len(hero.select(':scope > .offer'))==1
+          assert len(hero.select(':scope > h1'))==1 and len(hero.select(':scope > h2'))==1
+          assert len(hero.select(':scope > p'))==2
+          assert len(soup.select('main .feature'))==3 and len(soup.select('main .slider > a'))==3
+          print('LIVE desktop width and structure verified')
+          assert s.count('</head>')==1 and 'hope-desktop-width-20261212' not in s
+          style="""<style id="hope-desktop-width-20261212">
+          @media (min-width: 1024px) {
+            .layout { max-width: none; width: 100%; gap: 24px; padding: 0 24px 0 0; }
+            .layout > main { max-width: none; width: 100%; margin: 0; }
+            main > section { padding: 28px clamp(24px, 3vw, 48px); }
+            main > section.hero { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: center; column-gap: 28px; row-gap: 8px; }
+            main > section.hero > * { grid-column: 1 / -1; min-width: 0; }
+            main > section.hero > p:first-child, main > section.hero > h1 { margin: 0; }
+            main > section.hero > img { grid-column: 1; grid-row: 3 / 6; width: 100%; height: auto; max-height: 440px; aspect-ratio: auto; object-fit: contain; margin: 0; }
+            main > section.hero > h2 { grid-column: 2; grid-row: 3; font-size: clamp(23px, 2.3vw, 36px); margin: 0; }
+            main > section.hero > p:nth-of-type(2) { grid-column: 2; grid-row: 4; margin: 0; }
+            main > section.hero > .offer { grid-column: 2; grid-row: 5; width: 100%; min-width: 0; margin: 0; padding: 18px; }
+            main .icons.concerns { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+            main .feature > img { max-width: 250px; aspect-ratio: auto; height: auto; max-height: 260px; object-fit: contain; }
+            main .slider > a { flex: 0 0 calc((100% - 28px) / 3); min-width: 0; }
+          }
+          </style>"""
+          candidate=s.replace('</head>',style+'</head>',1)
+          assert candidate.replace(style,'',1)==s
+          assert BeautifulSoup(candidate,'html.parser').body==soup.body
+          print('PASS only desktop CSS added; entire original body preserved')
           Path('revised/index.html').write_bytes(candidate.encode('utf-8'))
           files=['index.html']+[preview[k] for k in keys if k!='home']
           for n,dir in [('ORIGINALSUMS','source'),('SHA256SUMS','revised')]:
               Path(n).write_text(''.join(hashlib.sha256(Path(dir,f).read_bytes()).hexdigest()+'  '+f+'\n' for f in files))
           assert all(Path('source',f).read_bytes()==Path('revised',f).read_bytes() for f in files if f!='index.html')
-          print('PASS only the three existing homepage blog hrefs may change; all other bytes unchanged.')
+          print('PASS only desktop home CSS may change; all other page bytes unchanged.')
           PY
           python3 prepare.py
+          # Render the original and candidate at the same URL with the existing browser test approach.
+          python3 -m pip install --quiet playwright
+          cat > check-layout.py <<'PY'
+          from pathlib import Path
+          from urllib.parse import quote
+          from playwright.sync_api import sync_playwright
+          import json
+          url='https://www.rakudadou.jp/'+quote('宇部市/パーソナルジム/')
+          original=Path('source/index.html').read_bytes()
+          revised=Path('revised/index.html').read_bytes()
+          def measure(browser,width,body):
+              ctx=browser.new_context(viewport={'width':width,'height':900},device_scale_factor=1,reduced_motion='reduce')
+              page=ctx.new_page()
+              page.route(url,lambda route:route.fulfill(status=200,content_type='text/html; charset=utf-8',body=body))
+              assert page.goto(url,wait_until='domcontentloaded',timeout=30000).status==200
+              page.evaluate("async()=>{for(const i of document.images)i.loading='eager'; await document.fonts.ready; await Promise.all([...document.images].map(i=>i.decode()))}")
+              result=page.evaluate("""()=>{const box=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]};return {width:innerWidth,scroll:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight,main:box(document.querySelector('.layout > main')),hero:box(document.querySelector('main > .hero')),nav:box(document.querySelector('.layout > nav')),image:box(document.querySelector('main > .hero > img')),offer:box(document.querySelector('main > .hero > .offer')),links:[...document.querySelectorAll('a[href]')].map(a=>a.getAttribute('href')),images:[...document.images].map(i=>[i.getAttribute('src').slice(0,100),i.naturalWidth,i.naturalHeight]),visible:[...document.querySelectorAll('main h1,main h2,main h3,main a,main img')].map(e=>[e.tagName,!!e.getClientRects().length])}}""")
+              shot=page.screenshot(animations='disabled',full_page=True) if width==390 else None
+              ctx.close()
+              return result,shot
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel='chrome',headless=True,args=['--no-sandbox'])
+              for width in (390,1024,1366,1920):
+                  a,sa=measure(browser,width,original)
+                  b,sb=measure(browser,width,revised)
+                  assert a['links']==b['links'] and a['images']==b['images'] and a['visible']==b['visible'],width
+                  assert b['scroll']<=width+1, (width,'horizontal overflow')
+                  if width==390:
+                      assert a==b and sa==sb,'Mobile rendering changed'
+                  else:
+                      assert b['main'][0]+b['main'][2]>=width-32,(width,'main does not use available width')
+                      assert b['hero'][3]<a['hero'][3] and b['height']<a['height'],(width,'not shorter',a['hero'],b['hero'],a['height'],b['height'])
+                      assert b['image'][0]+b['image'][2]<=b['offer'][0]+1,(width,'hero overlap')
+                  print('LAYOUT PASS',width,json.dumps({k:[a[k],b[k]] for k in ('main','hero','height','scroll')},ensure_ascii=False),flush=True)
+              browser.close()
+          PY
+          python3 check-layout.py
           # Read-only preflight on every push; a write requires a separately approved
           # exact file set and fingerprint of all original and candidate HTML bytes.
           python3 - <<'GATE'
