@@ -1,0 +1,34 @@
+name: Inventory HOPE publication paths (no server access)
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audit-hope-legacy-publication-inventory.yml']
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Inventory workflow files without secrets or SSH connections
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          paths=sorted(Path('.github/workflows').glob('*.y*ml'))
+          print('TOTAL_WORKFLOWS',len(paths))
+          for p in paths:
+              s=p.read_text()
+              shared='SAKURA_SSH_KEY' in s
+              hope='hope-mobile' in s
+              home='preview-new-20261210-home.html' in s
+              root='/home/rakudadou/www' in s
+              if not (shared or hope or root): continue
+              disabled=bool(re.search(r'^    if: \$\{\{ false \}\}\s*$',s,re.M))
+              targets=sorted(set(re.findall(r'preview-new-20261210-[a-z-]+\.html',s)))
+              write=bool(re.search(r'\b(?:scp|rsync|mv|cp|file_put_contents|rename|unlink|chmod|mkdir|tar)\b',s))
+              print('INVENTORY',p.name,'shared-key='+str(shared),'hope='+str(hope),'web-root='+str(root),'write-keyword='+str(write),'disabled-job='+str(disabled),'pages='+','.join(targets))
+          PY
