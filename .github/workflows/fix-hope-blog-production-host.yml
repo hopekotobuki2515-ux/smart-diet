@@ -109,10 +109,28 @@ jobs:
             "${remote[@]}" "php -r '\$_GET=[\"all\"=>\"\",\"page\"=>\$argv[2]];\$_SERVER[\"HTTP_HOST\"]=\"www.rakudadou.jp\";\$_SERVER[\"HTTPS\"]=\"on\";\$_SERVER[\"REQUEST_URI\"]=\"/hope-blog/?all&page=\".\$argv[2];\$_SERVER[\"SCRIPT_NAME\"]=\"/hope-blog/index.php\";\$_SERVER[\"REQUEST_METHOD\"]=\"GET\";\$s=file_get_contents(\$argv[1]);\$s=str_replace(\"__DIR__.\x27/common.php\x27\",\"\x27/home/rakudadou/www/hope-blog/common.php\x27\",\$s);eval(\"?>\".\$s);' '$stage' '$n'" > "stage-$n.html"
           done
           node verify.cjs stage
-          backup=$("${remote[@]}" "php -r '\$p=\"/home/rakudadou/www/hope-blog/index.php\";\$s=\$argv[1];if(hash_file(\"sha256\",\$p)!==\$argv[2]||hash_file(\"sha256\",\$s)!==\$argv[3])throw new RuntimeException(\"Source changed\");\$b=tempnam(dirname(\$s),\"all-list-backup-\");if(!\$b||!copy(\$p,\$b)||!chmod(\$b,0600)||!chmod(\$s,fileperms(\$p)&0777)||!rename(\$s,\$p))throw new RuntimeException(\"Install failed\");echo \$b;' '$stage' '$oldsha' '$newsha'")
+          backup=$("${remote[@]}" "sh -s -- '$stage' '$oldsha' '$newsha'" <<'INSTALL'
+          set -eu
+          php -r '
+          $p="/home/rakudadou/www/hope-blog/index.php";$s=$argv[1];
+          if(hash_file("sha256",$p)!==$argv[2]||hash_file("sha256",$s)!==$argv[3])throw new RuntimeException("Source changed");
+          $b=tempnam(dirname($s),"all-list-backup-");
+          if(!$b||!copy($p,$b)||!chmod($b,0600)||!chmod($s,fileperms($p)&0777)||!rename($s,$p))throw new RuntimeException("Install failed");
+          echo $b;
+          ' "$1" "$2" "$3"
+          INSTALL
+          )
           [[ "$backup" =~ ^/home/rakudadou/hope-blog-private/data/all-list-backup-[a-zA-Z0-9]+$ ]]
           if ! node verify.cjs live; then
-            "${remote[@]}" "php -r '\$p=\"/home/rakudadou/www/hope-blog/index.php\";\$b=\$argv[1];if(hash_file(\"sha256\",\$p)!==\$argv[2])throw new RuntimeException(\"Unsafe rollback\");\$t=tempnam(dirname(\$b),\"all-list-rollback-\");if(!\$t||!copy(\$b,\$t)||!chmod(\$t,fileperms(\$p)&0777)||!rename(\$t,\$p))throw new RuntimeException(\"Rollback failed\");' '$backup' '$newsha'"
+            "${remote[@]}" "sh -s -- '$backup' '$newsha'" <<'ROLLBACK'
+          set -eu
+          php -r '
+          $p="/home/rakudadou/www/hope-blog/index.php";$b=$argv[1];
+          if(hash_file("sha256",$p)!==$argv[2])throw new RuntimeException("Unsafe rollback");
+          $t=tempnam(dirname($b),"all-list-rollback-");
+          if(!$t||!copy($b,$t)||!chmod($t,fileperms($p)&0777)||!rename($t,$p))throw new RuntimeException("Rollback failed");
+          ' "$1" "$2"
+          ROLLBACK
             exit 1
           fi
           echo 'PASS production pagination, original article cards preserved.'
