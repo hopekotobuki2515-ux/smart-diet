@@ -1,0 +1,32 @@
+name: Read only HOPE article 89 text
+on:
+  push:
+    branches: [read-only-hope-stretch-search-20261211]
+    paths: ['.github/workflows/read-only-hope-stretch-89-text-20261212.yml']
+permissions: {}
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Retrieve public article only
+        run: |
+          python3 -m pip -q install beautifulsoup4
+          python3 - <<'PY'
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlsplit
+          from bs4 import BeautifulSoup
+          url='https://www.rakudadou.jp/hope-blog/blog-entry-89.html'
+          with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=20) as r:
+              print('STATUS',r.status,r.geturl())
+              assert r.status==200 and urlsplit(r.geturl()).path==urlsplit(url).path
+              s=BeautifulSoup(r.read(),'html.parser')
+          print('TITLE',s.title.get_text(strip=True) if s.title else '')
+          area=s.select_one('article') or s.select_one('main') or s.body
+          for tag in area.select('script,style,nav,footer,header'): tag.decompose()
+          print('ARTICLE_START')
+          print(area.get_text('\n',strip=True))
+          print('ARTICLE_END')
+          for a in area.select('a[href]'):
+              print('LINK',a.get_text(' ',strip=True),a['href'])
+          PY
