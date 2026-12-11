@@ -304,3 +304,55 @@ jobs:
           reply=$(probe)
           test "$reply" = 'IDENTITY VERIFIED (read only)'
           echo 'PASS canonical HOPE workflow identity'
+
+  blog-navigation-check:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions: {}
+    steps:
+      - name: Inspect actual blog menu clicks without production writes
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          npm install --no-audit --no-fund --silent playwright
+          cat > check-blog.cjs <<'JS'
+          const { chromium }=require('playwright');
+          (async()=>{
+            const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});
+            const home='https://www.rakudadou.jp/'+encodeURI('宇部市/パーソナルジム/');
+            const blog='https://www.rakudadou.jp/hope-blog/';
+            for(const width of [1366,390]){
+              const c=await browser.newContext({viewport:{width,height:900},isMobile:width===390,hasTouch:width===390,ignoreHTTPSErrors:false});
+              const p=await c.newPage();
+              p.on('pageerror',e=>console.log('PAGEERROR',String(e).slice(0,400)));
+              p.on('response',r=>{if(r.request().isNavigationRequest())console.log('NAV',r.status(),r.url());});
+              const res=await p.goto(home,{waitUntil:'domcontentloaded',timeout:30000});
+              console.log('HOME',width,res.status(),p.url(),await p.title());
+              const details=p.locator('details').filter({has:p.getByRole('link',{name:'HOPEブログ',exact:true,includeHidden:true})});
+              for(const d of await details.all()){
+                const summary=d.locator('summary').first();
+                if(await summary.isVisible() && !(await d.evaluate(e=>e.open)))await summary.click();
+              }
+              const links=p.getByRole('link',{name:'HOPEブログ',exact:true,includeHidden:true});
+              console.log('LINKS',width,JSON.stringify(await links.evaluateAll(es=>es.map(e=>({outer:e.outerHTML,visible:!!(e.offsetWidth&&e.offsetHeight),parent:e.parentElement.tagName,rect:e.getBoundingClientRect().toJSON(),pointer:getComputedStyle(e).pointerEvents})))));
+              const visible=links.filter({visible:true});
+              if(await visible.count()){
+                try{
+                  const a=visible.first();
+                  await a.scrollIntoViewIfNeeded();
+                  console.log('HIT',width,await a.evaluate(e=>{const r=e.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.outerHTML.slice(0,400)}));
+                  await a.click({timeout:6000});
+                  await p.waitForTimeout(1500);
+                  await p.waitForLoadState('domcontentloaded',{timeout:10000}).catch(()=>{});
+                  console.log('CLICK_RESULT',width,p.url(),await p.title(),JSON.stringify(c.pages().map(x=>x.url())));
+                }catch(e){console.log('CLICK_ERROR',width,String(e).slice(0,1400))}
+              }else console.log('NO_VISIBLE_LINK',width);
+              const r=await p.goto(blog,{waitUntil:'domcontentloaded',timeout:30000});
+              console.log('DIRECT_RESULT',width,r.status(),p.url(),await p.title(),(await p.locator('body').innerText()).slice(0,400));
+              await c.close();
+            }
+            await browser.close();
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node check-blog.cjs
