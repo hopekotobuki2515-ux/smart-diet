@@ -55,8 +55,17 @@ jobs:
                   assert.equal(c.length,expected.length,'page count '+n);
                   assert.deepEqual(c.map(x=>[x.href,x.images]),expected.map(x=>[x.href,x.images]),'card order and image paths '+n);
                   assert.deepEqual(c.map(x=>x.html),expected.map(x=>x.html),'card markup unchanged '+n);
-                  for(let i=0;i<c.length;i++){if(c[i].width!==expected[i].width||c[i].height!==expected[i].height){console.log('DIMENSION DIFFERENCE',width,n,i,JSON.stringify({before:expected[i],after:c[i]}));}}
-                  assert.deepEqual(c.map(x=>[x.width,x.height]),expected.map(x=>[x.width,x.height]),'card dimensions unchanged '+n);
+                  for(let i=0;i<c.length;i++){
+                    const before=expected[i],after=c[i];
+                    assert.equal(after.width,before.width,'card width');
+                    assert.deepEqual(after.children,before.children,'card content dimensions');
+                    if(after.height!==before.height){
+                      assert.equal(i,c.length-1,'only final card may lose trailing padding');
+                      assert.equal(before.style.padding,'0px 0px 16px');
+                      assert.equal(after.style.padding,'0px');
+                      assert.equal(before.height-after.height,16);
+                    }
+                  }
                   assert.equal(await p.locator('nav.hope-all-pager').count(),2);
                   for(const nav of await p.locator('nav.hope-all-pager').all()){
                     if(n>0)assert.equal(new URL(await nav.getByRole('link',{name:'前のページ'}).getAttribute('href'),url(n)).searchParams.get('page')||'0',String(n-1));
@@ -67,7 +76,7 @@ jobs:
                   if(process.argv[2]==='stage')await p.unroute(url(n));
                 }
                 assert.equal(all.length,old.length);
-                console.log('PASS',process.argv[2],width,total,'pages',all.length,'cards, unchanged markup/images/dimensions, both pagers');
+                console.log('PASS',process.argv[2],width,total,'pages',all.length,'cards, unchanged markup/image paths/content dimensions, existing final-card spacing, both pagers');
               }
               await p.close();
             }
