@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Correct admin blog-view destination to published article list
+      - name: Inspect existing article publication and view routing
         env:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
           SAKURA_HOST: ${{ vars.SAKURA_HOST }}
@@ -30,65 +30,14 @@ jobs:
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           remote=(ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST")
-          cat > verify.cjs <<'JS'
-          const {chromium}=require('playwright');
-          (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{
-            for(const width of [1366,390]){
-              const p=await b.newPage({viewport:{width,height:900}});
-              const r=await p.goto('https://www.rakudadou.jp/hope-blog/?all',{waitUntil:'domcontentloaded'});
-              if(!r||!r.ok()||new URL(p.url()).pathname!=='/hope-blog/'||new URL(p.url()).search!=='?all'||!(await p.title()).includes('全記事一覧'))throw Error('Article list destination not verified');
-              const links=await p.locator('a[href]').evaluateAll(es=>[...new Set(es.map(a=>a.href).filter(h=>/\/hope-blog\/blog-entry-\d+\.html$/.test(h)))]);
-              if(links.length<20)throw Error('Published article list missing');
-              console.log('PASS article list',width,links.length,await p.title());
-              const article=links.find(h=>h.endsWith('/blog-entry-1.html'))||links[0];
-              const a=await p.goto(article,{waitUntil:'domcontentloaded'});
-              if(!a||!a.ok()||new URL(p.url()).pathname!==new URL(article).pathname||!(await p.title()).includes('HOPE FITNESS'))throw Error('Article destination failed');
-              console.log('PASS article open',width,p.url());
-              console.log('PASS public blog destination',width,p.url());
-              await p.close();
-            }
-          }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
-          JS
-          node verify.cjs
-          manifest=$("${remote[@]}" 'php' <<'PHP'
+          "${remote[@]}" 'php' <<'PHP'
           <?php
-          $p='/home/rakudadou/www/hope-blog/admin.php';
-          $d='/home/rakudadou/hope-blog-private/data';
-          if(!is_file($p)||is_link($p))throw new RuntimeException('Unexpected source');
-          $raw=file_get_contents($p);
-          $a='<a href="/hope-blog/?v=20261212-blog-nav">ブログを見る</a>';
-          $b='<a href="/hope-blog/?all">ブログを見る</a>';
-          if(substr_count($raw,$b)===1&&substr_count($raw,$a)===0){echo 'UNCHANGED',PHP_EOL;exit;}
-          if(substr_count($raw,$a)!==1||substr_count($raw,$b)!==0)throw new RuntimeException('Exact audited anchor changed');
-          $new=str_replace($a,$b,$raw);
-          if(str_replace($b,$a,$new)!==$raw)throw new RuntimeException('Unexpected unrelated change');
-          $backup=tempnam($d,'admin-blog-view-backup-');
-          $tmp=tempnam($d,'admin-blog-view-stage-');
-          if(!$backup||!$tmp||!chmod($backup,0600)||file_put_contents($backup,$raw)!==strlen($raw)||file_put_contents($tmp,$new)!==strlen($new))throw new RuntimeException('Stage failed');
-          try{
-            exec(escapeshellarg(PHP_BINARY).' -l '.escapeshellarg($tmp),$out,$rc);
-            if($rc!==0||file_get_contents($p)!==$raw||!chmod($tmp,fileperms($p)&0777)||!rename($tmp,$p)||file_get_contents($p)!==$new)throw new RuntimeException('Lint or write failed');
-          }finally{if(is_file($tmp))unlink($tmp);}
-          echo $backup,' ',hash('sha256',$new),PHP_EOL;
+          $p='/home/rakudadou/www/hope-blog/';
+          foreach(['admin.php','common.php'] as $name){
+            echo 'FILE ', $name, PHP_EOL;
+            foreach(file($p.$name) as $i=>$line){
+              if($name==='admin.php' && preg_match('~articleurl|ブログを見る|\$edit\b|\$id\b|\$a\b|\$rows\b|\$articles\b|publish|draft|status|save|header\(|公開|下書き~i',$line))echo ($i+1),': ',substr($line,0,1800),PHP_EOL;
+              if($name==='common.php' && preg_match('~function (articleurl|url|.*articles|.*public)|publish|draft|status~i',$line))echo ($i+1),': ',substr($line,0,1200),PHP_EOL;
+            }
+          }
           PHP
-          )
-          if [ "$manifest" = UNCHANGED ]; then
-            echo 'PASS exact admin link already correct'
-            exit 0
-          fi
-          read -r backup sha <<< "$manifest"
-          [[ "$backup" =~ ^/home/rakudadou/hope-blog-private/data/admin-blog-view-backup-[a-zA-Z0-9]+$ ]]
-          [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
-          if ! node verify.cjs; then
-            "${remote[@]}" "sh -s -- '$backup' '$sha'" <<'ROLLBACK'
-          set -eu
-          php -r '
-          $p="/home/rakudadou/www/hope-blog/admin.php";
-          if(hash_file("sha256",$p)!==$argv[2]||!is_file($argv[1])||is_link($argv[1]))throw new RuntimeException("Unsafe rollback");
-          $s=file_get_contents($argv[1]);$t=tempnam(dirname($argv[1]),"admin-blog-view-rollback-");
-          if(!$t||file_put_contents($t,$s)!==strlen($s)||!chmod($t,fileperms($p)&0777)||!rename($t,$p)||file_get_contents($p)!==$s)throw new RuntimeException("Rollback failed");
-          ' "$1" "$2"
-          ROLLBACK
-            exit 1
-          fi
-          echo 'PASS exact admin anchor replacement, PHP lint, published article list and article opening on PC and mobile. Authenticated admin click not tested.'
