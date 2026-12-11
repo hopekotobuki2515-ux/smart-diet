@@ -7,6 +7,8 @@ permissions:
   contents: read
 jobs:
   fix:
+    # Retired after the HOPE production cutover; use the canonical publication workflow.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
