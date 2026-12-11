@@ -32,22 +32,20 @@ jobs:
           set -eu
           php <<'PHP'
           <?php
-          $roots=['/home/rakudadou/www/hope-blog','/home/rakudadou/hope-blog-private'];
-          $count=0;
-          foreach($roots as $root){
-            if(!is_dir($root))continue;
-            $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root,FilesystemIterator::SKIP_DOTS));
-            foreach($it as $f){
-              if(!$f->isFile()||$f->isLink()||$f->getSize()>4000000)continue;
-              $p=$f->getPathname();
-              if(!preg_match('/(?:index|template|home|backup|guide|theme|layout)/i',basename($p)))continue;
-              if(!preg_match('/(?:php|html|htm|bak|backup|tpl|txt|json|[a-z0-9]{6})$/i',$p))continue;
-              $s=file_get_contents($p);if($s===false)continue;
-              if(!str_contains($s,'article-guide')&&!str_contains($s,'テーマから記事を探す')&&!str_contains($s,'テーマ別の記事案内'))continue;
-              printf("CANDIDATE %s %s %d %s guide=%d heading=%d details=%d\n",$p,date('c',$f->getMTime()),strlen($s),hash('sha256',$s),substr_count($s,'article-guide'),substr_count($s,'テーマから記事を探す'),substr_count($s,'<details'));
-              if(++$count>=100)break 2;
-            }
+          $d='/home/rakudadou/hope-blog-private/data';
+          $p='/home/rakudadou/www/hope-blog';
+          $files=[$d.'/home-page.php',$p.'/index.php',$d.'/fragments.json'];
+          foreach(glob('/home/rakudadou/hope-blog-index-backup.*')?:[] as $f)$files[]=$f;
+          foreach(glob('/home/rakudadou/hope-rice-card-backup.*')?:[] as $f)$files[]=$f;
+          foreach(glob($d.'/*/home-page.php')?:[] as $f)$files[]=$f;
+          foreach(glob($d.'/*/fragments.json')?:[] as $f)$files[]=$f;
+          foreach(glob($d.'/*/index.php')?:[] as $f)$files[]=$f;
+          foreach(array_unique($files) as $f){
+            if(!is_file($f)||is_link($f)||filesize($f)>4000000)continue;
+            $s=file_get_contents($f);
+            if($s===false)continue;
+            printf("BACKUP %s %s %d %s theme=%d details=%d all=%d squat=%d rice=%d\n",$f,date('c',filemtime($f)),strlen($s),hash('sha256',$s),substr_count($s,'article-guide')+substr_count($s,'テーマから記事を探す')+substr_count($s,'テーマ別の記事案内'),substr_count($s,'<details'),substr_count($s,'?all'),substr_count($s,'hope-blog-new-squat'),substr_count($s,'玄米'));
           }
-          echo "PASS read-only theme inventory; no production writes\n";
+          echo "PASS read-only existing backup inventory; no production writes\n";
           PHP
           REMOTE
