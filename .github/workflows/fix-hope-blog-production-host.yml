@@ -35,10 +35,10 @@ jobs:
           $d='/home/rakudadou/hope-blog-private/data';
           $p='/home/rakudadou/www/hope-blog';
           $fr=json_decode(file_get_contents($d.'/fragments.json'),true,512,JSON_THROW_ON_ERROR);
-          foreach($fr as $k=>$v)if(is_string($v))printf("FRAGMENT %s bytes=%d theme=%d details=%d\n",$k,strlen($v),substr_count($v,'article-guide'),substr_count($v,'<details'));
-          foreach([$d.'/home-page.php',$p.'/index.php',$p.'/common.php'] as $f){
-            echo 'FILE ',basename($f),PHP_EOL;
-            foreach(file($f) as $i=>$l)if(preg_match('/article-guide|fragment|home-page|\$all\b|\$tag\b|\?all|function url|canonical_origin|\$rows\b|tag-link|<main|<section|<details|\$route\b/i',$l))echo ($i+1),':',substr($l,0,2000),PHP_EOL;
-          }
+          if(!preg_match('~<section\\b[^>]*\\bid=["\\x27]article-guide["\\x27][^>]*>.*?</section>~s',$fr['hero'],$m))throw new RuntimeException('Existing guide missing');
+          echo 'GUIDE ', $m[0],PHP_EOL;
+          foreach(file($p.'/common.php') as $i=>$l)if(preg_match('/function (fill|internal|base|url)\\(/',$l))echo 'COMMON ',($i+1),':',$l;
+          foreach(file($p.'/index.php') as $i=>$l)if($i>=20&&$i<=30)echo 'INDEX ',($i+1),':',$l;
+          foreach(explode("\n",$fr['head']) as $l)if(str_contains($l,'hope-theme')||str_contains($l,'stylesheet'))echo 'STYLE ', $l,PHP_EOL;
           PHP
           REMOTE
