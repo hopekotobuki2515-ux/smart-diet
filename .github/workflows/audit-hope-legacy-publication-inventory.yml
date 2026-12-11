@@ -20,7 +20,9 @@ jobs:
           import re
           paths=sorted(Path('.github/workflows').glob('*.y*ml'))
           print('TOTAL_WORKFLOWS',len(paths))
+          retired=[]
           for p in paths:
+              if p.name == 'audit-hope-legacy-publication-inventory.yml': continue
               s=p.read_text()
               shared='SAKURA_SSH_KEY' in s
               hope='hope-mobile' in s
@@ -28,7 +30,14 @@ jobs:
               root='/home/rakudadou/www' in s
               if not (shared or hope or root): continue
               disabled=bool(re.search(r'^    if: \$\{\{ false \}\}\s*$',s,re.M))
+              if disabled: retired.append(p.name)
               targets=sorted(set(re.findall(r'preview-new-20261210-[a-z-]+\.html',s)))
               write=bool(re.search(r'\b(?:scp|rsync|mv|cp|file_put_contents|rename|unlink|chmod|mkdir|tar)\b',s))
               print('INVENTORY',p.name,'shared-key='+str(shared),'hope='+str(hope),'web-root='+str(root),'write-keyword='+str(write),'disabled-job='+str(disabled),'pages='+','.join(targets))
+          print('RETIRED_JOB_COUNT',len(retired))
+          for name in retired: print('RETIRED_JOB',name)
+          canonical=Path('.github/workflows/publish-hope-completed-20261211.yml').read_text()
+          assert 'PASS mandatory workflow identity gate in actual publish job' in canonical
+          assert canonical.index('PASS mandatory workflow identity gate in actual publish job') < canonical.index('stage=$(connect')
+          print('PASS canonical gate precedes production staging; static inspection only')
           PY
