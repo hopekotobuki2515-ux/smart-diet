@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Inspect existing article publication and view routing
+      - name: Link admin view to the saved public article
         env:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
           SAKURA_HOST: ${{ vars.SAKURA_HOST }}
@@ -30,14 +30,76 @@ jobs:
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           remote=(ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST")
-          "${remote[@]}" 'php' <<'PHP'
+          manifest=$("${remote[@]}" 'php' <<'PHP'
           <?php
-          $p='/home/rakudadou/www/hope-blog/';
-          foreach(['admin.php','common.php'] as $name){
-            echo 'FILE ', $name, PHP_EOL;
-            foreach(file($p.$name) as $i=>$line){
-              if($name==='admin.php' && preg_match('~articleurl|ブログを見る|\$edit\b|\$id\b|\$a\b|\$rows\b|\$articles\b|publish|draft|status|save|header\(|公開|下書き~i',$line))echo ($i+1),': ',substr($line,0,1800),PHP_EOL;
-              if($name==='common.php' && preg_match('~function (articleurl|url|.*articles|.*public)|publish|draft|status~i',$line))echo ($i+1),': ',substr($line,0,1200),PHP_EOL;
-            }
+          $p='/home/rakudadou/www/hope-blog/admin.php';
+          $d='/home/rakudadou/hope-blog-private/data';
+          require dirname($p).'/common.php';
+          if(!is_file($p)||is_link($p))throw new RuntimeException('Unexpected source');
+          $raw=file_get_contents($p);
+          $a='<a href="/hope-blog/?all">ブログを見る</a>';
+          $b=<<<'HTML'
+          <?php $viewRows=publicrows(loadj('articles.json'));$viewArticle=null;if(isset($_GET['edit'])||isset($_GET['new'])){$viewId=(int)($_GET['edit']??0);foreach($viewRows as $viewRow){if((int)$viewRow['id']===$viewId){$viewArticle=$viewRow;break;}}}else{$viewArticle=$viewRows[0]??null;}if($viewArticle!==null):?><a href="<?=e(articleurl($viewArticle['id']))?>">ブログを見る</a><?php else:?><span aria-disabled="true" title="記事を公開して保存すると確認できます">ブログを見る</span><?php endif;?>
+          HTML;
+          if(substr_count($raw,$a)!==1||substr_count($raw,$b)!==0)throw new RuntimeException('Exact audited anchor changed');
+          $new=str_replace($a,$b,$raw);
+          if(str_replace($b,$a,$new)!==$raw)throw new RuntimeException('Unexpected unrelated change');
+          $pub=publicrows(loadj('articles.json'));
+          if(count($pub)<2)throw new RuntimeException('Not enough public articles for verification');
+          function renderView($snippet,$query){$old=$_GET;$_GET=$query;ob_start();try{eval('?>'.$snippet);return ob_get_clean();}finally{$_GET=$old;}}
+          $cases=[[],['edit'=>$pub[0]['id'],'saved'=>1],['edit'=>$pub[1]['id'],'saved'=>1],['new'=>1],['edit'=>0]];
+          foreach($cases as $i=>$q){
+            $html=renderView($b,$q);
+            if($i<3){$expected=$pub[$i===2?1:0]['id'];if($html!=='<a href="'.e(articleurl($expected)).'">ブログを見る</a>')throw new RuntimeException('Article routing test failed');}
+            elseif(!str_contains($html,'aria-disabled="true"')||str_contains($html,'href='))throw new RuntimeException('Unpublished view test failed');
           }
+          foreach(loadj('articles.json') as $row){if($row['status']!=='public'||$row['date']>date('Y-m-d H:i:s')){if(str_contains(renderView($b,['edit'=>$row['id']]),'href='))throw new RuntimeException('Unpublished article exposed');}}
+          $urls=[articleurl($pub[0]['id']),articleurl($pub[1]['id'])];
+          $backup=tempnam($d,'admin-blog-view-backup-');
+          $tmp=tempnam($d,'admin-blog-view-stage-');
+          if(!$backup||!$tmp||!chmod($backup,0600)||file_put_contents($backup,$raw)!==strlen($raw)||!file_put_contents($tmp,$new))throw new RuntimeException('Stage failed');
+          try{
+            exec(escapeshellarg(PHP_BINARY).' -l '.escapeshellarg($tmp),$out,$rc);
+            if($rc!==0||file_get_contents($tmp)!==$new||file_get_contents($p)!==$raw||!chmod($tmp,fileperms($p)&0777)||!rename($tmp,$p)||file_get_contents($p)!==$new)throw new RuntimeException('Lint or write failed');
+          }finally{if(is_file($tmp))unlink($tmp);}
+          echo base64_encode(json_encode(['backup'=>$backup,'sha'=>hash('sha256',$new),'urls'=>$urls],JSON_THROW_ON_ERROR)),PHP_EOL;
           PHP
+          )
+          [[ "$manifest" =~ ^[A-Za-z0-9+/=]+$ ]]
+          echo 'PASS saved article ID selection, latest public fallback, unpublished prevention, PHP lint and exact source replacement.'
+          export MANIFEST="$manifest"
+          if ! node - <<'JS'
+          const {chromium}=require('playwright');
+          const m=JSON.parse(Buffer.from(process.env.MANIFEST,'base64').toString('utf8'));
+          const base='https://www.rakudadou.jp/hope-blog/';
+          (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{
+            for(const width of [1366,390]){
+              const p=await b.newPage({viewport:{width,height:900}});
+              for(const path of m.urls){
+                const u=new URL(path,base);
+                if(u.origin!==new URL(base).origin||!u.pathname.startsWith('/hope-blog/')||u.pathname==='/hope-blog/')throw Error('Invalid article destination');
+                const r=await p.goto(u.href,{waitUntil:'domcontentloaded'});
+                const final=new URL(p.url());
+                if(!r||!r.ok()||final.origin!==u.origin||decodeURIComponent(final.pathname)!==decodeURIComponent(u.pathname)||!(await p.title()).includes('HOPE FITNESS'))throw Error('Public article did not open');
+                console.log('PASS public article',width,p.url(),await p.title());
+              }
+              await p.close();
+            }
+          }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          then
+            "${remote[@]}" "sh -s -- '$manifest'" <<'ROLLBACK'
+          set -eu
+          MANIFEST="$1" php <<'PHP'
+          <?php
+          $m=json_decode(base64_decode(getenv('MANIFEST'),true),true,512,JSON_THROW_ON_ERROR);
+          $p='/home/rakudadou/www/hope-blog/admin.php';
+          $b=$m['backup'];
+          if(!str_starts_with($b,'/home/rakudadou/hope-blog-private/data/admin-blog-view-backup-')||!is_file($b)||is_link($b)||hash_file('sha256',$p)!==$m['sha'])throw new RuntimeException('Unsafe rollback');
+          $s=file_get_contents($b);$t=tempnam(dirname($b),'admin-blog-view-rollback-');
+          if(!$t||file_put_contents($t,$s)!==strlen($s)||!chmod($t,fileperms($p)&0777)||!rename($t,$p)||file_get_contents($p)!==$s)throw new RuntimeException('Rollback failed');
+          PHP
+          ROLLBACK
+            exit 1
+          fi
+          echo 'PASS production selected public article links. Authenticated UI click not tested.'
