@@ -97,67 +97,30 @@ jobs:
                   Path('revised',p).write_bytes(raw)
           s=original.decode('utf-8')
           soup=BeautifulSoup(s,'html.parser')
-          def label(a):return a.get_text(strip=True)
-          def is_menu(a):return a.find_parent(['header','nav']) is not None
-          def is_blog(a):return urljoin(home,a.get('href','')).split('?')[0].rstrip('/')==blog.rstrip('/')
-          menu=[a for a in soup.find_all('a',href=True) if is_menu(a)]
-          existing=[a for a in menu if is_blog(a)]
-          if existing:
-              assert len(existing)==2 and all(label(a)=='HOPEブログ' for a in existing),'Unexpected existing menu blog links'
-              candidate=s
+          target=blog+'?v=20261211-1400'
+          old='href="'+blog+'"'
+          new='href="'+target+'"'
+          anchors=soup.find_all('a',href=blog)
+          if anchors:
+              assert len(anchors)==3 and s.count(old)==3 and s.count(new)==0
+              assert sorted(a.parent.name for a in anchors)==['details','div','nav']
+              assert all('HOPEブログ' in a.get_text(strip=True) for a in anchors)
+              candidate=s.replace(old,new)
+              assert candidate.replace(new,old)==s
           else:
-              peers=[a for a in menu if a['href']==access and label(a)=='アクセス']
-              assert len(peers)==2,('Expected two verified access menu entries',len(peers))
-              def safe(tag):
-                  assert not any(k=='id' or k=='aria-current' or k.lower().startswith('on') for k in tag.attrs),('Unexpected anchor attributes',tag.attrs)
-              for a in peers:
-                  safe(a)
-                  if a.parent.name=='li':safe(a.parent)
-                  else:assert a.parent.name in ('div','nav','header','details'),('Unexpected menu item container',a.parent.name)
-              matches=[]
-              for m in re.finditer(r'<a\b[^>]*>.*?</a\s*>',s,re.I|re.S):
-                  fragment=BeautifulSoup(m.group(),'html.parser').find('a')
-                  if fragment and fragment.get('href')==access and label(fragment)=='アクセス':matches.append(m)
-              assert len(matches)==len(peers),('Ambiguous access link locations',len(matches))
-              insertions=[]
-              for m,peer in zip(matches,peers):
-                  raw=m.group()
-                  assert BeautifulSoup(raw,'html.parser').find('a')==peer,'Source/menu anchor mismatch'
-                  assert raw.count(access)==1 and raw.count('アクセス')==1,'Unverified access item contents'
-                  cloned=raw.replace(access,blog,1).replace('アクセス','HOPEブログ',1)
-                  where=m.end()
-                  if peer.parent.name=='li':
-                      opening=re.search(r'<li\b[^>]*>\s*$',s[:m.start()],re.I)
-                      closing=re.match(r'\s*</li\s*>',s[where:],re.I)
-                      assert opening and closing,'Unverified list-item source'
-                      assert len(peer.parent.find_all('a'))==1,'Complex list item'
-                      cloned=opening.group()+cloned+closing.group()
-                      where+=len(closing.group())
-                  insertions.append((where,cloned))
-                  print('Verified menu insertion:',peer.parent.name,cloned[:500])
+              assert len(soup.find_all('a',href=target))==3 and s.count(new)==3
               candidate=s
-              for where,cloned in reversed(insertions):candidate=candidate[:where]+cloned+candidate[where:]
-              restored=candidate
-              offset=0
-              for where,cloned in insertions:
-                  idx=where+offset
-                  assert restored[idx:idx+len(cloned)]==cloned
-                  restored=restored[:idx]+restored[idx+len(cloned):]
-              assert restored==s,'Other homepage content changed'
-              revised_soup=BeautifulSoup(candidate,'html.parser')
-              revised_menu=[a for a in revised_soup.find_all('a',href=True) if is_menu(a)]
-              new=[a for a in revised_menu if is_blog(a)]
-              assert len(new)==2 and all(label(a)=='HOPEブログ' for a in new)
-              for a in new:
-                  assert a.find_previous_sibling('a') is not None or a.parent.name=='li'
-              assert [(a['href'],label(a)) for a in revised_menu if not is_blog(a)]==[(a['href'],label(a)) for a in menu],'Other menu entries changed'
-              assert len(revised_soup.find_all('a',href=True))==len(soup.find_all('a',href=True))+2
+          assert len(BeautifulSoup(candidate,'html.parser').find_all('a',href=target))==3
+          for agent in ua:
+              data,final=get(target,agent)
+              assert urlsplit(final).path=='/hope-blog/' and 'ブログ' in BeautifulSoup(data,'html.parser').title.get_text()
+          print('PASS verified cache-busting blog URL for exactly three homepage links')
           Path('revised/index.html').write_bytes(candidate.encode('utf-8'))
           files=['index.html']+[preview[k] for k in keys if k!='home']
           for n,dir in [('ORIGINALSUMS','source'),('SHA256SUMS','revised')]:
               Path(n).write_text(''.join(hashlib.sha256(Path(dir,f).read_bytes()).hexdigest()+'  '+f+'\n' for f in files))
           assert all(Path('source',f).read_bytes()==Path('revised',f).read_bytes() for f in files if f!='index.html')
-          print('PASS only the two existing homepage menus receive the verified HOPE blog link; all other bytes unchanged.')
+          print('PASS only the three existing homepage blog hrefs may change; all other bytes unchanged.')
           PY
           python3 prepare.py
           # Read-only preflight on every push; a write requires a separately approved
@@ -329,12 +292,12 @@ jobs:
               p.on('response',r=>{if(r.request().isNavigationRequest())console.log('NAV',r.status(),r.url());});
               const res=await p.goto(home,{waitUntil:'domcontentloaded',timeout:30000});
               console.log('HOME',width,res.status(),p.url(),await p.title());
-              const links=p.locator('a[href="https://www.rakudadou.jp/hope-blog/"]');
+              const links=p.locator('a[href="https://www.rakudadou.jp/hope-blog/"],a[href="https://www.rakudadou.jp/hope-blog/?v=20261211-1400"]');
               console.log('BEFORE',width,JSON.stringify(await links.evaluateAll(es=>es.map(e=>({outer:e.outerHTML,ancestors:[e,...(function*(x){while(x.parentElement){x=x.parentElement;yield x}})(e)].map(x=>({tag:x.tagName,cls:x.className,id:x.id,display:getComputedStyle(x).display,visibility:getComputedStyle(x).visibility,overflow:getComputedStyle(x).overflow,rect:x.getBoundingClientRect().toJSON(),open:x.open})).slice(0,8)})))));
               console.log('MENUS',width,JSON.stringify(await p.locator('header,nav,details').evaluateAll(es=>es.map(e=>({html:e.outerHTML.slice(0,3500),display:getComputedStyle(e).display,rect:e.getBoundingClientRect().toJSON()})))));
               for(const d of await p.locator('details').all()){
                 const summary=d.locator('summary').first();
-                if(await summary.count()&&await summary.isVisible()&&await d.locator('a[href="https://www.rakudadou.jp/hope-blog/"]').count()&&!(await d.evaluate(e=>e.open)))await summary.click();
+                if(await summary.count()&&await summary.isVisible()&&await d.locator('a[href="https://www.rakudadou.jp/hope-blog/"],a[href="https://www.rakudadou.jp/hope-blog/?v=20261211-1400"]').count()&&!(await d.evaluate(e=>e.open)))await summary.click();
               }
               console.log('LINKS',width,JSON.stringify(await links.evaluateAll(es=>es.map(e=>({outer:e.outerHTML,visible:!!(e.offsetWidth&&e.offsetHeight),parent:e.parentElement.tagName,rect:e.getBoundingClientRect().toJSON(),pointer:getComputedStyle(e).pointerEvents})))));
               const visible=links.filter({visible:true});
