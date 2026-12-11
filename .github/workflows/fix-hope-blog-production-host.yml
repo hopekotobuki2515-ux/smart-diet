@@ -13,42 +13,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Test minimal balanced wrapping in browser only
+      - name: Locate exact article stylesheet insertion point
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
           npm install --no-audit --no-fund playwright
-          node - <<'JS'
-          const {chromium}=require('playwright');
-          (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{
-            for(const width of [320,375,390,430,768,1366]){
-              const p=await b.newPage({viewport:{width,height:900}});
-              const r=await p.goto('https://www.rakudadou.jp/hope-blog/blog-entry-125.html',{waitUntil:'domcontentloaded'});
-              await p.addStyleTag({content:'h3, li, td {text-wrap: balance;}'}); 
-              const out=await p.evaluate(()=>{
-                const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
-                const blocks=new Map();let n;
-                while(n=walker.nextNode()){
-                  const e=n.parentElement,t=n.textContent;
-                  if(!e||!t.trim()||['SCRIPT','STYLE','NOSCRIPT'].includes(e.tagName)||!e.getClientRects().length)continue;
-                  let block=e;while(block.parentElement&&getComputedStyle(block).display==='inline')block=block.parentElement;
-                  if(!blocks.has(block))blocks.set(block,new Map());
-                  const lines=blocks.get(block);
-                  for(let i=0;i<t.length;i++){
-                    if(!t[i].trim())continue;
-                    const range=document.createRange();range.setStart(n,i);range.setEnd(n,i+1);const r=range.getBoundingClientRect();
-                    if(!r.width||!r.height)continue;
-                    const k=Math.round(r.y);lines.set(k,(lines.get(k)||'')+t[i]);
-                  }
-                }
-                return [...blocks].flatMap(([e,l])=>{
-                  const lines=[...l].sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
-                  if(lines.length<2||!lines.some(x=>[...x].length===1))return [];
-                  const s=getComputedStyle(e),r=e.getBoundingClientRect();
-                  return [{tag:e.tagName,cls:String(e.className),w:Math.round(r.width),font:s.fontSize,wordBreak:s.wordBreak,wrap:s.overflowWrap,text:e.textContent.trim().slice(0,90),lines:lines.filter(x=>x.length===1),last:lines.slice(-3),outer:e.outerHTML.slice(0,180)}];
-                }).slice(0,40);
-              });
-              console.log('VIEW',width,r?.status(),JSON.stringify(out));await p.close();
-            }
-          }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
-          JS
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          remote=(ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST")
+          "${remote[@]}" 'php' <<'PHP'
+          <?php
+          $p='/home/rakudadou/www/hope-blog/index.php';
+          foreach(file($p) as $i=>$line){if(preg_match('~</head>|<head|stylesheet|<style|article-body|entry-body|blog-entry|articleurl|render.*article~i',$line))echo ($i+1),': ',substr($line,0,2200),PHP_EOL;}
+          PHP
