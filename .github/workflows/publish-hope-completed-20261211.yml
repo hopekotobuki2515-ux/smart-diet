@@ -42,7 +42,7 @@ jobs:
           cd "$RUNNER_TEMP"
           umask 077
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
-          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keygen -y -f hope_key | ssh-keygen -E sha256 -lf - | awk '{print "Deployment key fingerprint:", $2}'
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
           mkdir -p source revised
