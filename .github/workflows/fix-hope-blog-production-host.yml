@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Fix article-list arrow and text layout
+      - name: Remove only article-list excerpts and verify all pages
         env:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
           SAKURA_HOST: ${{ vars.SAKURA_HOST }}
@@ -32,32 +32,42 @@ jobs:
           remote=(ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST")
           cat > verify.cjs <<'JS'
           const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('fs');
-          const css=".hope-all-pager a.pager_prev_link,.hope-all-pager a.pager_next_link{display:flex!important;align-items:center!important;gap:8px!important;padding:24px 12px!important}.hope-all-pager a.pager_prev_link{justify-content:flex-start!important}.hope-all-pager a.pager_next_link{justify-content:flex-end!important}.hope-all-pager a.pager_prev_link::before,.hope-all-pager a.pager_prev_link::after,.hope-all-pager a.pager_next_link::before,.hope-all-pager a.pager_next_link::after{content:none!important;display:none!important}.hope-all-pager .hope-pager-chevron{flex:none;font-size:18px;line-height:1}";
           const mode=process.argv[2],base='https://www.rakudadou.jp/hope-blog/?all';
           (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{
-            for(const width of [320,390,1366]){
+            for(const width of [390,1366]){
               const p=await b.newPage({viewport:{width,height:900}});
-              for(const n of [0,3,11]){
-                const r=await p.goto(base+'&page='+n+'&v=20261212-arrow-fix',{waitUntil:'domcontentloaded'});assert.ok(r.ok());
+              await p.goto(base+'&v=20261212-summary-'+mode,{waitUntil:'domcontentloaded'});
+              const pagerText=await p.locator('nav.hope-all-pager p').first().innerText();
+              const total=Number(pagerText.match(/\/\s*(\d+)/)[1]);assert.ok(total>1);
+              let count=0,removed=0;
+              for(let n=0;n<total;n++){
+                const r=await p.goto(base+'&page='+n+'&v=20261212-summary-'+mode,{waitUntil:'domcontentloaded'});assert.ok(r.ok());
                 const key=width+'-'+n;
-                const cards=await p.locator('.titlelist_item').evaluateAll(es=>es.map(e=>e.outerHTML));
+                assert.equal(await p.locator('nav.hope-all-pager').count(),2);
+                const data=await p.locator('.titlelist_list .titlelist_item').evaluateAll(es=>es.map(e=>{
+                  const c=e.cloneNode(true);const summaries=[...c.querySelectorAll('.titlelist_item_description')];summaries.forEach(x=>x.remove());
+                  c.querySelectorAll('.hope-all-cover').forEach(a=>a.removeAttribute('hidden'));
+                  return {html:c.outerHTML,summaries:summaries.length,width:e.clientWidth};
+                }));
+                const stable=data.map(({html,width})=>({html,width}));
+                assert.ok(data.length>0&&data.length<=10);count+=data.length;
                 if(mode==='before'){
-                  fs.writeFileSync('cards-'+key+'.json',JSON.stringify(cards));
-                  await p.addStyleTag({content:css});
-                  await p.locator('nav.hope-all-pager a').evaluateAll(es=>{for(const a of es){const prev=a.classList.contains('pager_prev_link');a.classList.remove('arrow');a.innerHTML=prev?'<span class="hope-pager-chevron" aria-hidden="true">‹</span><span>前のページ</span>':'<span>次のページ</span><span class="hope-pager-chevron" aria-hidden="true">›</span>';}});
-                }else assert.deepEqual(cards,JSON.parse(fs.readFileSync('cards-'+key+'.json','utf8')));
-                const navs=await p.locator('nav.hope-all-pager').evaluateAll(es=>es.map(e=>[...e.querySelectorAll('a')].map(a=>{
-                  const arrow=a.querySelector('.hope-pager-chevron'),label=a.querySelector('span:not(.hope-pager-chevron)');
-                  const x=arrow.getBoundingClientRect(),y=label.getBoundingClientRect();
-                  const prev=a.classList.contains('pager_prev_link');
-                  return {gap:prev?y.left-x.right:x.left-y.right,arrowWidth:x.width,labelWidth:y.width,before:getComputedStyle(a,'::before').content,after:getComputedStyle(a,'::after').content,href:a.href};
-                })));
-                assert.equal(navs.length,2);
-                for(const nav of navs){assert.equal(nav.length,n===0||n===11?1:2);for(const a of nav){assert.ok(a.gap>=7&&a.arrowWidth>0&&a.labelWidth>0&&a.before==='none'&&a.after==='none',JSON.stringify(a));}}
+                  removed+=data.reduce((s,x)=>s+x.summaries,0);
+                  fs.writeFileSync('cards-'+key+'.json',JSON.stringify(stable));
+                  await p.locator('.titlelist_list .titlelist_item_description').evaluateAll(es=>es.forEach(e=>e.remove()));
+                }else{
+                  assert.deepEqual(stable,JSON.parse(fs.readFileSync('cards-'+key+'.json','utf8')),'remaining card contents and width changed');
+                  assert.equal(data.reduce((s,x)=>s+x.summaries,0),0,'excerpt remains');
+                }
+                assert.equal(await p.locator('.titlelist_list .titlelist_item_description').count(),0);
                 assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-                if(n===3&&mode==='live'){await p.locator('nav.hope-all-pager').first().getByRole('link',{name:'次のページ',exact:true}).click();assert.equal(new URL(p.url()).searchParams.get('page'),'4');}
-                console.log('PASS',mode,width,n,JSON.stringify(navs));
+                const gaps=await p.locator('nav.hope-all-pager a').evaluateAll(es=>es.map(a=>{
+                  const x=a.querySelector('.hope-pager-chevron').getBoundingClientRect(),y=a.querySelector('span:not(.hope-pager-chevron)').getBoundingClientRect();return a.classList.contains('pager_prev_link')?y.left-x.right:x.left-y.right;
+                }));
+                assert.ok(gaps.every(g=>g>=7),'pager overlap');
               }
+              if(mode==='before')assert.ok(removed>0);
+              console.log('PASS',mode,width,total,'pages',count,'cards; summaries absent; remaining card markup, widths, pager intact');
               await p.close();
             }
           }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
@@ -66,14 +76,15 @@ jobs:
           manifest=$("${remote[@]}" 'php' <<'PHP'
           <?php
           $p='/home/rakudadou/www/hope-blog/index.php';$d='/home/rakudadou/hope-blog-private/data';
-          $raw=file_get_contents($p);$new=$raw;
-          $pairs=[
-          ['.titlelist_list .titlelist_item{overflow-wrap:anywhere}</style>','.titlelist_list .titlelist_item{overflow-wrap:anywhere}.hope-all-pager a.pager_prev_link,.hope-all-pager a.pager_next_link{display:flex!important;align-items:center!important;gap:8px!important;padding:24px 12px!important}.hope-all-pager a.pager_prev_link{justify-content:flex-start!important}.hope-all-pager a.pager_next_link{justify-content:flex-end!important}.hope-all-pager a.pager_prev_link::before,.hope-all-pager a.pager_prev_link::after,.hope-all-pager a.pager_next_link::before,.hope-all-pager a.pager_next_link::after{content:none!important;display:none!important}.hope-all-pager .hope-pager-chevron{flex:none;font-size:18px;line-height:1}</style>'],
-          ['<a class="pager_prev_link arrow" href="\'.e($link($page-1)).\'">前のページ</a>','<a class="pager_prev_link" href="\'.e($link($page-1)).\'"><span class="hope-pager-chevron" aria-hidden="true">‹</span><span>前のページ</span></a>'],
-          ['<a class="pager_next_link arrow" href="\'.e($link($page+1)).\'">次のページ</a>','<a class="pager_next_link" href="\'.e($link($page+1)).\'"><span>次のページ</span><span class="hope-pager-chevron" aria-hidden="true">›</span></a>']
-          ];
-          foreach($pairs as [$a,$b]){if(substr_count($new,$a)!==1||substr_count($new,$b)!==0)throw new RuntimeException('Exact source mismatch');$new=str_replace($a,$b,$new);}
-          $backup=tempnam($d,'pager-spacing-backup-');$stage=tempnam($d,'pager-spacing-stage-');
+          $raw=file_get_contents($p);
+          $a='if(isset($_GET[\'all\'])){$content.=$allpager();}';
+          $b=<<<'CODE'
+          if(isset($_GET['all'])){$content=preg_replace('~<p class="titlelist_item_description"[^>]*>.*?</p>~s','',$content);$content.=$allpager();}
+          CODE;
+          if(substr_count($raw,$a)!==1||substr_count($raw,$b)!==0)throw new RuntimeException('Exact source mismatch');
+          $new=str_replace($a,$b,$raw);
+          if(str_replace($b,$a,$new)!==$raw)throw new RuntimeException('Unrelated change');
+          $backup=tempnam($d,'list-summary-backup-');$stage=tempnam($d,'list-summary-stage-');
           if(!$backup||!$stage||!chmod($backup,0600)||file_put_contents($backup,$raw)!==strlen($raw)||file_put_contents($stage,$new)!==strlen($new))throw new RuntimeException('Stage failed');
           exec(escapeshellarg(PHP_BINARY).' -l '.escapeshellarg($stage),$out,$rc);
           if($rc!==0||file_get_contents($p)!==$raw||!chmod($stage,fileperms($p)&0777)||!rename($stage,$p)||file_get_contents($p)!==$new)throw new RuntimeException('Install failed');
@@ -81,17 +92,17 @@ jobs:
           PHP
           )
           read -r backup sha <<< "$manifest"
-          [[ "$backup" =~ ^/home/rakudadou/hope-blog-private/data/pager-spacing-backup-[a-zA-Z0-9]+$ && "$sha" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$backup" =~ ^/home/rakudadou/hope-blog-private/data/list-summary-backup-[a-zA-Z0-9]+$ && "$sha" =~ ^[a-f0-9]{64}$ ]]
           if ! node verify.cjs live; then
             "${remote[@]}" "sh -s -- '$backup' '$sha'" <<'ROLLBACK'
           set -eu
           php -r '
           $p="/home/rakudadou/www/hope-blog/index.php";$b=$argv[1];
           if(hash_file("sha256",$p)!==$argv[2])throw new RuntimeException("Unsafe rollback");
-          $t=tempnam(dirname($b),"pager-spacing-rollback-");
+          $t=tempnam(dirname($b),"list-summary-rollback-");
           if(!$t||!copy($b,$t)||!chmod($t,fileperms($p)&0777)||!rename($t,$p))throw new RuntimeException("Rollback failed");
           ' "$1" "$2"
           ROLLBACK
             exit 1
           fi
-          echo 'PASS production pager arrows and labels separated; cards unchanged.'
+          echo 'PASS production article-list excerpts removed; original articles, images, links, and pager retained.'
