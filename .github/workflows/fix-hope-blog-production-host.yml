@@ -34,18 +34,11 @@ jobs:
           <?php
           $d='/home/rakudadou/hope-blog-private/data';
           $p='/home/rakudadou/www/hope-blog';
-          $files=[$d.'/home-page.php',$p.'/index.php',$d.'/fragments.json'];
-          foreach(glob('/home/rakudadou/hope-blog-index-backup.*')?:[] as $f)$files[]=$f;
-          foreach(glob('/home/rakudadou/hope-rice-card-backup.*')?:[] as $f)$files[]=$f;
-          foreach(glob($d.'/*/home-page.php')?:[] as $f)$files[]=$f;
-          foreach(glob($d.'/*/fragments.json')?:[] as $f)$files[]=$f;
-          foreach(glob($d.'/*/index.php')?:[] as $f)$files[]=$f;
-          foreach(array_unique($files) as $f){
-            if(!is_file($f)||is_link($f)||filesize($f)>4000000)continue;
-            $s=file_get_contents($f);
-            if($s===false)continue;
-            printf("BACKUP %s %s %d %s theme=%d details=%d all=%d squat=%d rice=%d\n",$f,date('c',filemtime($f)),strlen($s),hash('sha256',$s),substr_count($s,'article-guide')+substr_count($s,'テーマから記事を探す')+substr_count($s,'テーマ別の記事案内'),substr_count($s,'<details'),substr_count($s,'?all'),substr_count($s,'hope-blog-new-squat'),substr_count($s,'玄米'));
+          $fr=json_decode(file_get_contents($d.'/fragments.json'),true,512,JSON_THROW_ON_ERROR);
+          foreach($fr as $k=>$v)if(is_string($v))printf("FRAGMENT %s bytes=%d theme=%d details=%d\n",$k,strlen($v),substr_count($v,'article-guide'),substr_count($v,'<details'));
+          foreach([$d.'/home-page.php',$p.'/index.php',$p.'/common.php'] as $f){
+            echo 'FILE ',basename($f),PHP_EOL;
+            foreach(file($f) as $i=>$l)if(preg_match('/article-guide|fragment|home-page|\$all\b|\$tag\b|\?all|function url|canonical_origin|\$rows\b|tag-link|<main|<section|<details|\$route\b/i',$l))echo ($i+1),':',substr($l,0,2000),PHP_EOL;
           }
-          echo "PASS read-only existing backup inventory; no production writes\n";
           PHP
           REMOTE
