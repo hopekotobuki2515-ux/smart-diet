@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Inspect historical theme guide without modifying production
+      - name: Restore only original theme guide in existing blog template
         env:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
           SAKURA_HOST: ${{ vars.SAKURA_HOST }}
@@ -33,12 +33,63 @@ jobs:
           php <<'PHP'
           <?php
           $d='/home/rakudadou/hope-blog-private/data';
-          $p='/home/rakudadou/www/hope-blog';
-          $fr=json_decode(file_get_contents($d.'/fragments.json'),true,512,JSON_THROW_ON_ERROR);
-          if(!preg_match('~<section\\b[^>]*\\bid=["\\x27]article-guide["\\x27][^>]*>.*?</section>~s',$fr['hero'],$m))throw new RuntimeException('Existing guide missing');
-          echo 'GUIDE ', $m[0],PHP_EOL;
-          foreach(file($p.'/common.php') as $i=>$l)if(preg_match('/function (fill|internal|base|url)\\(/',$l))echo 'COMMON ',($i+1),':',$l;
-          foreach(file($p.'/index.php') as $i=>$l)if($i>=20&&$i<=30)echo 'INDEX ',($i+1),':',$l;
-          foreach(explode("\n",$fr['head']) as $l)if(str_contains($l,'hope-theme')||str_contains($l,'stylesheet'))echo 'STYLE ', $l,PHP_EOL;
+          $target=$d.'/home-page.php';
+          $source=$d.'/fragments.json';
+          foreach([$target,$source] as $p)if(!is_file($p)||is_link($p))throw new RuntimeException('Unexpected file');
+          $old=file_get_contents($target);
+          if(hash('sha256',$old)!=='d3c2a77f29eda61215f57c3361b8bb2d8f49edcbe9e6dca318914de28516fbfd')throw new RuntimeException('Home template changed since inventory');
+          $fr=json_decode(file_get_contents($source),true,512,JSON_THROW_ON_ERROR);
+          if(!preg_match('~<section\\b[^>]*\\bid=["\\x27]article-guide["\\x27][^>]*>.*?</section>~s',$fr['hero'],$m))throw new RuntimeException('Original guide missing');
+          if(!preg_match('~<style>\\.hope-theme-directory\\{.*?</style>~s',$fr['head'],$css))throw new RuntimeException('Original CSS missing');
+          $guide=$m[0];
+          if(substr_count($guide,'<details')!==6||substr_count($guide,'<%url>')!==34||str_contains($old,'id="article-guide"'))throw new RuntimeException('Unexpected original guide');
+          $guide=str_replace('<%url>','<?=e(url())?>',$guide);
+          if(str_contains($guide,'<%'))throw new RuntimeException('Unexpected placeholder');
+          $anchor='<main class="wrap">';
+          if(substr_count($old,$anchor)!==1||substr_count($old,'</style>')<1)throw new RuntimeException('Unexpected template');
+          $style=$css[0];
+          $new=str_replace($anchor,$anchor."\n".$style."\n".$guide,$old);
+          if(str_replace($anchor."\n".$style."\n".$guide,$anchor,$new)!==$old)throw new RuntimeException('Unrelated changes');
+          $backup=tempnam($d,'theme-restore-backup-');
+          if(!$backup||!chmod($backup,0600)||file_put_contents($backup,$old)!==strlen($old))throw new RuntimeException('Backup failed');
+          $tmp=tempnam($d,'theme-restore-stage-');
+          try{
+            if(!$tmp||!chmod($tmp,fileperms($target)&0777)||file_put_contents($tmp,$new)!==strlen($new))throw new RuntimeException('Stage failed');
+            exec(escapeshellarg(PHP_BINARY).' -l '.escapeshellarg($tmp),$out,$rc);
+            if($rc!==0||file_get_contents($target)!==$old)throw new RuntimeException('Validation failed');
+            if(!rename($tmp,$target)||file_get_contents($target)!==$new)throw new RuntimeException('Replace failed');
+          }finally{if($tmp&&is_file($tmp))unlink($tmp);}
+          echo 'RESTORED original six theme groups and 33 article links; existing CSS reused; only home-page.php changed',PHP_EOL;
+          echo 'BACKUP ',$backup,' SHA ',hash('sha256',$new),PHP_EOL;
           PHP
           REMOTE
+      - name: Verify restored public theme guide
+        run: |
+          python3 - <<'PY'
+          from urllib.request import Request,urlopen
+          from urllib.parse import urljoin,urlsplit
+          from html.parser import HTMLParser
+          from concurrent.futures import ThreadPoolExecutor
+          class Guide(HTMLParser):
+              def __init__(self): super().__init__();self.active=False;self.details=0;self.links=[]
+              def handle_starttag(self,t,a):
+                  a=dict(a)
+                  if t=='section' and a.get('id')=='article-guide': self.active=True
+                  if self.active and t=='details': self.details+=1
+                  if self.active and t=='a': self.links.append(a.get('href',''))
+              def handle_endtag(self,t):
+                  if t=='section' and self.active:self.active=False
+          base='https://www.rakudadou.jp/hope-blog/'
+          def get(u,ua):
+              with urlopen(Request(u,headers={'User-Agent':ua,'Cache-Control':'no-cache'}),timeout=15) as r:
+                  assert r.status==200 and urlsplit(r.geturl()).path.startswith('/hope-blog/'),(u,r.geturl())
+                  return r.read().decode('utf-8','replace')
+          for ua in ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1']:
+              p=Guide();p.feed(get(base+'?v=20261211-theme-restore',ua))
+              assert p.details==6 and len(p.links)==34,(p.details,len(p.links))
+              assert all(urlsplit(urljoin(base,u)).path.startswith('/hope-blog/') for u in p.links)
+              print('PASS six groups and 34 blog-local links',ua,flush=True)
+          with ThreadPoolExecutor(max_workers=8) as pool:
+              list(pool.map(lambda u:get(urljoin(base,u),'Mozilla/5.0'),p.links))
+          print('PASS all 33 article destinations and all-articles destination HTTP 200')
+          PY
