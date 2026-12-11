@@ -1,0 +1,40 @@
+name: Install and negative-test private HOPE identity probe
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/install-hope-identity-probe.yml']
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 9245e4c8efadb29f0ad4e2a91c0ccb133693ded4
+          persist-credentials: false
+      - name: Install private non-writing verifier and reject this installer identity
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > "$tmp/key"
+          unset SSH_KEY
+          ssh-keyscan -T 10 -H rakudadou.sakura.ne.jp > "$tmp/hosts"
+          remote() { ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/hosts" -i "$tmp/key" rakudadou@rakudadou.sakura.ne.jp "$@"; }
+          probe() {
+            curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" |
+              jq -er '.value | select(type == "string" and length > 0)' |
+              remote 'php /home/rakudadou/.hope-workflow-probe/verify.php'
+          }
+          php -l ops/hope/verify-workflow-identity.php
+          remote 'sh -c '\''set -eu; umask 077; d=/home/rakudadou/.hope-workflow-probe; if ! test -d "$d"; then mkdir "$d"; fi; test ! -L "$d"; f=$(mktemp "$d/new.XXXXXXXX"); trap "rm -f -- \"$f\"" EXIT; cat > "$f"; php -l "$f"; if test -e "$d/verify.php"; then test ! -L "$d/verify.php"; cmp "$f" "$d/verify.php"; else ln "$f" "$d/verify.php"; fi'\''' < ops/hope/verify-workflow-identity.php
+          rc=0
+          reply=$(probe) || rc=$?
+          test "$rc" -eq 3 && test "$reply" = DENIED || exit 1
+          echo 'PASS signed identity from installer rejected'
