@@ -1,0 +1,51 @@
+name: Read-only HOPE stretch pole article search
+on:
+  push:
+    branches: [read-only-hope-stretch-search-20261211]
+    paths: ['.github/workflows/read-only-hope-stretch-search-20261211.yml']
+permissions: {}
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect public blog listing and verify matching article pages
+        run: |
+          python3 -m pip -q install beautifulsoup4
+          python3 - <<'PY'
+          from urllib.request import Request,urlopen
+          from urllib.parse import urljoin,urlsplit
+          from bs4 import BeautifulSoup
+          import concurrent.futures
+          base='https://www.rakudadou.jp/hope-blog/'
+          def get(url):
+              with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=20) as r:
+                  return r.status,r.geturl(),BeautifulSoup(r.read(),'html.parser')
+          status,final,soup=get(base+'?all')
+          print('INDEX',status,final,soup.title.get_text(strip=True) if soup.title else '',flush=True)
+          assert urlsplit(final).path=='/hope-blog/' and '全記事一覧' in soup.get_text(' ',strip=True)
+          links={}
+          for a in soup.select('a[href]'):
+              href=urljoin(final,a['href']); p=urlsplit(href)
+              if p.netloc=='www.rakudadou.jp' and p.path.startswith('/hope-blog/') and p.path!='/hope-blog/' and not p.path.endswith(('.php','.xml','.txt','.jpg','.png','.webp','.css','.js')):
+                  title=a.get_text(' ',strip=True)
+                  links.setdefault(href.split('#')[0],title)
+                  if 'ストレッチポール' in title or 'ストレッチポール' in a.get_text(' ',strip=True):
+                      print('INDEX_MATCH',title,href,flush=True)
+          print('CANDIDATES',len(links),flush=True)
+          def inspect(item):
+              url,label=item
+              try:
+                  s,f,b=get(url)
+                  if s!=200 or urlsplit(f).path=='/hope-blog/': return
+                  h=b.select_one('article h1,h1')
+                  title=h.get_text(' ',strip=True) if h else (b.title.get_text(' ',strip=True) if b.title else label)
+                  area=b.select_one('article') or b.select_one('main') or b
+                  if 'ストレッチポール' in title or 'ストレッチポール' in area.get_text(' ',strip=True):
+                      return ('MATCH',title,f,s)
+              except Exception as e:
+                  return ('ERROR',url,str(e))
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              for result in pool.map(inspect,links.items()):
+                  if result: print(*result,sep=' | ',flush=True)
+          PY
