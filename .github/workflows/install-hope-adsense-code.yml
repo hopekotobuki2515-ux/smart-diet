@@ -11,6 +11,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   install:
+    # Retired one-time HOPE publication after production cutover.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
