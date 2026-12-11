@@ -34,7 +34,7 @@ jobs:
           const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('fs');
           const base='https://www.rakudadou.jp/hope-blog/?all';
           const mode=process.argv[2];
-          const css='.hope-all-pager .pager_prev_link{padding-left:44px}.hope-all-pager .pager_next_link{padding-right:44px}';
+          const css='.hope-all-pager .pager_prev a.pager_prev_link{padding-left:44px!important}.hope-all-pager .pager_next a.pager_next_link{padding-right:44px!important}';
           (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{
             for(const width of [320,375,390,430,768,1366]){
               const p=await b.newPage({viewport:{width,height:900}});
@@ -70,7 +70,7 @@ jobs:
           $p='/home/rakudadou/www/hope-blog/index.php';$d='/home/rakudadou/hope-blog-private/data';
           $raw=file_get_contents($p);
           $a='.titlelist_list .titlelist_item{overflow-wrap:anywhere}</style>';
-          $b='.titlelist_list .titlelist_item{overflow-wrap:anywhere}.hope-all-pager .pager_prev_link{padding-left:44px}.hope-all-pager .pager_next_link{padding-right:44px}</style>';
+          $b='.titlelist_list .titlelist_item{overflow-wrap:anywhere}.hope-all-pager .pager_prev a.pager_prev_link{padding-left:44px!important}.hope-all-pager .pager_next a.pager_next_link{padding-right:44px!important}</style>';
           if(substr_count($raw,$a)!==1||substr_count($raw,$b)!==0)throw new RuntimeException('Exact CSS source mismatch');
           $new=str_replace($a,$b,$raw);
           if(str_replace($b,$a,$new)!==$raw)throw new RuntimeException('Unrelated changes');
