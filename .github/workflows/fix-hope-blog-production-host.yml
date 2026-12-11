@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Check public article 125 mobile wrapping
+      - name: Test minimal balanced wrapping in browser only
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
@@ -24,6 +24,7 @@ jobs:
             for(const width of [320,375,390,430,768,1366]){
               const p=await b.newPage({viewport:{width,height:900}});
               const r=await p.goto('https://www.rakudadou.jp/hope-blog/blog-entry-125.html',{waitUntil:'domcontentloaded'});
+              await p.addStyleTag({content:'h3, li, td {text-wrap: balance;}'}); 
               const out=await p.evaluate(()=>{
                 const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
                 const blocks=new Map();let n;
