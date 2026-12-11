@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Verify actual admin draft-to-public article-view flow
+      - name: Inspect latest saved article and actual public route
         env:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
           SAKURA_HOST: ${{ vars.SAKURA_HOST }}
@@ -30,74 +30,32 @@ jobs:
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           remote=(ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST")
-          mkdir -p /tmp/hope-admin-check/public/hope-blog /tmp/hope-admin-check/private
-          for name in admin.php common.php; do
-            "${remote[@]}" "cat /home/rakudadou/www/hope-blog/$name" > "/tmp/hope-admin-check/public/hope-blog/$name"
-          done
-          sed -i 's|/home/rakudadou/hope-blog-private/data/|/tmp/hope-admin-check/private/|g' /tmp/hope-admin-check/public/hope-blog/common.php
-          grep -Fq "const DATA='/tmp/hope-admin-check/private/';" /tmp/hope-admin-check/public/hope-blog/common.php
-          php -l /tmp/hope-admin-check/public/hope-blog/admin.php
-          cat > /tmp/hope-admin-fixture.php <<'FIXTURE'
+          info=$("${remote[@]}" 'php' <<'PHP'
           <?php
-          $d=$argv[1];$pw=bin2hex(random_bytes(24));
-          file_put_contents($d.'/test-password',$pw);
-          file_put_contents($d.'/config.json',json_encode(['admin_hash'=>password_hash($pw,PASSWORD_DEFAULT),'restricted_hash'=>'','cats'=>[0=>'未分類',23=>'加圧トレーニング',24=>'ダイエット',25=>'ストレッチ']]));
-          file_put_contents($d.'/articles.json',json_encode([['id'=>120,'title'=>'Existing article','date'=>'2026-01-01 00:00:00','category'=>23,'status'=>'public','body'=>'<p>Body</p>','more'=>'','excerpt'=>'','keywords'=>'','description'=>'Original list summary','titlelist_description'=>'Original all list summary','image'=>'','comments'=>[],'allow_comments'=>true,'convert_breaks'=>false]]));
-          FIXTURE
-          php /tmp/hope-admin-fixture.php /tmp/hope-admin-check/private
-          php -S 127.0.0.1:18765 -t /tmp/hope-admin-check/public > /tmp/hope-admin-check/server.log 2>&1 &
-          PID=$!
-          trap 'kill "$PID" 2>/dev/null || true' EXIT
-          for i in 1 2 3 4 5; do if curl --fail --silent http://127.0.0.1:18765/hope-blog/admin.php >/dev/null; then break; fi; sleep 1; done
+          $p='/home/rakudadou/www/hope-blog/';
+          require $p.'common.php';
+          $rows=loadj('articles.json');
+          usort($rows,fn($a,$b)=>(int)$b['id']<=>(int)$a['id']);
+          $ids=array_column(publicrows($rows),'id');
+          $out=[];
+          foreach(array_slice($rows,0,6) as $a){$public=in_array($a['id'],$ids);$out[]=['id'=>$a['id'],'status'=>$a['status'],'date'=>$a['date'],'visible'=>$public,'path'=>articleurl($a['id'])];}
+          $s=file_get_contents($p.'admin.php');
+          preg_match('~<nav>.*?</nav>~s',$s,$m);
+          echo base64_encode(json_encode(['now'=>date('c'),'timezone'=>date_default_timezone_get(),'rows'=>$out,'nav'=>$m[0]??''],JSON_THROW_ON_ERROR)),PHP_EOL;
+          PHP
+          )
+          export INFO="$info"
           node - <<'JS'
           const {chromium}=require('playwright');
-          const fs=require('fs');
-          const assert=require('node:assert/strict');
-          const base='http://127.0.0.1:18765/hope-blog/admin.php';
-          const data='/tmp/hope-admin-check/private/';
-          const read=()=>JSON.parse(fs.readFileSync(data+'articles.json','utf8'));
+          const m=JSON.parse(Buffer.from(process.env.INFO,'base64').toString());
+          console.log(JSON.stringify(m));
           (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{
-            const p=await b.newPage({viewport:{width:1366,height:900}});
-            await p.goto(base);
-            await p.locator('input[name=password]').fill(fs.readFileSync(data+'test-password','utf8'));
-            await Promise.all([p.waitForNavigation(),p.locator('input[name=action][value=login]').locator('..').locator('button').click()]);
-            assert.match(await p.locator('body').innerText(),/記事一覧/);
-            await p.goto(base+'?new=1');
-            assert.equal(await p.getByRole('link',{name:'ブログを見る',exact:true}).count(),0);
-            await p.locator('input[name=title]').fill('Synthetic publication check');
-            await p.locator('input[name=date]').fill('2026-01-02T00:00:00');
-            await p.locator('select[name=category]').selectOption('23');
-            await p.locator('select[name=status]').selectOption('draft');
-            await p.locator('textarea[name=body]').fill('<p>Synthetic body</p>');
-            await Promise.all([p.waitForNavigation(),p.getByRole('button',{name:'記事を保存',exact:true}).click()]);
-            assert.match(await p.locator('body').innerText(),/保存しました/);
-            const id=read().find(x=>x.title==='Synthetic publication check').id;
-            assert.equal(read().find(x=>x.id===id).status,'draft');
-            assert.equal(await p.getByRole('link',{name:'ブログを見る',exact:true}).count(),0);
-            await p.locator('select[name=status]').selectOption('public');
-            await Promise.all([p.waitForNavigation(),p.getByRole('button',{name:'記事を保存',exact:true}).click()]);
-            assert.match(await p.locator('body').innerText(),/保存しました/);
-            assert.equal(read().find(x=>x.id===id).status,'public');
-            assert.equal(new URL(p.url()).searchParams.get('edit'),String(id));
-            const view=p.getByRole('link',{name:'ブログを見る',exact:true});
-            assert.equal(await view.count(),1);
-            const dest=new URL(await view.getAttribute('href'),p.url());
-            assert.equal(dest.pathname,'/hope-blog/blog-entry-'+id+'.html');
-            // Intercept only the synthetic article request; no production test content is published.
-            await p.route(dest.href,route=>route.fulfill({status:200,contentType:'text/html',body:'<h1>Synthetic publication check</h1><p>Synthetic body</p>'}));
-            await Promise.all([p.waitForNavigation(),view.click()]);
-            assert.equal(p.url(),dest.href);
-            assert.equal(await p.locator('h1').innerText(),'Synthetic publication check');
-            console.log('PASS isolated real admin login, draft save, public save, exact saved article link and click; synthetic destination intercepted');
-            await p.goto(base+'?edit=120');
-            assert.equal(new URL(await p.getByRole('link',{name:'ブログを見る',exact:true}).getAttribute('href'),p.url()).pathname,'/hope-blog/blog-entry-120.html');
-            console.log('PASS selected older article is not replaced by latest article');
-            const live=await b.newPage({viewport:{width:390,height:900}});
-            const resp=await live.goto('https://www.rakudadou.jp/hope-blog/blog-entry-124.html',{waitUntil:'domcontentloaded'});
-            assert.ok(resp.ok());
-            assert.match(await live.title(),/子どもの運動会/);
-            assert.equal(new URL(live.url()).pathname,'/hope-blog/blog-entry-124.html');
-            console.log('PASS real published article destination');
+            const p=await b.newPage({viewport:{width:390,height:900}});
+            for(const row of m.rows.slice(0,3)){
+              if(row.status!=='public')continue;
+              const u=new URL(row.path,'https://www.rakudadou.jp/hope-blog/');
+              const r=await p.goto(u.href,{waitUntil:'domcontentloaded'});
+              console.log('ARTICLE',row.id,'visible',row.visible,'status',r?.status(),'url',p.url(),'title',await p.title());
+            }
           }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
           JS
-          echo 'PASS read-only production verification; no live article or admin code changed.'
