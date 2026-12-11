@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Correct only the confirmed admin blog-view link
+      - name: Correct admin blog-view destination to published article list
         env:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
           SAKURA_HOST: ${{ vars.SAKURA_HOST }}
@@ -35,8 +35,15 @@ jobs:
           (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{
             for(const width of [1366,390]){
               const p=await b.newPage({viewport:{width,height:900}});
-              const r=await p.goto('https://www.rakudadou.jp/hope-blog/?v=20261212-blog-nav',{waitUntil:'domcontentloaded'});
-              if(!r||!r.ok()||new URL(p.url()).pathname!=='/hope-blog/'||!await p.locator('#article-guide').isVisible()||!await p.locator('#recent-heading').isVisible())throw Error('Blog destination not verified');
+              const r=await p.goto('https://www.rakudadou.jp/hope-blog/?all',{waitUntil:'domcontentloaded'});
+              if(!r||!r.ok()||new URL(p.url()).pathname!=='/hope-blog/'||new URL(p.url()).search!=='?all'||!(await p.title()).includes('全記事一覧'))throw Error('Article list destination not verified');
+              const links=await p.locator('a[href]').evaluateAll(es=>[...new Set(es.map(a=>a.href).filter(h=>/\/hope-blog\/blog-entry-\d+\.html$/.test(h)))]);
+              if(links.length<20)throw Error('Published article list missing');
+              console.log('PASS article list',width,links.length,await p.title());
+              const article=links.find(h=>h.endsWith('/blog-entry-1.html'))||links[0];
+              const a=await p.goto(article,{waitUntil:'domcontentloaded'});
+              if(!a||!a.ok()||new URL(p.url()).pathname!==new URL(article).pathname||!(await p.title()).includes('HOPE FITNESS'))throw Error('Article destination failed');
+              console.log('PASS article open',width,p.url());
               console.log('PASS public blog destination',width,p.url());
               await p.close();
             }
@@ -49,8 +56,8 @@ jobs:
           $d='/home/rakudadou/hope-blog-private/data';
           if(!is_file($p)||is_link($p))throw new RuntimeException('Unexpected source');
           $raw=file_get_contents($p);
-          $a='<a href="<?=e(url())?>">ブログを見る</a>';
-          $b='<a href="/hope-blog/?v=20261212-blog-nav">ブログを見る</a>';
+          $a='<a href="/hope-blog/?v=20261212-blog-nav">ブログを見る</a>';
+          $b='<a href="/hope-blog/?all">ブログを見る</a>';
           if(substr_count($raw,$b)===1&&substr_count($raw,$a)===0){echo 'UNCHANGED',PHP_EOL;exit;}
           if(substr_count($raw,$a)!==1||substr_count($raw,$b)!==0)throw new RuntimeException('Exact audited anchor changed');
           $new=str_replace($a,$b,$raw);
@@ -84,4 +91,4 @@ jobs:
           ROLLBACK
             exit 1
           fi
-          echo 'PASS exact admin anchor replacement, PHP lint, public blog destination on PC and mobile. Authenticated admin click not tested.'
+          echo 'PASS exact admin anchor replacement, PHP lint, published article list and article opening on PC and mobile. Authenticated admin click not tested.'
