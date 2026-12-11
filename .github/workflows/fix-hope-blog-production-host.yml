@@ -34,7 +34,10 @@ jobs:
           const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:assert/strict');
           const base='https://www.rakudadou.jp/hope-blog/';
           const url=n=>base+'?all'+(n?'&page='+n:'')+'&v=20261212-list';
-          const cards=async p=>p.locator('.titlelist_list .titlelist_item').evaluateAll(es=>es.map(e=>({href:e.querySelector('.titlelist_item_title').href,html:e.outerHTML,images:[...e.querySelectorAll('img')].map(i=>i.getAttribute('src')),width:e.clientWidth,height:e.clientHeight})));
+          const cards=async p=>{
+            await p.evaluate(async()=>{document.body.getBoundingClientRect();await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+            return p.locator('.titlelist_list .titlelist_item').evaluateAll(es=>es.map(e=>{const s=getComputedStyle(e);return {href:e.querySelector('.titlelist_item_title').href,html:e.outerHTML,images:[...e.querySelectorAll('img')].map(i=>i.getAttribute('src')),width:e.clientWidth,height:e.clientHeight,style:{padding:s.padding,margin:s.margin,border:s.border,boxSizing:s.boxSizing},children:[...e.children].map(c=>{const t=getComputedStyle(c);return {cls:c.className,h:c.clientHeight,w:c.clientWidth,padding:t.padding,margin:t.margin,font:t.fontFamily,size:t.fontSize,line:t.lineHeight}})};}));
+          };
           (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{
             for(const width of [390,1366]){
               const p=await b.newPage({viewport:{width,height:900}});
@@ -52,6 +55,7 @@ jobs:
                   assert.equal(c.length,expected.length,'page count '+n);
                   assert.deepEqual(c.map(x=>[x.href,x.images]),expected.map(x=>[x.href,x.images]),'card order and image paths '+n);
                   assert.deepEqual(c.map(x=>x.html),expected.map(x=>x.html),'card markup unchanged '+n);
+                  for(let i=0;i<c.length;i++){if(c[i].width!==expected[i].width||c[i].height!==expected[i].height){console.log('DIMENSION DIFFERENCE',width,n,i,JSON.stringify({before:expected[i],after:c[i]}));}}
                   assert.deepEqual(c.map(x=>[x.width,x.height]),expected.map(x=>[x.width,x.height]),'card dimensions unchanged '+n);
                   assert.equal(await p.locator('nav.hope-all-pager').count(),2);
                   for(const nav of await p.locator('nav.hope-all-pager').all()){
