@@ -11,6 +11,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   routing:
+    # Retired after the HOPE production cutover; administrative routing changes must be separately approved.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
