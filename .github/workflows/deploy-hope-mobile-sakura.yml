@@ -12,6 +12,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
+    # Retired: HOPE production must use publish-hope-completed-20261211.yml.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
