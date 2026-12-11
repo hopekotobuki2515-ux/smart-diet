@@ -13,49 +13,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Inspect latest saved article and actual public route
-        env:
-          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
-          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
-          SAKURA_USER: ${{ vars.SAKURA_USER }}
+      - name: Check public article 125 mobile wrapping
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
           npm install --no-audit --no-fund playwright
-          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
-          test "$SAKURA_USER" = rakudadou
-          test -n "$SSH_KEY"
-          umask 077
-          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
-          ssh-keygen -y -f hope_key >/dev/null
-          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
-          remote=(ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST")
-          info=$("${remote[@]}" 'php' <<'PHP'
-          <?php
-          $p='/home/rakudadou/www/hope-blog/';
-          require $p.'common.php';
-          $rows=loadj('articles.json');
-          usort($rows,fn($a,$b)=>(int)$b['id']<=>(int)$a['id']);
-          $ids=array_column(publicrows($rows),'id');
-          $out=[];
-          foreach(array_slice($rows,0,6) as $a){$public=in_array($a['id'],$ids);$out[]=['id'=>$a['id'],'status'=>$a['status'],'date'=>$a['date'],'visible'=>$public,'path'=>articleurl($a['id'])];}
-          $s=file_get_contents($p.'admin.php');
-          preg_match('~<nav>.*?</nav>~s',$s,$m);
-          echo base64_encode(json_encode(['now'=>date('c'),'timezone'=>date_default_timezone_get(),'rows'=>$out,'nav'=>$m[0]??''],JSON_THROW_ON_ERROR)),PHP_EOL;
-          PHP
-          )
-          export INFO="$info"
           node - <<'JS'
           const {chromium}=require('playwright');
-          const m=JSON.parse(Buffer.from(process.env.INFO,'base64').toString());
-          console.log(JSON.stringify(m));
           (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{
-            const p=await b.newPage({viewport:{width:390,height:900}});
-            for(const row of m.rows.slice(0,3)){
-              if(row.status!=='public')continue;
-              const u=new URL(row.path,'https://www.rakudadou.jp/hope-blog/');
-              const r=await p.goto(u.href,{waitUntil:'domcontentloaded'});
-              console.log('ARTICLE',row.id,'visible',row.visible,'status',r?.status(),'url',p.url(),'title',await p.title());
+            for(const width of [320,375,390,430,768,1366]){
+              const p=await b.newPage({viewport:{width,height:900}});
+              const r=await p.goto('https://www.rakudadou.jp/hope-blog/blog-entry-125.html',{waitUntil:'domcontentloaded'});
+              const out=await p.evaluate(()=>{
+                const desc=e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect();return {tag:e.tagName,cls:String(e.className),w:Math.round(r.width),h:Math.round(r.height),display:s.display,grid:s.gridTemplateColumns,flex:s.flexDirection,min:s.minWidth,font:s.fontSize,writing:s.writingMode,break:s.wordBreak};};
+                return {title:document.title,scroll:document.documentElement.scrollWidth,viewport:innerWidth,narrow:[...document.querySelectorAll('body *')].filter(e=>{const r=e.getBoundingClientRect();return e.children.length===0&&e.textContent.trim().length>=5&&r.width>0&&r.width<34}).slice(0,20).map(e=>({text:e.textContent.trim().slice(0,35),chain:[e,e.parentElement,e.parentElement.parentElement].map(desc)}))};
+              });
+              console.log('VIEW',width,r?.status(),JSON.stringify(out));await p.close();
             }
           }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
           JS
