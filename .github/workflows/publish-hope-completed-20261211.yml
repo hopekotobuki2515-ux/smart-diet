@@ -203,9 +203,12 @@ jobs:
                   def openpage(path):
                       print('OPEN',width,path,flush=True)
                       pg=browser.new_page(viewport={'width':width,'height':900},reduced_motion='reduce')
+                      pg.on('framenavigated',lambda f:print("NAV",path,f.url[:140],flush=True) if f==pg.main_frame else None)
                       pg.on('pageerror',lambda e: print('PAGE ERROR',str(e)[:180]))
+                      if path: pg.route('https://www.rakudadou.jp/宇部市/パーソナルジム/'.replace('宇部市/パーソナルジム/',__import__('urllib.parse',fromlist=['quote']).quote('宇部市/パーソナルジム/')),lambda r:r.fulfill(content_type='text/html; charset=utf-8',body=Path(path).read_bytes()))
                       if path: pg.route(base,lambda r:r.fulfill(content_type='text/html; charset=utf-8',body=Path(path).read_bytes()))
-                      assert pg.goto(base,wait_until='domcontentloaded',timeout=40000).status==200
+                      assert pg.goto(base,wait_until='load',timeout=40000).status==200
+                      pg.wait_for_timeout(700)
                       pg.wait_for_function("()=>document.fonts.status==='loaded'")
                       return pg
                   ref=openpage('source/index.html' if mobile else 'v10.html')
