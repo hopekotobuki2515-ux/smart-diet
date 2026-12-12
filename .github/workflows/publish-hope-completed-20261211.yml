@@ -96,40 +96,167 @@ jobs:
               if k!='home':
                   Path('revised',p).write_bytes(raw)
           s=original.decode('utf-8')
-          soup=BeautifulSoup(s,'html.parser')
-          Path('revised/index.html').write_bytes(original)
-          print('PASS live source equals public source; read-only audit candidate is byte-identical')
+          assert 'hope-top-requested-fixes-20261212' not in s
+          header_marker='<div id="hope-approved-header"><template shadowrootmode="open">'
+          menu_marker='<div id="hope-approved-menu"><template shadowrootmode="open">'
+          assert s.count(header_marker)==1 and s.count(menu_marker)==1
+          s=s.replace(header_marker,header_marker+'''<style id="hope-menu-height-fix-20261212">@media(max-width:900px){header details a{box-sizing:border-box!important;height:44px!important;min-height:44px!important;display:flex!important;align-items:center!important;white-space:nowrap}}</style>''',1)
+          s=s.replace(menu_marker,menu_marker+'''<style id="hope-sidebar-height-fix-20261212">@media(min-width:901px){nav>a{box-sizing:border-box!important;height:43px!important;min-height:43px!important;display:flex!important;align-items:center!important;justify-content:space-between!important;white-space:nowrap}}</style>''',1)
+          top_css='''<style id="hope-top-requested-fixes-20261212">
+          body>.layout>main>footer>.offer>.button,body>.layout>main>footer>.offer>.outline{box-sizing:border-box;width:100%;max-width:440px;margin-left:auto;margin-right:auto;justify-self:center}
+          @media(min-width:901px){
+           body>.layout>main>section:has(>.icons.concerns){grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr)}
+           body>.layout>main>section:has(>.icons.concerns)>.diagram[data-refined-diagram="home"]{box-sizing:border-box;width:100%!important;max-width:680px!important;height:auto!important;display:block!important;background:#fff;border:1px solid #e4ded4;border-radius:6px;shape-rendering:geometricPrecision;text-rendering:geometricPrecision}
+          }
+          </style>'''
+          assert s.count('</head>')==1
+          s=s.replace('</head>',top_css+'</head>',1)
+          Path('revised/index.html').write_text(s,encoding='utf-8')
+          
+          shared_css='''<style id="hope-all-pages-desktop-20261212">
+          @media(min-width:901px){
+           body[data-hope-page]>.layout{box-sizing:border-box;max-width:1600px;width:100%;margin:0 auto;display:grid;grid-template-columns:25% 75%;gap:0;padding:0;position:relative;isolation:isolate}
+           body[data-hope-page]>.layout>nav{box-sizing:border-box;position:sticky;top:76px;z-index:2;display:block;margin:0;padding:24px 26px 0 36px;align-self:start}
+           body[data-hope-page]>.layout>main{box-sizing:border-box;width:100%;max-width:none;min-width:0;margin:0;padding:0 36px 18px 0;background:transparent;box-shadow:none;display:grid;gap:18px;align-items:stretch}
+           body[data-hope-page]>.layout>main>section,body[data-hope-page]>.layout>main>footer{box-sizing:border-box;width:auto;max-width:none;min-width:0;margin:0;padding:30px}
+           body[data-hope-page]>.layout>main>footer{grid-column:1/-1}
+           body[data-hope-page]>.layout>main img,body[data-hope-page]>.layout>main svg{max-width:100%}
+          
+           body[data-hope-page="about"]>.layout>main{grid-template-columns:repeat(2,minmax(0,1fr))}
+           body[data-hope-page="about"]>.layout>main>section:first-of-type{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);column-gap:30px;align-content:start}
+           body[data-hope-page="about"]>.layout>main>section:first-of-type>small,body[data-hope-page="about"]>.layout>main>section:first-of-type>h2{grid-column:1/-1}
+           body[data-hope-page="about"]>.layout>main>section:first-of-type>img{grid-column:1;grid-row:3/span 30;width:100%;height:auto;max-height:580px;object-fit:cover}
+           body[data-hope-page="about"]>.layout>main>section:first-of-type>h3,body[data-hope-page="about"]>.layout>main>section:first-of-type>p{grid-column:2}
+          
+           body[data-hope-page="health"]>.layout>main{grid-template-columns:repeat(2,minmax(0,1fr))}
+           body[data-hope-page="health"]>.layout>main>section:nth-of-type(1),body[data-hope-page="health"]>.layout>main>section:nth-of-type(2),body[data-hope-page="health"]>.layout>main>section:nth-of-type(5){grid-column:1/-1}
+           body[data-hope-page="health"]>.layout>main>section:nth-of-type(1){display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);column-gap:28px;align-items:center}
+           body[data-hope-page="health"]>.layout>main>section:nth-of-type(1)>small,body[data-hope-page="health"]>.layout>main>section:nth-of-type(1)>h2{grid-column:1/-1}
+           body[data-hope-page="health"]>.layout>main>section:nth-of-type(1)>img{grid-column:1;width:100%;height:auto}
+           body[data-hope-page="health"]>.layout>main>section:nth-of-type(1)>p{grid-column:2;margin:0}
+           body[data-hope-page="health"]>.layout>main>section:nth-of-type(2){text-align:center}
+           body[data-hope-page="health"] .diagram[data-refined-diagram="health"]{box-sizing:border-box;display:block!important;width:min(100%,760px)!important;max-width:760px!important;height:auto!important;margin:18px auto 0!important;padding:8px;background:#fff;border:1px solid #e4ded4;border-radius:6px;shape-rendering:geometricPrecision;text-rendering:geometricPrecision}
+          
+           body[data-hope-page="training"]>.layout>main{grid-template-columns:repeat(3,minmax(0,1fr))}
+           body[data-hope-page="training"]>.layout>main>section:first-of-type{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);column-gap:30px;align-items:center}
+           body[data-hope-page="training"]>.layout>main>section:first-of-type>small,body[data-hope-page="training"]>.layout>main>section:first-of-type>h2{grid-column:1/-1}
+           body[data-hope-page="training"]>.layout>main>section:first-of-type>img{grid-column:1;grid-row:3/span 2;width:100%;height:auto}
+           body[data-hope-page="training"]>.layout>main>section:first-of-type>p,body[data-hope-page="training"]>.layout>main>section:first-of-type>.diagram{grid-column:2}
+           body[data-hope-page="training"]>.layout>main>section:not(:first-of-type){padding:24px}
+           body[data-hope-page="training"]>.layout>main>section:not(:first-of-type)>img{width:100%;height:auto}
+          
+           body[data-hope-page="price"]>.layout>main{grid-template-columns:repeat(3,minmax(0,1fr))}
+           body[data-hope-page="price"]>.layout>main>section:nth-of-type(1),body[data-hope-page="price"]>.layout>main>section:nth-of-type(5),body[data-hope-page="price"]>.layout>main>section:nth-of-type(6){grid-column:1/-1}
+           body[data-hope-page="price"]>.layout>main>section:nth-of-type(1){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+           body[data-hope-page="price"]>.layout>main>section:nth-of-type(1)>small,body[data-hope-page="price"]>.layout>main>section:nth-of-type(1)>h2,body[data-hope-page="price"]>.layout>main>section:nth-of-type(1)>h3,body[data-hope-page="price"]>.layout>main>section:nth-of-type(1)>p{grid-column:1/-1}
+           body[data-hope-page="price"]>.layout>main>section:nth-of-type(1)>.offer{box-sizing:border-box;width:100%;height:100%;margin:0}
+           body[data-hope-page="price"]>.layout>main>section:nth-of-type(2),body[data-hope-page="price"]>.layout>main>section:nth-of-type(3),body[data-hope-page="price"]>.layout>main>section:nth-of-type(4){padding:24px}
+           body[data-hope-page="price"]>.layout>main>section:nth-of-type(5){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+           body[data-hope-page="price"]>.layout>main>section:nth-of-type(5)>small,body[data-hope-page="price"]>.layout>main>section:nth-of-type(5)>h2{grid-column:1/-1}
+           body[data-hope-page="price"]>.layout>main>section:nth-of-type(5)>.principle{box-sizing:border-box;height:100%;margin:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center}
+          
+           body[data-hope-page="trial"]>.layout>main{grid-template-columns:repeat(2,minmax(0,1fr))}
+           body[data-hope-page="trial"]>.layout>main>section:first-of-type{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);column-gap:28px;align-content:start}
+           body[data-hope-page="trial"]>.layout>main>section:first-of-type>small,body[data-hope-page="trial"]>.layout>main>section:first-of-type>h2{grid-column:1/-1}
+           body[data-hope-page="trial"]>.layout>main>section:first-of-type>img{grid-column:1;grid-row:3/span 10;width:100%;height:auto;object-fit:cover}
+           body[data-hope-page="trial"]>.layout>main>section:first-of-type>h3,body[data-hope-page="trial"]>.layout>main>section:first-of-type>p,body[data-hope-page="trial"]>.layout>main>section:first-of-type>.offer{grid-column:2}
+           body[data-hope-page="trial"]>.layout>main>section:first-of-type>.offer{width:100%;margin:0}
+          
+           body[data-hope-page="access"]>.layout>main{grid-template-columns:minmax(0,1fr)}
+           body[data-hope-page="profile"] main{box-sizing:border-box;width:75%;max-width:none;margin:0 0 0 25%;padding:0 36px 18px 0}
+           body[data-hope-page="profile"] main>a.back,body[data-hope-page="profile"] main>article,body[data-hope-page="profile"] main>footer{box-sizing:border-box;width:100%;max-width:none;margin-left:0;margin-right:0}
+          }
+          </style>'''
+          
+          pages={'about':'preview-new-20261210-about.html','health':'preview-new-20261210-health.html','price':'preview-new-20261210-price.html','training':'preview-new-20261210-training.html','trial':'preview-new-20261210-trial.html','access':'preview-new-20261210-access.html','profile':'preview-new-20261210-profile.html'}
+          for key,filename in pages.items():
+              raw=Path('source',filename).read_text(encoding='utf-8')
+              assert 'hope-all-pages-desktop-20261212' not in raw
+              assert raw.count('</head>')==1 and raw.count('<body')==1
+              raw=raw.replace('<body','<body data-hope-page="'+key+'"',1)
+              raw=raw.replace('</head>',shared_css+'</head>',1)
+              Path('revised',filename).write_text(raw,encoding='utf-8')
+          print('PASS prepared only requested style/component injections; original text, images and links retained')
           PY
           python3 prepare.py
           sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
-          python3 -m pip install --quiet playwright
+          python3 -m pip install --quiet playwright pillow
           mkdir -p mockup
           cat > check-layout.py <<'PY'
           from pathlib import Path
           from playwright.sync_api import sync_playwright
-          from urllib.parse import quote
-          base='https://www.rakudadou.jp/'
-          pages=['index.html','preview-new-20261210-about.html','preview-new-20261210-health.html','preview-new-20261210-price.html','preview-new-20261210-training.html','preview-new-20261210-trial.html','preview-new-20261210-access.html','preview-new-20261210-profile.html']
+          from PIL import Image,ImageChops
+          from io import BytesIO
+          import re
+          files=['index.html','preview-new-20261210-about.html','preview-new-20261210-health.html','preview-new-20261210-price.html','preview-new-20261210-training.html','preview-new-20261210-trial.html','preview-new-20261210-access.html','preview-new-20261210-profile.html']
+          def html(name,kind):
+              raw=Path(kind,name).read_text(encoding='utf-8')
+              base='https://www.rakudadou.jp/' if name=='index.html' else 'https://www.rakudadou.jp/hope-mobile/'
+              return raw.replace('<head>','<head><base href="'+base+'">',1)
+          def rects(page,selector):
+              return page.locator(selector).evaluate_all("es=>es.map(e=>{const r=e.getBoundingClientRect();return [Math.round(r.x*10)/10,Math.round(r.y*10)/10,Math.round(r.width*10)/10,Math.round(r.height*10)/10]})")
           with sync_playwright() as p:
               browser=p.chromium.launch(channel='chrome',headless=True,args=['--no-sandbox'])
-              for name in pages:
-                  raw=Path('source',name).read_bytes()
-                  url=base+(quote('宇部市/パーソナルジム/') if name=='index.html' else 'hope-mobile/'+name)
-                  ctx=browser.new_context(viewport={'width':1366,'height':900},device_scale_factor=1,reduced_motion='reduce')
-                  page=ctx.new_page()
-                  page.set_content(raw.decode('utf-8'),wait_until='domcontentloaded',timeout=120000)
-                  data=page.evaluate("""()=>{
-                    const short=e=>(e.innerText||'').trim().replace(/\s+/g,' ').slice(0,80);
-                    const sel=e=>{let s=e.tagName.toLowerCase();if(e.id)s+='#'+e.id;if(e.className&&typeof e.className==='string')s+='.'+e.className.trim().replace(/\s+/g,'.');return s};
-                    const overflow=[...document.querySelectorAll('main *')].filter(e=>e.children.length>1&&e.scrollWidth>e.clientWidth+4).map(e=>{const c=getComputedStyle(e);return [sel(e),e.children.length,e.clientWidth,e.scrollWidth,c.display,c.overflowX,c.scrollSnapType,short(e)]}).slice(0,30);
-                    const groups=[...document.querySelectorAll('main section,main section>*')].filter(e=>e.children.length>1&&e.children.length<10).map(e=>{const c=getComputedStyle(e),r=e.getBoundingClientRect();return [sel(e),e.children.length,Math.round(r.width),c.display,c.flexDirection,c.gridTemplateColumns,c.overflowX,c.scrollSnapType,[...e.children].map(x=>[sel(x),Math.round(x.getBoundingClientRect().width),short(x).slice(0,35)])]}).slice(0,55);
-                    const main=document.querySelector('body>.layout>main')||document.querySelector('main');const mr=main?.getBoundingClientRect();const sections=[...(main?.children||[])].map(e=>{const r=e.getBoundingClientRect();return [sel(e),Math.round(r.x),Math.round(r.y),Math.round(r.width),Math.round(r.height),short(e).slice(0,55)]});return {scroll:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight,main:mr&&[Math.round(mr.x),Math.round(mr.width)],sections,overflow,groups};
-                  }""")
-                  print('PAGE',name,'scroll',data['scroll'],'height',data['height'],'main',data['main']); print('SECTIONS',data['sections'])
-                  print('OVERFLOW',data['overflow'])
-                  print('GROUPS',data['groups'])
-                  Path('mockup',name.replace('.html','')+'-1366.txt').write_text(str(data))
-                  ctx.close()
+              for width in (390,900,1024,1366,1920):
+                  metrics={}
+                  for name in files:
+                      ctx=browser.new_context(viewport={'width':width,'height':900},device_scale_factor=1,reduced_motion='reduce')
+                      page=ctx.new_page()
+                      before=html(name,'source'); after=html(name,'revised')
+                      page.set_content(before,wait_until='domcontentloaded',timeout=120000)
+                      page.evaluate("()=>document.fonts.ready")
+                      old_main=rects(page,'main>section,main>footer,main>article,main>a.back')
+                      old_text=page.locator('main').inner_text()
+                      old_links=page.locator('main a[href]').evaluate_all("es=>es.map(e=>e.getAttribute('href'))")
+                      page.set_content(after,wait_until='domcontentloaded',timeout=120000)
+                      page.evaluate("()=>document.fonts.ready")
+                      assert page.locator('main').inner_text()==old_text,(name,width,'text changed')
+                      assert page.locator('main a[href]').evaluate_all("es=>es.map(e=>e.getAttribute('href'))")==old_links,(name,width,'links changed')
+                      assert page.evaluate("()=>document.documentElement.scrollWidth")<=width+1,(name,width,'horizontal overflow')
+                      new_main=rects(page,'main>section,main>footer,main>article,main>a.back')
+                      if width<=900 and name!='index.html':
+                          assert old_main==new_main,(name,width,'mobile content geometry changed',old_main,new_main)
+                      mr=page.locator('main').evaluate("e=>{const r=e.getBoundingClientRect();return [r.x,r.width,r.height]}")
+                      metrics[name]=mr
+                      if width>=901:
+                          if name!='preview-new-20261210-profile.html':
+                              assert abs(mr[1]-width*.75 if width<=1600 else mr[1]-1200)<2,(name,width,mr)
+                          else:
+                              expected=width*.75 if width<=1600 else width*.625
+                              assert abs(mr[1]-expected)<2,(name,width,mr,expected)
+                      if name=='index.html':
+                          footer=rects(page,'footer .offer>.button,footer .offer>.outline')
+                          assert len(footer)>=2 and abs(footer[-1][0]-footer[-2][0])<.2 and abs(footer[-1][2]-footer[-2][2])<.2,(width,footer)
+                          if width>=901:
+                              menu=page.locator('#hope-approved-menu nav>a').evaluate_all("es=>es.map(e=>[e.textContent.trim(),e.getBoundingClientRect().height,e.getAttribute('href')])")
+                              assert menu and any('HOPEブログ' in x[0] for x in menu)
+                              assert max(x[1] for x in menu)-min(x[1] for x in menu)<.2,(width,menu)
+                          if width<=900:
+                              details=page.locator('#hope-approved-header details')
+                              if details.count():
+                                  details.evaluate("e=>e.open=true")
+                                  hs=page.locator('#hope-approved-header details a').evaluate_all("es=>es.map(e=>[e.textContent.trim(),e.getBoundingClientRect().height])")
+                                  assert hs and max(x[1] for x in hs)-min(x[1] for x in hs)<.2,(width,hs)
+                      if width==1366:
+                          if name=='preview-new-20261210-about.html':
+                              rs=rects(page,'main>section'); assert abs(rs[1][1]-rs[2][1])<1
+                          if name=='preview-new-20261210-health.html':
+                              rs=rects(page,'main>section'); assert abs(rs[2][1]-rs[3][1])<1
+                              d=rects(page,'.diagram[data-refined-diagram="health"]')[0]; assert d[2]>=700,d
+                          if name=='preview-new-20261210-training.html':
+                              rs=rects(page,'main>section'); assert max(r[1] for r in rs[1:4])-min(r[1] for r in rs[1:4])<1
+                          if name=='preview-new-20261210-price.html':
+                              rs=rects(page,'main>section'); assert max(r[1] for r in rs[1:4])-min(r[1] for r in rs[1:4])<1
+                              offers=rects(page,'main>section:first-of-type>.offer'); assert len(offers)==2 and abs(offers[0][1]-offers[1][1])<1
+                          if name=='preview-new-20261210-trial.html':
+                              rs=rects(page,'main>section'); assert abs(rs[1][1]-rs[2][1])<1 and abs(rs[3][1]-rs[4][1])<1 and abs(rs[5][1]-rs[6][1])<1
+                          page.screenshot(path='mockup/'+name.replace('.html','')+'-1366.png',full_page=True,animations='disabled')
+                      print('PASS',name,width,'main',list(map(lambda x:round(x,1),mr)),flush=True)
+                      ctx.close()
+                  if width>=901:
+                      top=metrics['index.html']
+                      for name in files[1:-1]:
+                          assert abs(metrics[name][0]-top[0])<2 and abs(metrics[name][1]-top[1])<2,(width,name,metrics[name],top)
               browser.close()
           PY
           python3 check-layout.py
