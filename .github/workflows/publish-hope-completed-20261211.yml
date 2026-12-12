@@ -184,8 +184,12 @@ jobs:
           assert s.count(selector)==1
           out=s.replace(selector,fixed)
           assert out.replace(fixed,selector)==s
+          guard="""<script>if(matchMedia('(min-width:901px), (hover:hover) and (pointer:fine)').matches){const guard=document.createElement('style');guard.id='hope-v10-first-paint';guard.textContent='html>body{display:none!important}';document.head.append(guard)}</script>"""
+          assert out.count('</head>')==1
+          out=out.replace('</head>',guard+'</head>')
+          assert out.replace(guard,'').replace(fixed,selector)==s
           Path('revised/index.html').write_bytes(out.encode())
-          print('PASS only desktop media condition changed')
+          print('PASS only desktop selection and first paint guard changed')
           PY
           python3 prepare.py
           sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
@@ -202,11 +206,20 @@ jobs:
           reserve,mapurl,equi,health=json.loads(Path('links.json').read_text())
           with sync_playwright() as p:
               browser=p.chromium.launch(channel='chrome',headless=True,args=['--no-sandbox'])
+              for path,expected in [('source/index.html',True),('revised/index.html',False)]:
+                  pg=browser.new_page(viewport={'width':1366,'height':900})
+                  prefix=Path(path).read_text().split('<template id="hope-v10">')[0]
+                  pg.set_content(prefix,wait_until='domcontentloaded')
+                  assert pg.locator('body').is_visible()==expected,path
+                  print("INITIAL old body visible",path,expected,flush=True)
+                  pg.close()
               for width,mobile in [(390,True),(900,True),(900,False),(768,False),(640,False),(1024,False),(1366,False),(1920,False)]:
                   def openpage(path):
                       print('OPEN',width,path,flush=True)
                       pg=browser.new_page(is_mobile=mobile,has_touch=mobile,viewport={'width':width,'height':900},reduced_motion='reduce')
                       pg.on('request',lambda r:print('REQUEST',path,r.url[:160],flush=True) if r.is_navigation_request() else None)
+                      if not mobile and path!='v10.html':
+                          pg.add_init_script("""window.oldPaint=false;function inspectPaint(){if(document.body&&!document.getElementById('homePage')&&document.body.getClientRects().length)window.oldPaint=true;requestAnimationFrame(inspectPaint)}requestAnimationFrame(inspectPaint)""")
                       pg.on('framenavigated',lambda f:print("NAV",path,f.url[:140],flush=True) if f==pg.main_frame else None)
                       pg.on('pageerror',lambda e: print('PAGE ERROR',str(e)[:180]))
                       if path: pg.route('https://www.rakudadou.jp/宇部市/パーソナルジム/'.replace('宇部市/パーソナルジム/',__import__('urllib.parse',fromlist=['quote']).quote('宇部市/パーソナルジム/')),lambda r:r.fulfill(content_type='text/html; charset=utf-8',body=Path(path).read_bytes()))
@@ -229,7 +242,9 @@ jobs:
                           pg.wait_for_function("()=>[...document.images].filter(i=>i.src&&i.offsetWidth).every(i=>i.complete&&i.naturalWidth>0)",timeout=22000)
                           pg.wait_for_timeout(180)
                           if not mobile:
-                              assert pg.evaluate('document.documentElement.scrollWidth')<=width,(width,key,'overflow')
+                              assert not pg.evaluate('window.oldPaint'),('old frame',width)
+                          assert pg.locator('body').count()==1 and pg.locator('#homePage').count()==1
+                          assert pg.evaluate('document.documentElement.scrollWidth')<=width,(width,key,'overflow')
                           shots.append(pg.screenshot(full_page=True,animations='disabled'))
                       Path('mockup',str(width)+str(mobile)+key+'.png').write_bytes(shots[1])
                       diff=ImageChops.difference(*[Image.open(BytesIO(b)).convert('RGB') for b in shots]).getbbox()
