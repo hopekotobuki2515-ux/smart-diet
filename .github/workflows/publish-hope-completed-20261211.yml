@@ -101,12 +101,16 @@ jobs:
               raw=Path('source',f).read_text()
               doc=BeautifulSoup(raw,'html.parser')
               print('DATA',f,len(raw),[(a.get_text(strip=True)[:24],a.get('class')) for a in doc.select('a') if re.search('ブログ|体験トレーニングを予約',a.text) or a.get('href','').startswith('tel:') if a.has_attr('href')],flush=True)
-              if f in ['index.html',preview['about']] or 'つの柱' in raw:
-                  for m in re.finditer('つの柱|体験トレーニングを予約|ブログ.{0,18}</a>',raw):
-                      print('DETAIL',re.sub(r'\s+',' ',raw[m.start()-240:m.end()+400])[:660])
+              if f in ['index.html',preview['about'],preview['health'],preview['profile']]:
                   for st in doc.select('style'):
                       for x in re.findall(r'[^{}]+\{[^{}]*\}',st.text):
-                          if re.search('pillar|blog|nav a|menu a|tel|cta|phone|reserve',x,re.I):print('CSS',x.strip()[:440])
+                          if re.search('button|outline|offer|last-child|nav|aside|details|\.layout|diagram|figure|health|balance',x,re.I):print('RULE',x.strip()[:500])
+                  print('STRUCT',re.sub(r'data:[^"]{200,}',"DATA",str(doc.body))[:1350])
+              print('HEADS',[h.get_text(strip=True) for h in doc.select('h1,h2,h3')])
+              print('IMAGES',[(i.get('alt'),i.get('src','')[:90],i.get('style','')[:100]) for i in doc.select('img')][:20])
+              for m in list(re.finditer('柱|健康と生活|健康と暮らし|運動・栄養|栄養・運動',raw))[:4]:
+                  print('PART',re.sub(r'\s+',' ',raw[m.start()-150:m.end()+300]))
+              print('NAV',str(doc.select_one('nav'))[:930])
               if f=='index.html':Path('revised/index.html').write_bytes(original)
           print('PASS live comparison')
           PY
