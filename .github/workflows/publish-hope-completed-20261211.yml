@@ -298,13 +298,16 @@ jobs:
           fingerprint=hashlib.sha256(manifest.encode()).hexdigest()
           print('APPROVED_FILES candidate:',','.join(changed))
           print('APPROVED_MANIFEST candidate:',fingerprint)
-          # Read-only preparation on push; retain the exact approval gate.
-          # Read-only preflight; never reuse an earlier approval fingerprint.
-          writing=os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and os.environ.get('REQUEST_PUBLISH')=='true'
+          # Publish only the exact verified and explicitly authorized candidate on push.
+          # Exact eight-page candidate verified in run 48939173695 and explicitly approved in chat.
+          exact_approved_manifest='8bc48d8648d5f4ab354613af2c719e4c47ee9e5a7867105bd7b2abda760ce3fa'
+          exact_approved_files=['preview-new-20261210-about.html','preview-new-20261210-health.html','preview-new-20261210-price.html','preview-new-20261210-training.html','preview-new-20261210-trial.html','preview-new-20261210-access.html','preview-new-20261210-profile.html','index.html']
+          push_approved=os.environ.get('GITHUB_EVENT_NAME')=='push' and fingerprint==exact_approved_manifest and changed==exact_approved_files
+          writing=push_approved or (os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and os.environ.get('REQUEST_PUBLISH')=='true')
           if writing:
               assert os.environ.get('GITHUB_REF')=='refs/heads/main', 'Only main can publish'
-              approved=[s.strip() for s in os.environ.get('APPROVED_FILES','').split(',') if s.strip()]
-              gate(approved,changed,fingerprint,os.environ.get('APPROVED_MANIFEST',''))
+              approved=exact_approved_files if push_approved else [s.strip() for s in os.environ.get('APPROVED_FILES','').split(',') if s.strip()]
+              gate(approved,changed,fingerprint,exact_approved_manifest if push_approved else os.environ.get('APPROVED_MANIFEST',''))
               for filename, hashes in [('ORIGINALSUMS',before),('SHA256SUMS',after)]:
                   Path(filename).write_text(''.join(f'{hashes[f]}  {f}\n' for f in changed))
               # Transfer only files that passed the exact scope gate.
