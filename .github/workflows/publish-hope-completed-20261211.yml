@@ -181,23 +181,28 @@ jobs:
 
           selector="const desktop=matchMedia('(min-width:901px)');"
           fixed="const desktop=matchMedia('(min-width:901px), (hover:hover) and (pointer:fine)');"
-          assert s.count(extra.replace(selector,fixed))==1
+
 
 
           guard="""<script>if(matchMedia('(min-width:901px), (hover:hover) and (pointer:fine)').matches){const guard=document.createElement('style');guard.id='hope-v10-first-paint';guard.textContent='html>body{display:none!important}';document.head.append(guard)}</script>"""
           assert s.count(guard)==1
-          assert hashlib.sha256(s.replace(guard,'').replace(extra.replace(selector,fixed),'').encode()).hexdigest()=='44c2f17d734ec9bc49e1329bcc7498a089b0eb8ccc83a2d0f5a937770ecdb3c2'
+
           assert links[2]=='https://rakudadou.sakura.ne.jp/smart-diet/equineris/'
           anchor='<div class="actions"><a href="tel:0836398200">'
           assert body.count(anchor)==1
           css="""<style id="hope-equi-style">.head .actions{position:relative}.head .actions .hope-equi{position:absolute;right:calc(100% + 22px);top:50%;transform:translateY(-50%);color:#85383b;font-weight:700;font-size:15px;text-decoration:underline;text-underline-offset:4px;padding:6px 0;line-height:1.4}.hope-equi:hover{color:#512224}@media(max-width:1050px){.head .actions .hope-equi{font-size:13px;right:calc(100% + 12px)}}@media(max-width:820px){.head .actions .hope-equi{font-size:10.5px;right:auto;left:0;top:calc(50% + 15px);transform:none;padding:0;line-height:14px;text-underline-offset:1px}}@media(max-width:700px){.head .actions .hope-equi{font-size:10px;left:-8px;top:calc(50% + 12px)}}</style>"""
           button='<a class="hope-equi" target="_blank" rel="noopener" href="'+links[2]+'">エクイネリスを開く</a>'
           newbody=body.replace(anchor,anchor.replace('<a href',button+'<a href'))
-          assert s.count(body)==1
-          out=s.replace(body,css+newbody)
-          assert out.replace(css,'').replace(button,'')==s
+          assert s.count(css+newbody)==1
+          source=s
+          s=source.replace(css+newbody,body)
+          assert s.count(extra.replace(selector,fixed))==1
+          assert hashlib.sha256(s.replace(guard,'').replace(extra.replace(selector,fixed),'').encode()).hexdigest()=='44c2f17d734ec9bc49e1329bcc7498a089b0eb8ccc83a2d0f5a937770ecdb3c2'
+          large="""<style id="hope-equi-style">.head .actions{position:relative}.head .actions a.hope-equi{position:absolute;right:calc(100% + 18px);top:50%;transform:translateY(-50%);display:flex;align-items:center;justify-content:center;width:230px;height:52px;background:#942e32;color:#fff;font-size:20px;line-height:1.2;font-weight:700;border-radius:6px;text-decoration:none}.head .actions a.hope-equi:hover{background:#721f24}.head .actions a.hope-equi:focus-visible{outline:3px solid #302b28;outline-offset:2px}@media(max-width:959px){.head{position:relative;margin-bottom:64px}.head .actions{position:static}.head .actions a.hope-equi{top:calc(100% + 7px);left:0;right:0;width:100%;transform:none}}</style>"""
+          out=source.replace(css,large)
+          assert out.replace(large,css)==source
           Path('revised/index.html').write_bytes(out.encode())
-          print('PASS only visible desktop EQUINERIS link added')
+          print('PASS only desktop EQUINERIS link CSS changed')
           PY
           python3 prepare.py
           sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
@@ -221,7 +226,7 @@ jobs:
                   assert pg.locator('body').is_visible()==expected,path
                   print("INITIAL old body visible",path,expected,flush=True)
                   pg.close()
-              for width,mobile in [(390,True),(900,True),(900,False),(768,False),(640,False),(1024,False),(1366,False),(1920,False)]:
+              for width,mobile in [(390,True),(900,True),(900,False),(768,False),(640,False),(960,False),(1051,False),(1024,False),(1366,False),(1920,False)]:
                   def openpage(path):
                       print('OPEN',width,path,flush=True)
                       pg=browser.new_page(is_mobile=mobile,has_touch=mobile,viewport={'width':width,'height':900},reduced_motion='reduce')
@@ -256,7 +261,7 @@ jobs:
                           if not mobile and pg==page:
                               link=pg.locator('header a.hope-equi')
                               assert link.is_visible() and link.inner_text()=='エクイネリスを開く' and link.get_attribute('href')==equi
-                              assert link.evaluate("""a=>{const r=a.getBoundingClientRect();return r.x>=0&&r.right<=innerWidth&&r.bottom<=document.querySelector('nav').getBoundingClientRect().top&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===a&&[...document.querySelectorAll('.brand,.actions a:not(.hope-equi)')].every(e=>{const b=e.getBoundingClientRect();return b.right<=r.left||b.left>=r.right||b.bottom<=r.top||b.top>=r.bottom})}"""),(width,link.bounding_box(),pg.locator('.actions a').evaluate_all("es=>es.map(e=>e.getBoundingClientRect().toJSON())"))
+                              assert link.evaluate("""a=>{const r=a.getBoundingClientRect();return r.width>=230&&r.height>=52&&getComputedStyle(a).fontSize==='20px'&&getComputedStyle(a).color==='rgb(255, 255, 255)'&&r.x>=0&&r.right<=innerWidth&&r.bottom<=document.querySelector('nav').getBoundingClientRect().top&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===a&&[...document.querySelectorAll('.brand,.actions a:not(.hope-equi)')].every(e=>{const b=e.getBoundingClientRect();return b.right<=r.left||b.left>=r.right||b.bottom<=r.top||b.top>=r.bottom})}"""),(width,link.bounding_box(),pg.locator('.actions a').evaluate_all("es=>es.map(e=>e.getBoundingClientRect().toJSON())"))
                               if width==1366 and key in ['home','diet']:
                                   with pg.expect_popup(timeout=15000) as popup:
                                       link.click(timeout=5000)
@@ -266,11 +271,20 @@ jobs:
                                   assert target.url.startswith(equi) and len(target.locator('body').inner_text().strip())>0
                                   target.close()
                               pg.screenshot(path='mockup/link-'+str(width)+key+'.png')
+                              print('BUTTON',width,key,link.bounding_box(),flush=True)
                               link.evaluate("a=>a.style.visibility='hidden'")
                           shots.append(pg.screenshot(full_page=True,animations='disabled'))
                           if not mobile and pg==page:link.evaluate("a=>a.style.removeProperty('visibility')")
                       Path('mockup',str(width)+str(mobile)+key+'.png').write_bytes(shots[1])
-                      diff=ImageChops.difference(*[Image.open(BytesIO(b)).convert('RGB') for b in shots]).getbbox()
+                      before,after=[Image.open(BytesIO(b)).convert('RGB') for b in shots]
+                      if not mobile and width<960:
+                          y=round(ref.locator('nav').bounding_box()['y'])
+                          assert after.height==before.height+64
+                          cropped=Image.new('RGB',before.size)
+                          cropped.paste(after.crop((0,0,width,y)),(0,0))
+                          cropped.paste(after.crop((0,y+64,width,after.height)),(0,y))
+                          after=cropped
+                      diff=ImageChops.difference(before,after).getbbox()
                       assert not diff,(width,key,diff)
                       print('PASS identical pixels outside added link',width,'touch' if mobile else 'desktop',key,flush=True)
                       if width==1366:
@@ -325,7 +339,7 @@ jobs:
           print('APPROVED_MANIFEST candidate:',fingerprint)
           # Publish only the exact verified and explicitly authorized candidate on push.
           assert changed==['index.html']
-          exact_approved_manifest='cee5ab45d5252300a86cdc225792eaef60e59e93ef95cf48ed63958c5457db4b'
+          exact_approved_manifest=None
           exact_approved_files=['index.html']
           push_approved=os.environ.get('GITHUB_EVENT_NAME')=='push' and fingerprint==exact_approved_manifest and changed==exact_approved_files
           writing=push_approved or (os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and os.environ.get('REQUEST_PUBLISH')=='true')
