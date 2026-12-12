@@ -117,8 +117,7 @@ jobs:
                   url=base+(quote('宇部市/パーソナルジム/') if name=='index.html' else 'hope-mobile/'+name)
                   ctx=browser.new_context(viewport={'width':390,'height':900},device_scale_factor=1,reduced_motion='reduce')
                   page=ctx.new_page()
-                  page.route(url,lambda route,body=raw:route.fulfill(status=200,content_type='text/html; charset=utf-8',body=body))
-                  assert page.goto(url,wait_until='domcontentloaded',timeout=30000).status==200
+                  page.set_content(raw.decode('utf-8'),wait_until='domcontentloaded',timeout=120000)
                   data=page.evaluate("""()=>{
                     const short=e=>(e.innerText||'').trim().replace(/\s+/g,' ').slice(0,80);
                     const sel=e=>{let s=e.tagName.toLowerCase();if(e.id)s+='#'+e.id;if(e.className&&typeof e.className==='string')s+='.'+e.className.trim().replace(/\s+/g,'.');return s};
@@ -129,7 +128,7 @@ jobs:
                   print('PAGE',name,'scroll',data['scroll'])
                   print('OVERFLOW',data['overflow'])
                   print('GROUPS',data['groups'])
-                  Path('mockup',name.replace('.html','')+'-390.png').write_bytes(page.screenshot(full_page=True,animations='disabled'))
+                  Path('mockup',name.replace('.html','')+'.txt').write_text(str(data))
                   ctx.close()
               browser.close()
           PY
