@@ -325,7 +325,7 @@ jobs:
           print('APPROVED_MANIFEST candidate:',fingerprint)
           # Publish only the exact verified and explicitly authorized candidate on push.
           assert changed==['index.html']
-          exact_approved_manifest=None
+          exact_approved_manifest='cee5ab45d5252300a86cdc225792eaef60e59e93ef95cf48ed63958c5457db4b'
           exact_approved_files=['index.html']
           push_approved=os.environ.get('GITHUB_EVENT_NAME')=='push' and fingerprint==exact_approved_manifest and changed==exact_approved_files
           writing=push_approved or (os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and os.environ.get('REQUEST_PUBLISH')=='true')
