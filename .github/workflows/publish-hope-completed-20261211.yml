@@ -201,11 +201,12 @@ jobs:
               for width in (390,900,1024,1366,1920):
                   mobile=width<=900
                   def openpage(path):
+                      print('OPEN',width,path,flush=True)
                       pg=browser.new_page(viewport={'width':width,'height':900},reduced_motion='reduce')
                       pg.on('pageerror',lambda e: print('PAGE ERROR',str(e)[:180]))
                       if path: pg.route(base,lambda r:r.fulfill(content_type='text/html; charset=utf-8',body=Path(path).read_bytes()))
-                      assert pg.goto(base,wait_until='load',timeout=90000).status==200
-                      pg.evaluate('document.fonts.ready')
+                      assert pg.goto(base,wait_until='domcontentloaded',timeout=40000).status==200
+                      pg.wait_for_function("()=>document.fonts.status==='loaded'")
                       return pg
                   ref=openpage('source/index.html' if mobile else 'v10.html')
                   page=openpage(None if live else 'revised/index.html')
@@ -215,7 +216,9 @@ jobs:
                           if key!='home':
                               pg.locator('nav a[data-page="'+key+'"]').click()
                               pg.wait_for_selector('nav a.active[data-page="'+key+'"]')
-                          pg.evaluate("async()=>{await Promise.all([...document.images].filter(i=>i.src&&i.offsetWidth).map(i=>i.decode()))}")
+                          print("CHECK",width,key,pg.evaluate("()=>[...document.images].filter(i=>i.src&&i.offsetWidth&&!i.complete).map(i=>i.loading)"),flush=True)
+                          pg.evaluate("()=>{for(const i of document.images)if(i.src&&i.offsetWidth&&i.loading==='lazy')i.loading='eager'}")
+                          pg.wait_for_function("()=>[...document.images].filter(i=>i.src&&i.offsetWidth).every(i=>i.complete&&i.naturalWidth>0)",timeout=22000)
                           pg.wait_for_timeout(180)
                           if not mobile:
                               assert pg.evaluate('document.documentElement.scrollWidth')<=width,(width,key,'overflow')
