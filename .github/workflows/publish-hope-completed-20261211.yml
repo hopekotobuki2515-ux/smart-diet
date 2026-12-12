@@ -243,8 +243,8 @@ jobs:
                           pg.wait_for_timeout(180)
                           if not mobile:
                               assert not pg.evaluate('window.oldPaint'),('old frame',width)
-                          assert pg.locator('body').count()==1 and pg.locator('#homePage').count()==1
-                          assert pg.evaluate('document.documentElement.scrollWidth')<=width,(width,key,'overflow')
+                              assert pg.locator('body').count()==1 and pg.locator('#homePage').count()==1
+                              assert pg.evaluate('document.documentElement.scrollWidth')<=width,(width,key,'overflow')
                           shots.append(pg.screenshot(full_page=True,animations='disabled'))
                       Path('mockup',str(width)+str(mobile)+key+'.png').write_bytes(shots[1])
                       diff=ImageChops.difference(*[Image.open(BytesIO(b)).convert('RGB') for b in shots]).getbbox()
