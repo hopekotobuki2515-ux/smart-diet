@@ -122,16 +122,13 @@ jobs:
             body>.layout>main>section:has(>.icons.concerns)>.diagram svg{width:100%;height:auto;max-width:460px;display:block;margin:auto;}
           }
           </style>"""
-          # Inspect actual live source before selecting an exact edit.
-          for m in re.finditer(r'健康(?:を作る|をつくる|づくり|と身体づくり)|preview-new-20261210-health\.html',s):
-              print('LIVE HEALTH CONTEXT',repr(s[max(0,m.start()-100):min(len(s),m.end()+100)]),flush=True)
-          # Restore the existing full health-page name in the homepage menu only.
-          # Match only a health-page anchor with a short or unwanted exact label.
-          label_pattern=re.compile(r'(<a\b[^>]*\bhref=["\'][^"\']*preview-new-20261210-health\.html[^"\']*["\'][^>]*>)(\s*)(健康を作る|健康をつくる|健康づくり)(\s*)(</a>)')
-          matches=list(label_pattern.finditer(s))
-          print('HEALTH MENU exact matches:',[(m.group(3),m.group(1)[:200]) for m in matches])
-          assert matches,'No exact health-menu anchor matched; no speculative replacement'
-          labeled=label_pattern.sub(lambda m:m.group(1)+m.group(2)+'健康と身体づくり'+m.group(4)+m.group(5),s)
+          old_label='<a href="https://www.rakudadou.jp/hope-mobile/preview-new-20261210-health.html">健康づくり <span>›</span></a>'
+          new_label=old_label.replace('>健康づくり <','>健康と身体づくり <',1)
+          assert s.count(old_label)==1,'Exact confirmed menu anchor changed'
+          labeled=s.replace(old_label,new_label,1)
+          assert labeled.replace(new_label,old_label,1)==s
+          Path('label-only.html').write_text(labeled,encoding='utf-8')
+          print('PASS exact confirmed health menu label replaced; link and arrow retained')
           candidate=labeled.replace('</head>',style+'</head>',1)
           assert candidate.replace(style,'',1)==labeled
           assert BeautifulSoup(candidate,'html.parser').body==BeautifulSoup(labeled,'html.parser').body
@@ -157,7 +154,7 @@ jobs:
           from io import BytesIO
           import json
           url='https://www.rakudadou.jp/'+quote('宇部市/パーソナルジム/')
-          baseline=Path('baseline.html').read_bytes()
+          baseline=Path('label-only.html').read_bytes()
           revised=Path('revised/index.html').read_bytes()
           def shot(browser,width,raw,kind):
               ctx=browser.new_context(viewport={'width':width,'height':900},device_scale_factor=1,reduced_motion='reduce')
