@@ -190,7 +190,7 @@ jobs:
           assert links[2]=='https://rakudadou.sakura.ne.jp/smart-diet/equineris/'
           anchor='<div class="actions"><a href="tel:0836398200">'
           assert body.count(anchor)==1
-          css="""<style id="hope-equi-style">.head .actions{position:relative}.head .actions .hope-equi{position:absolute;right:calc(100% + 22px);top:50%;transform:translateY(-50%);color:#85383b;font-weight:700;font-size:15px;text-decoration:underline;text-underline-offset:4px;padding:6px 0;line-height:1.4}.hope-equi:hover{color:#512224}@media(max-width:1050px){.head .actions .hope-equi{font-size:13px;right:calc(100% + 12px)}}@media(max-width:820px){.head .actions .hope-equi{font-size:11px;right:auto;left:0;top:calc(50% + 11px);transform:none;padding:0;line-height:14px;text-underline-offset:1px}}@media(max-width:700px){.head .actions .hope-equi{font-size:10px;left:-8px;top:calc(50% + 9px)}}</style>"""
+          css="""<style id="hope-equi-style">.head .actions{position:relative}.head .actions .hope-equi{position:absolute;right:calc(100% + 22px);top:50%;transform:translateY(-50%);color:#85383b;font-weight:700;font-size:15px;text-decoration:underline;text-underline-offset:4px;padding:6px 0;line-height:1.4}.hope-equi:hover{color:#512224}@media(max-width:1050px){.head .actions .hope-equi{font-size:13px;right:calc(100% + 12px)}}@media(max-width:820px){.head .actions .hope-equi{font-size:10.5px;right:auto;left:0;top:calc(50% + 15px);transform:none;padding:0;line-height:14px;text-underline-offset:1px}}@media(max-width:700px){.head .actions .hope-equi{font-size:10px;left:-8px;top:calc(50% + 12px)}}</style>"""
           button='<a class="hope-equi" target="_blank" rel="noopener" href="'+links[2]+'">エクイネリスを開く</a>'
           newbody=body.replace(anchor,anchor.replace('<a href',button+'<a href'))
           assert s.count(body)==1
@@ -256,7 +256,7 @@ jobs:
                           if not mobile and pg==page:
                               link=pg.locator('header a.hope-equi')
                               assert link.is_visible() and link.inner_text()=='エクイネリスを開く' and link.get_attribute('href')==equi
-                              assert link.evaluate("""a=>{const r=a.getBoundingClientRect();return r.x>=0&&r.right<=innerWidth&&r.bottom<=document.querySelector('nav').getBoundingClientRect().top&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===a&&[...document.querySelectorAll('.brand,.actions a:not(.hope-equi)')].every(e=>{const b=e.getBoundingClientRect();return b.right<=r.left||b.left>=r.right||b.bottom<=r.top||b.top>=r.bottom})}"""),(width,link.bounding_box())
+                              assert link.evaluate("""a=>{const r=a.getBoundingClientRect();return r.x>=0&&r.right<=innerWidth&&r.bottom<=document.querySelector('nav').getBoundingClientRect().top&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===a&&[...document.querySelectorAll('.brand,.actions a:not(.hope-equi)')].every(e=>{const b=e.getBoundingClientRect();return b.right<=r.left||b.left>=r.right||b.bottom<=r.top||b.top>=r.bottom})}"""),(width,link.bounding_box(),pg.locator('.actions a').evaluate_all("es=>es.map(e=>e.getBoundingClientRect().toJSON())"))
                               if width==1366 and key in ['home','diet']:
                                   with pg.expect_popup(timeout=15000) as popup:
                                       link.click(timeout=5000)
