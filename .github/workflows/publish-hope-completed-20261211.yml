@@ -97,27 +97,44 @@ jobs:
                   Path('revised',p).write_bytes(raw)
           s=original.decode('utf-8')
           soup=BeautifulSoup(s,'html.parser')
-          for f in ['index.html']+[preview[k] for k in keys if k!='home']:
-              raw=Path('source',f).read_text()
-              doc=BeautifulSoup(raw,'html.parser')
-              print('DATA',f,len(raw),[(a.get_text(strip=True)[:24],a.get('class')) for a in doc.select('a') if re.search('ブログ|体験トレーニングを予約',a.text) or a.get('href','').startswith('tel:') if a.has_attr('href')],flush=True)
-              for d in doc.select('.diagram'): print('FIG',str(d)[:3000])
-              if f=='index.html':
-                  for st in doc.select('template style'):
-                      print('SHADOW', [x for x in re.findall(r'[^{}]+\{[^{}]*\}',st.string or '') if re.search('nav|aside|child|menu|contact',x)][:25])
-                  for st in doc.select('head style'):
-                      print('GRID',[x for x in re.findall(r'[^{}]+\{[^{}]*\}',st.string or '') if 'concerns' in x])
-              if f==preview['about']:print('MENU',doc.header,doc.nav)
-              if f=='index.html':Path('revised/index.html').write_bytes(original)
-          print('PASS live comparison')
+          Path('revised/index.html').write_bytes(original)
+          print('PASS live source equals public source; read-only audit candidate is byte-identical')
           PY
           python3 prepare.py
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
+          python3 -m pip install --quiet playwright
           mkdir -p mockup
-          echo 'Live source audit only' > mockup/audit.txt
           cat > check-layout.py <<'PY'
-          print('Read-only inspection')
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import quote
+          base='https://www.rakudadou.jp/'
+          pages=['index.html','preview-new-20261210-about.html','preview-new-20261210-health.html','preview-new-20261210-price.html','preview-new-20261210-training.html','preview-new-20261210-trial.html','preview-new-20261210-access.html']
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel='chrome',headless=True,args=['--no-sandbox'])
+              for name in pages:
+                  raw=Path('source',name).read_bytes()
+                  url=base+(quote('宇部市/パーソナルジム/') if name=='index.html' else 'hope-mobile/'+name)
+                  ctx=browser.new_context(viewport={'width':390,'height':900},device_scale_factor=1,reduced_motion='reduce')
+                  page=ctx.new_page()
+                  page.route(url,lambda route,body=raw:route.fulfill(status=200,content_type='text/html; charset=utf-8',body=body))
+                  assert page.goto(url,wait_until='domcontentloaded',timeout=30000).status==200
+                  data=page.evaluate("""()=>{
+                    const short=e=>(e.innerText||'').trim().replace(/\s+/g,' ').slice(0,80);
+                    const sel=e=>{let s=e.tagName.toLowerCase();if(e.id)s+='#'+e.id;if(e.className&&typeof e.className==='string')s+='.'+e.className.trim().replace(/\s+/g,'.');return s};
+                    const overflow=[...document.querySelectorAll('main *')].filter(e=>e.children.length>1&&e.scrollWidth>e.clientWidth+4).map(e=>{const c=getComputedStyle(e);return [sel(e),e.children.length,e.clientWidth,e.scrollWidth,c.display,c.overflowX,c.scrollSnapType,short(e)]}).slice(0,30);
+                    const groups=[...document.querySelectorAll('main section,main section>*')].filter(e=>e.children.length>1&&e.children.length<10).map(e=>{const c=getComputedStyle(e),r=e.getBoundingClientRect();return [sel(e),e.children.length,Math.round(r.width),c.display,c.flexDirection,c.gridTemplateColumns,c.overflowX,c.scrollSnapType,[...e.children].map(x=>[sel(x),Math.round(x.getBoundingClientRect().width),short(x).slice(0,35)])]}).slice(0,55);
+                    return {scroll:document.documentElement.scrollWidth,overflow,groups};
+                  }""")
+                  print('PAGE',name,'scroll',data['scroll'])
+                  print('OVERFLOW',data['overflow'])
+                  print('GROUPS',data['groups'])
+                  Path('mockup',name.replace('.html','')+'-390.png').write_bytes(page.screenshot(full_page=True,animations='disabled'))
+                  ctx.close()
+              browser.close()
           PY
           python3 check-layout.py
+          
           # A write requires a separately approved
           # exact file set and fingerprint of all original and candidate HTML bytes.
           python3 - <<'GATE'
