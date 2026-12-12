@@ -243,6 +243,8 @@ jobs:
                       pg.wait_for_function("()=>document.fonts.status==='loaded'")
                       return pg
                   ref=openpage('source/index.html' if mobile else 'v10.html')
+                  if not mobile and width<960:
+                      ref.locator('.head').evaluate("e=>e.style.marginBottom='64px'")
                   page=openpage(None if live else 'revised/index.html')
                   for key in (['home'] if mobile or width!=1366 else ['home','about','training','diet','trial','price','access']):
                       shots=[]
@@ -278,12 +280,8 @@ jobs:
                       Path('mockup',str(width)+str(mobile)+key+'.png').write_bytes(shots[1])
                       before,after=[Image.open(BytesIO(b)).convert('RGB') for b in shots]
                       if not mobile and width<960:
-                          y=round(ref.locator('nav').bounding_box()['y'])
-                          assert after.height==before.height+64
-                          cropped=Image.new('RGB',before.size)
-                          cropped.paste(after.crop((0,0,width,y)),(0,0))
-                          cropped.paste(after.crop((0,y+64,width,after.height)),(0,y))
-                          after=cropped
+                          assert page.locator('nav').bounding_box()==ref.locator('nav').bounding_box()
+                          assert page.locator('main').bounding_box()==ref.locator('main').bounding_box()
                       diff=ImageChops.difference(before,after).getbbox()
                       assert not diff,(width,key,diff)
                       print('PASS identical pixels outside added link',width,'touch' if mobile else 'desktop',key,flush=True)
