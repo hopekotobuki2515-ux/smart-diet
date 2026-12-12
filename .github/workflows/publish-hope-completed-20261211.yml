@@ -163,7 +163,7 @@ jobs:
            body[data-hope-page="trial"]>.layout>main>section:first-of-type>.offer{width:100%;margin:0}
           
            body[data-hope-page="access"]>.layout>main{grid-template-columns:minmax(0,1fr)}
-           body[data-hope-page="profile"] main{box-sizing:border-box;width:75%;max-width:none;margin:0 0 0 25%;padding:0 36px 18px 0}
+           body[data-hope-page="profile"] main{box-sizing:border-box;width:min(75vw,1200px);max-width:none;margin:0 0 0 max(25vw,calc((100vw - 1600px)/2 + 400px));padding:0 36px 18px 0}
            body[data-hope-page="profile"] main>a.back,body[data-hope-page="profile"] main>article,body[data-hope-page="profile"] main>footer{box-sizing:border-box;width:100%;max-width:none;margin-left:0;margin-right:0}
           }
           </style>'''
@@ -205,18 +205,18 @@ jobs:
                       before=html(name,'source'); after=html(name,'revised')
                       page.set_content(before,wait_until='domcontentloaded',timeout=120000)
                       page.evaluate("()=>document.fonts.ready")
-                      old_main=rects(page,'main>section,main>footer,main>article,main>a.back')
-                      old_text=page.locator('main').inner_text()
-                      old_links=page.locator('main a[href]').evaluate_all("es=>es.map(e=>e.getAttribute('href'))")
+                      old_main=rects(page,'body>.layout>main>section,body>.layout>main>footer,body>main>article,body>main>a.back,body>main>footer')
+                      old_text=page.locator('body>.layout>main,body>main').inner_text()
+                      old_links=page.locator('body>.layout>main a[href],body>main a[href]').evaluate_all("es=>es.map(e=>e.getAttribute('href'))")
                       page.set_content(after,wait_until='domcontentloaded',timeout=120000)
                       page.evaluate("()=>document.fonts.ready")
-                      assert page.locator('main').inner_text()==old_text,(name,width,'text changed')
-                      assert page.locator('main a[href]').evaluate_all("es=>es.map(e=>e.getAttribute('href'))")==old_links,(name,width,'links changed')
+                      assert page.locator('body>.layout>main,body>main').inner_text()==old_text,(name,width,'text changed')
+                      assert page.locator('body>.layout>main a[href],body>main a[href]').evaluate_all("es=>es.map(e=>e.getAttribute('href'))")==old_links,(name,width,'links changed')
                       assert page.evaluate("()=>document.documentElement.scrollWidth")<=width+1,(name,width,'horizontal overflow')
-                      new_main=rects(page,'main>section,main>footer,main>article,main>a.back')
+                      new_main=rects(page,'body>.layout>main>section,body>.layout>main>footer,body>main>article,body>main>a.back,body>main>footer')
                       if width<=900 and name!='index.html':
                           assert old_main==new_main,(name,width,'mobile content geometry changed',old_main,new_main)
-                      mr=page.locator('main').evaluate("e=>{const r=e.getBoundingClientRect();return [r.x,r.width,r.height]}")
+                      mr=page.locator('body>.layout>main,body>main').evaluate("e=>{const r=e.getBoundingClientRect();return [r.x,r.width,r.height]}")
                       metrics[name]=mr
                       if width>=901:
                           if name!='preview-new-20261210-profile.html':
@@ -239,17 +239,17 @@ jobs:
                                   assert hs and max(x[1] for x in hs)-min(x[1] for x in hs)<.2,(width,hs)
                       if width==1366:
                           if name=='preview-new-20261210-about.html':
-                              rs=rects(page,'main>section'); assert abs(rs[1][1]-rs[2][1])<1
+                              rs=rects(page,'body>.layout>main>section'); assert abs(rs[1][1]-rs[2][1])<1
                           if name=='preview-new-20261210-health.html':
-                              rs=rects(page,'main>section'); assert abs(rs[2][1]-rs[3][1])<1
+                              rs=rects(page,'body>.layout>main>section'); assert abs(rs[2][1]-rs[3][1])<1
                               d=rects(page,'.diagram[data-refined-diagram="health"]')[0]; assert d[2]>=700,d
                           if name=='preview-new-20261210-training.html':
-                              rs=rects(page,'main>section'); assert max(r[1] for r in rs[1:4])-min(r[1] for r in rs[1:4])<1
+                              rs=rects(page,'body>.layout>main>section'); assert max(r[1] for r in rs[1:4])-min(r[1] for r in rs[1:4])<1
                           if name=='preview-new-20261210-price.html':
-                              rs=rects(page,'main>section'); assert max(r[1] for r in rs[1:4])-min(r[1] for r in rs[1:4])<1
-                              offers=rects(page,'main>section:first-of-type>.offer'); assert len(offers)==2 and abs(offers[0][1]-offers[1][1])<1
+                              rs=rects(page,'body>.layout>main>section'); assert max(r[1] for r in rs[1:4])-min(r[1] for r in rs[1:4])<1
+                              offers=rects(page,'body>.layout>main>section:first-of-type>.offer'); assert len(offers)==2 and abs(offers[0][1]-offers[1][1])<1
                           if name=='preview-new-20261210-trial.html':
-                              rs=rects(page,'main>section'); assert abs(rs[1][1]-rs[2][1])<1 and abs(rs[3][1]-rs[4][1])<1 and abs(rs[5][1]-rs[6][1])<1
+                              rs=rects(page,'body>.layout>main>section'); assert abs(rs[1][1]-rs[2][1])<1 and abs(rs[3][1]-rs[4][1])<1 and abs(rs[5][1]-rs[6][1])<1
                           page.screenshot(path='mockup/'+name.replace('.html','')+'-1366.png',full_page=True,animations='disabled')
                       print('PASS',name,width,'main',list(map(lambda x:round(x,1),mr)),flush=True)
                       ctx.close()
