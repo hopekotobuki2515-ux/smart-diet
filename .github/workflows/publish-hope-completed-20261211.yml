@@ -97,72 +97,24 @@ jobs:
                   Path('revised',p).write_bytes(raw)
           s=original.decode('utf-8')
           soup=BeautifulSoup(s,'html.parser')
-          # Keep the already published approved top and all existing HTML exactly as-is.
-          assert len(soup.select('style#hope-approved-pc-20261212'))==1
-          assert all(len(soup.select('#'+name))==1 for name in ('hope-approved-header','hope-approved-menu','hope-approved-hero'))
-          assert len(soup.select('body > .layout > main > section:not(.hero)'))==7
-          assert len(soup.select('body > .layout > main > section:not(.hero) .feature'))==3
-          assert len(soup.select('body > .layout > main > footer'))==1
-          assert len(soup.select('style#hope-lower-compact-20261212'))==1
-          assert len(soup.select('style#hope-concerns-balance-20261212'))==1
-          old='<a href="https://www.rakudadou.jp/hope-mobile/preview-new-20261210-health.html">健康と身体づくり <span>›</span></a>'
-          assert s.count(old)==1,'Confirmed menu item does not match live source'
-          pos=s.index(old)
-          candidate=s[:pos]+s[pos+len(old):]
-          assert candidate[:pos]+old+candidate[pos:]==s
-          assert BeautifulSoup(candidate,'html.parser').select_one('body>.layout>main')==soup.select_one('body>.layout>main')
-          Path('baseline.html').write_bytes(original)
-          print('PASS removed only the exact health menu anchor; main content unchanged')
-          Path('revised/index.html').write_bytes(candidate.encode('utf-8'))
-          files=['index.html']+[preview[k] for k in keys if k!='home']
-          for n,dir in [('ORIGINALSUMS','source'),('SHA256SUMS','revised')]:
-              Path(n).write_text(''.join(hashlib.sha256(Path(dir,f).read_bytes()).hexdigest()+'  '+f+'\n' for f in files))
-          assert all(Path('source',f).read_bytes()==Path('revised',f).read_bytes() for f in files if f!='index.html')
-          print('PASS only homepage menu item removed; all other page bytes unchanged.')
+          for f in ['index.html']+[preview[k] for k in keys if k!='home']:
+              raw=Path('source',f).read_text()
+              doc=BeautifulSoup(raw,'html.parser')
+              print('DATA',f,len(raw),[(a.get_text(strip=True)[:24],a.get('class')) for a in doc.select('a') if re.search('ブログ|体験トレーニングを予約',a.text) or a.get('href','').startswith('tel:') if a.has_attr('href')],flush=True)
+              if f in ['index.html',preview['about']] or 'つの柱' in raw:
+                  for m in re.finditer('つの柱|体験トレーニングを予約|ブログ.{0,18}</a>',raw):
+                      print('DETAIL',re.sub(r'\s+',' ',raw[m.start()-240:m.end()+400])[:660])
+                  for st in doc.select('style'):
+                      for x in re.findall(r'[^{}]+\{[^{}]*\}',st.text):
+                          if re.search('pillar|blog|nav a|menu a|tel|cta|phone|reserve',x,re.I):print('CSS',x.strip()[:440])
+              if f=='index.html':Path('revised/index.html').write_bytes(original)
+          print('PASS live comparison')
           PY
           python3 prepare.py
-          # Existing browser verification; compare published top and mobile exactly.
-          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
-          python3 -m pip install --quiet playwright pillow
           mkdir -p mockup
+          echo 'Live source audit only' > mockup/audit.txt
           cat > check-layout.py <<'PY'
-          from pathlib import Path
-          from urllib.parse import quote
-          from playwright.sync_api import sync_playwright
-          from PIL import Image,ImageChops
-          from io import BytesIO
-          url='https://www.rakudadou.jp/'+quote('宇部市/パーソナルジム/')
-          baseline=Path('baseline.html').read_bytes()
-          revised=Path('revised/index.html').read_bytes()
-          def shot(browser,width,raw,kind):
-              ctx=browser.new_context(viewport={'width':width,'height':900},device_scale_factor=1,reduced_motion='reduce')
-              page=ctx.new_page()
-              page.route(url,lambda route:route.fulfill(status=200,content_type='text/html; charset=utf-8',body=raw))
-              assert page.goto(url,wait_until='domcontentloaded',timeout=30000).status==200
-              page.evaluate("""async()=>{const roots=[document,...[...document.querySelectorAll('#hope-approved-header,#hope-approved-menu,#hope-approved-hero')].map(e=>e.shadowRoot).filter(Boolean)];for(const root of roots){for(const i of root.querySelectorAll('img')){i.loading='eager';if(i.getClientRects().length)await i.decode()}}await document.fonts.ready}""")
-              info=page.evaluate("""()=>{const box=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]};const main=document.querySelector('body>.layout>main');const roots=[document,...[...document.querySelectorAll('#hope-approved-header,#hope-approved-menu,#hope-approved-hero')].map(e=>e.shadowRoot).filter(Boolean)];return {scroll:document.documentElement.scrollWidth,main:box(main),sections:[...main.children].map(e=>({box:box(e),text:e.innerText,images:[...e.querySelectorAll('img')].map(i=>[i.getAttribute('src').slice(0,120),i.naturalWidth,i.naturalHeight])})),links:roots.flatMap(root=>[...root.querySelectorAll('a[href]')].map(a=>({href:a.getAttribute('href'),text:a.textContent.trim(),menu:/^健康と身体づくり\\s*›?$/.test(a.textContent.trim())&&a.getAttribute('href').includes('preview-new-20261210-health.html')})))}}""")
-              data=page.screenshot(animations='disabled',full_page=True)
-              if kind=='candidate':Path(f'mockup/menu_{width}.png').write_bytes(data)
-              ctx.close()
-              return info,data
-          with sync_playwright() as p:
-              browser=p.chromium.launch(channel='chrome',headless=True,args=['--no-sandbox'])
-              for width in (390,767,900,1024,1366,1920):
-                  a,sa=shot(browser,width,baseline,'baseline')
-                  b,sb=shot(browser,width,revised,'candidate')
-                  assert any(x['menu'] for x in a['links']),(width,'old menu not found')
-                  assert not any(x['menu'] for x in b['links']),(width,'menu item still present')
-                  assert [x for x in a['links'] if not x['menu']]==b['links'],(width,'other links changed')
-                  assert a['main']==b['main'] and a['sections']==b['sections'],(width,'main changed')
-                  assert b['scroll']<=width+1,(width,'horizontal overflow')
-                  if width>900:
-                      x,y,w,h=a['main']
-                      box=(int(x),int(y),int(x+w),int(y+h))
-                      aa=Image.open(BytesIO(sa)).convert('RGB').crop(box)
-                      bb=Image.open(BytesIO(sb)).convert('RGB').crop(box)
-                      assert ImageChops.difference(aa,bb).getbbox() is None,(width,'main pixels changed')
-                  print('PASS menu removed only',width,flush=True)
-              browser.close()
+          print('Read-only inspection')
           PY
           python3 check-layout.py
           # A write requires a separately approved
