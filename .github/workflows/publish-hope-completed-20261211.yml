@@ -161,10 +161,11 @@ jobs:
                   geom=target.evaluate("""e=>{const rect=x=>{const r=x.getBoundingClientRect();return [r.x,r.y,r.width,r.height]};return [...e.querySelectorAll(':scope > h2,:scope > h3,:scope > .icons.concerns,:scope > .diagram')].map(x=>[x.tagName,x.className,rect(x)])}""")
                   print('CONCERNS',width,kind,json.dumps(geom,ensure_ascii=False),flush=True)
                   if kind=='candidate':
-                      boxes={tag if tag in ('H2','H3') else cls:box for tag,cls,box in geom}
+                      boxes={tag if tag in ('H2','H3') else ('diagram' if tag=='svg' else cls):box for tag,cls,box in geom}
                       left=boxes['icons concerns'];right=boxes['diagram']
                       assert abs(left[2]-right[2])<1 and abs(left[1]-right[1])<1 and abs(left[3]-right[3])<1,(width,'panels unbalanced',boxes)
                       target.screenshot(path=f'mockup/concerns_{width}.png',animations='disabled')
+                      page.evaluate('window.scrollTo(0,0)')
               data=page.screenshot(animations='disabled',full_page=True)
               if kind=='candidate' and width in (1024,1366,1920):Path(f'mockup/pc_{width}_full.png').write_bytes(data)
               ctx.close()
