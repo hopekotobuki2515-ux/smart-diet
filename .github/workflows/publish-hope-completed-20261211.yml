@@ -117,7 +117,7 @@ jobs:
           extra='''<template id="hope-v10">'''+style+body+'''</template><script>
           (()=>{
           const desktop=matchMedia('(min-width:901px)');
-          desktop.addEventListener('change',()=>location.reload());
+          const initial=desktop.matches;desktop.addEventListener('change',()=>setTimeout(()=>{if(desktop.matches!==initial)location.reload()},250));
           if(!desktop.matches)return;
           const t=document.getElementById('hope-v10');
           document.head.querySelectorAll('style,link[rel=stylesheet]').forEach(e=>e.remove());
@@ -177,6 +177,8 @@ jobs:
           })();
           </script>'''
           s=original.decode()
+          for sc in BeautifulSoup(original,'html.parser').select('script'):
+              print("ORIGINAL_SCRIPT",str(sc)[:115],re.findall(r'.{0,45}(?:location|reload|setTimeout).{0,80}',str(sc))[:6])
           assert s.count('</body>')==1
           out=s.replace('</body>',extra+'</body>')
           assert out.replace(extra,'')==s
@@ -203,12 +205,14 @@ jobs:
                   def openpage(path):
                       print('OPEN',width,path,flush=True)
                       pg=browser.new_page(viewport={'width':width,'height':900},reduced_motion='reduce')
+                      pg.on('request',lambda r:print('REQUEST',path,r.url[:160],flush=True) if r.is_navigation_request() else None)
                       pg.on('framenavigated',lambda f:print("NAV",path,f.url[:140],flush=True) if f==pg.main_frame else None)
                       pg.on('pageerror',lambda e: print('PAGE ERROR',str(e)[:180]))
                       if path: pg.route('https://www.rakudadou.jp/宇部市/パーソナルジム/'.replace('宇部市/パーソナルジム/',__import__('urllib.parse',fromlist=['quote']).quote('宇部市/パーソナルジム/')),lambda r:r.fulfill(content_type='text/html; charset=utf-8',body=Path(path).read_bytes()))
                       if path: pg.route(base,lambda r:r.fulfill(content_type='text/html; charset=utf-8',body=Path(path).read_bytes()))
                       assert pg.goto(base,wait_until='load',timeout=40000).status==200
-                      pg.wait_for_timeout(700)
+                      if not mobile: pg.evaluate("document.querySelector('#toggleSlider').click()")
+                      pg.wait_for_timeout(300)
                       pg.wait_for_function("()=>document.fonts.status==='loaded'")
                       return pg
                   ref=openpage('source/index.html' if mobile else 'v10.html')
