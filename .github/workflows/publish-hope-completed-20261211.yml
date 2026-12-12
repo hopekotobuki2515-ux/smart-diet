@@ -122,6 +122,9 @@ jobs:
             body>.layout>main>section:has(>.icons.concerns)>.diagram svg{width:100%;height:auto;max-width:460px;display:block;margin:auto;}
           }
           </style>"""
+          # Inspect actual live source before selecting an exact edit.
+          for m in re.finditer(r'健康(?:を作る|をつくる|づくり|と身体づくり)|preview-new-20261210-health\.html',s):
+              print('LIVE HEALTH CONTEXT',repr(s[max(0,m.start()-100):min(len(s),m.end()+100)]),flush=True)
           # Restore the existing full health-page name in the homepage menu only.
           # Match only a health-page anchor with a short or unwanted exact label.
           label_pattern=re.compile(r'(<a\b[^>]*\bhref=["\'][^"\']*preview-new-20261210-health\.html[^"\']*["\'][^>]*>)(\s*)(健康を作る|健康をつくる|健康づくり)(\s*)(</a>)')
