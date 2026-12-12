@@ -30,6 +30,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/hope
       - name: Publish the completed responsive pages using existing Sakura connection
         env:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
@@ -43,6 +47,7 @@ jobs:
           test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
           test "$SAKURA_USER" = rakudadou
           cd "$RUNNER_TEMP"
+          cp "$GITHUB_WORKSPACE/.github/hope/HOPE_PC_final_preview_v10.html" v10.html
           umask 077
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
           ssh-keygen -y -f hope_key | ssh-keygen -E sha256 -lf - | awk '{print "Deployment key fingerprint:", $2}'
@@ -95,14 +100,198 @@ jobs:
                   assert len(soup.select('[data-price-plan-icon]'))==3,'Price icons not deployed'
               if k!='home':
                   Path('revised',p).write_bytes(raw)
-          print("SOURCE",hashlib.sha256(original).hexdigest())
-          for name in ['index.html',preview['trial'],preview['access'],preview['diet'] if 'diet' in preview else preview['health']]:
-              soup=BeautifulSoup(Path('source',name).read_bytes(),'html.parser')
-              print("LINKS",name,list(dict.fromkeys((a.get_text(' ',strip=True)[:40],a.get('href') or a.get('src')) for a in soup.select('a[href],iframe[src]') if not (a.get('href') or a.get('src')).startswith('data:')) )[:45])
-              if name=='index.html':print("BREAKPOINTS",set(re.findall(r'@media[^{]+',str(soup))));print("HEAD",str(soup.head)[:250])
+          assert hashlib.sha256(original).hexdigest()=='44c2f17d734ec9bc49e1329bcc7498a089b0eb8ccc83a2d0f5a937770ecdb3c2'
+          v=Path('v10.html').read_bytes()
+          assert hashlib.sha256(v).hexdigest()=='f31dcb195f9aa5c8710c3f46054f1ed194cff832bc5063fa77a928720ff2ad48'
+          v=v.decode()
+          import json
+          def link(key,label):
+              soup=BeautifulSoup(Path('source',preview[key]).read_bytes(),'html.parser')
+              return next(a['href'] for a in soup.select('a[href]') if label in a.get_text(strip=True))
+          links=[link('trial','Webで体験'),link('access','Googleマップ'),link('health','エクイネリス'),folder+preview['health']]
+          assert all(x.startswith('https://') for x in links)
+          Path('links.json').write_text(json.dumps(links))
+          style=v[v.index('<style>'):v.index('</head>')]
+          body=v.split('<body>')[1].split('<script>')[0]
+          script=v.split('<script>')[1].split('</script>')[0]
+          extra='''<template id="hope-v10">'''+style+body+'''</template><script>
+          (()=>{
+          const desktop=matchMedia('(min-width:901px)');
+          desktop.addEventListener('change',()=>location.reload());
+          if(!desktop.matches)return;
+          const t=document.getElementById('hope-v10');
+          document.head.querySelectorAll('style,link[rel=stylesheet]').forEach(e=>e.remove());
+          document.body.replaceWith(document.createElement("body"));
+          document.body.append(t.content);
+          document.documentElement.lang="ja";
+          '''+script+'''
+          const [reserve,map,equi,health]='''+json.dumps(links)+''';
+          const phone="tel:0836398200",blog=document.querySelector("nav a[target]").href;
+          const layer=document.createElement("div");
+          layer.style.cssText="position:absolute;left:0;top:0;width:100%;height:0;z-index:2";
+          document.body.append(layer);
+          function areas(){
+          layer.replaceChildren();
+          function add(img,x,y,w,h,url,label){
+          const r=img.getBoundingClientRect();
+          const a=document.createElement('a');a.href=url;a.setAttribute('aria-label',label);
+          a.style.cssText="position:absolute;display:block;left:"+(r.left+scrollX+r.width*x/360)+"px;top:"+(r.top+scrollY+r.width*y/360)+"px;width:"+r.width*w/360+"px;height:"+r.width*h/360+"px";
+          if(url===blog||url===map||url===equi){a.target="_blank";a.rel="noopener"}
+          layer.append(a);
+          }
+          const key=location.hash.slice(1),m=document.querySelector('#mock');
+          if(!document.querySelector('#homePage').classList.contains('hidden')){
+          const [a,b,c]=document.querySelectorAll('#homePage img.mock');
+          add(a,27,116,92,25,'#trial','体験トレーニングを予約する');
+          add(a,26,346,60,23,'#trial','体験のご案内');
+          ['#about','#training',health].forEach((url,i)=>add(b,28+103*i,70,99,144,url,['HOPEについて','トレーニング','健康と身体づくり'][i]));
+          add(b,16,280,328,127,'#price','通い方の詳細');
+          add(c,20,33,143,70,'#access','アクセスの詳細');
+          add(c,212,82,100,22,phone,'電話');
+          return;
+          }
+          const img=key==='training'?document.querySelector('#trainingPage>img.mock'):m;
+          if(!img.naturalWidth)return;
+          const H=360*img.naturalHeight/img.naturalWidth;
+          if(key==='access'){
+          add(img,40,118,284,29,phone,'電話');
+          add(img,20,298,320,94,map,'Googleマップ');
+          }
+          if(key==='diet')add(img,9,145,340,91,equi,'エクイネリスを開く');
+          if(key==='trial'){
+          add(img,9,458,165,36,phone,'電話');
+          add(img,181,458,167,36,reserve,'Webで体験を申し込む');
+          }else{
+          add(img,178,H-94,170,22,phone,'電話');
+          add(img,175,H-72,175,27,'#trial','体験予約');
+          }
+          const rows=key==='trial'?[[190,222,267,344],[190,253,308,345],[190,234,280]]:key==='training'?[[182,213,267,312,350],[182,226,267,304,350]]:[[186,216,267,344],[186,231,273,305,349]];
+          const targets=['#home','#about','#training','#diet','#trial','#price','#access',blog];
+          const labels=['ホーム','HOPEについて','トレーニング内容','ダイエット','体験のご案内','料金案内','アクセス','HOPEブログ'];
+          let j=0;
+          rows.forEach((xs,i)=>xs.slice(1).forEach((x,k)=>{add(img,xs[k],H-(key==='trial'?33:30)+i*10,x-xs[k],10,targets[j],labels[j]);j++}));
+          }
+          new ResizeObserver(areas).observe(document.querySelector('main'));
+          addEventListener('hashchange',areas);addEventListener('resize',areas);
+          document.addEventListener('load',areas,true);areas();
+          })();
+          </script>'''
+          s=original.decode()
+          assert s.count('</body>')==1
+          out=s.replace('</body>',extra+'</body>')
+          assert out.replace(extra,'')==s
+          Path('revised/index.html').write_bytes(out.encode())
+          print('PASS v10 source integrity and existing HTML preservation')
           PY
+          python3 prepare.py
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
+          python3 -m pip install --quiet playwright pillow
           mkdir -p mockup
-          python3 prepare.py | tee mockup/source-check.txt
+          cat > check-layout.py <<'PY'
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          from PIL import Image,ImageChops
+          from io import BytesIO
+          import sys,json
+          live='--live' in sys.argv
+          base='https://www.rakudadou.jp/'
+          reserve,mapurl,equi,health=json.loads(Path('links.json').read_text())
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel='chrome',headless=True,args=['--no-sandbox'])
+              for width in (390,900,1024,1366,1920):
+                  mobile=width<=900
+                  def openpage(path):
+                      pg=browser.new_page(viewport={'width':width,'height':900},reduced_motion='reduce')
+                      pg.on('pageerror',lambda e: print('PAGE ERROR',str(e)[:180]))
+                      if path: pg.route(base,lambda r:r.fulfill(content_type='text/html; charset=utf-8',body=Path(path).read_bytes()))
+                      assert pg.goto(base,wait_until='load',timeout=90000).status==200
+                      pg.evaluate('document.fonts.ready')
+                      return pg
+                  ref=openpage('source/index.html' if mobile else 'v10.html')
+                  page=openpage(None if live else 'revised/index.html')
+                  for key in (['home'] if mobile or width!=1366 else ['home','about','training','diet','trial','price','access']):
+                      shots=[]
+                      for pg in (ref,page):
+                          if key!='home':
+                              pg.locator('nav a[data-page="'+key+'"]').click()
+                              pg.wait_for_selector('nav a.active[data-page="'+key+'"]')
+                          pg.evaluate("async()=>{await Promise.all([...document.images].filter(i=>i.src&&i.offsetWidth).map(i=>i.decode()))}")
+                          pg.wait_for_timeout(180)
+                          if not mobile:
+                              assert pg.evaluate('document.documentElement.scrollWidth')<=width,(width,key,'overflow')
+                          shots.append(pg.screenshot(full_page=True,animations='disabled'))
+                      Path('mockup',str(width)+key+'.png').write_bytes(shots[1])
+                      diff=ImageChops.difference(*[Image.open(BytesIO(b)).convert('RGB') for b in shots]).getbbox()
+                      assert not diff,(width,key,diff)
+                      print('PASS identical pixels',width,key,flush=True)
+                      if width==1366:
+                          urls=page.locator('a:visible').evaluate_all('es=>es.map(e=>e.href)')
+                          for u in {'trial':[reserve],'access':[mapurl],'diet':[equi],'home':[health,base+'hope-blog/?all=']}.get(key,[]):
+                              assert u in urls,(key,u)
+                          if key=='home':
+                              product=next(u for u in urls if '/kurashi/' in u)
+                              profile=next(u for u in urls if 'profile.html' in u)
+                  ref.close();page.close()
+              for u in [reserve,mapurl,equi,health,product,profile,base+'hope-blog/?all=']:
+                  r=browser.new_page().request.get(u,timeout=35000)
+                  print('DEST',r.status,r.url[:145],flush=True)
+                  assert r.ok,(r.status,u)
+              browser.close()
+          PY
+          python3 check-layout.py
+          
+          # A write requires a separately approved
+          # exact file set and fingerprint of all original and candidate HTML bytes.
+          python3 - <<'GATE'
+          import hashlib, os, re
+          from pathlib import Path
+          pages = ['about','health','price','training','trial','access','profile']
+          allowed = ['preview-new-20261210-'+p+'.html' for p in pages] + ['index.html']
+          def digest(p):
+              assert p.is_file() and not p.is_symlink(), str(p)
+              return hashlib.sha256(p.read_bytes()).hexdigest()
+          def gate(approved, changed, fingerprint, expected):
+              assert len(approved)==len(set(approved)), 'Duplicate approval'
+              assert approved and set(approved)<=set(allowed), 'Invalid approved file'
+              assert set(approved)==set(changed), 'Approved scope differs from candidate changes'
+              assert re.fullmatch('[0-9a-f]{64}',expected or ''), 'Missing approval fingerprint'
+              assert expected==fingerprint, 'Candidate or source changed after approval'
+          # Negative tests run even on the read-only path.
+          for bad, changed, fp, expected in [
+              (['index.html'], ['index.html','preview-new-20261210-price.html'], 'a'*64, 'a'*64),
+              (['../index.html'], ['../index.html'], 'a'*64, 'a'*64),
+              (['index.html'], ['index.html'], 'a'*64, 'b'*64),
+              (['index.html','index.html'], ['index.html'], 'a'*64, 'a'*64)]:
+              try: gate(bad,changed,fp,expected)
+              except AssertionError: pass
+              else: raise RuntimeError('Scope gate negative test failed')
+          gate(['index.html'], ['index.html'], 'a'*64, 'a'*64)
+          assert set(p.name for p in Path('revised').iterdir())==set(allowed), 'Unexpected generated file'
+          before={f:digest(Path('source',f)) for f in allowed}
+          after={f:digest(Path('revised',f)) for f in allowed}
+          changed=[f for f in allowed if before[f]!=after[f]]
+          manifest=''.join(f'{f} {before[f]} {after[f]}\n' for f in allowed)
+          fingerprint=hashlib.sha256(manifest.encode()).hexdigest()
+          print('APPROVED_FILES candidate:',','.join(changed))
+          print('APPROVED_MANIFEST candidate:',fingerprint)
+          # Publish only the exact verified and explicitly authorized candidate on push.
+          assert changed==['index.html']
+          exact_approved_manifest=None
+          exact_approved_files=['index.html']
+          push_approved=os.environ.get('GITHUB_EVENT_NAME')=='push' and fingerprint==exact_approved_manifest and changed==exact_approved_files
+          writing=push_approved or (os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and os.environ.get('REQUEST_PUBLISH')=='true')
+          if writing:
+              assert os.environ.get('GITHUB_REF')=='refs/heads/main', 'Only main can publish'
+              approved=exact_approved_files if push_approved else [s.strip() for s in os.environ.get('APPROVED_FILES','').split(',') if s.strip()]
+              gate(approved,changed,fingerprint,exact_approved_manifest if push_approved else os.environ.get('APPROVED_MANIFEST',''))
+              for filename, hashes in [('ORIGINALSUMS',before),('SHA256SUMS',after)]:
+                  Path(filename).write_text(''.join(f'{hashes[f]}  {f}\n' for f in changed))
+              # Transfer only files that passed the exact scope gate.
+              for f in allowed:
+                  if f not in changed: Path('revised',f).unlink()
+              Path('write-approved').touch()
+          print('PASS scope gate tests and source/candidate fingerprint')
+          GATE
           # Enforce the existing server identity check in the actual publish job.
           # Run it on read-only preflight too, so the same gate is exercised without writing.
           identity_reply=$(
@@ -116,6 +305,63 @@ jobs:
             echo 'PASS read-only preflight; production has not been changed'
             exit 0
           fi
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-publish.*) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          tar -cf - revised ORIGINALSUMS SHA256SUMS | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          mkdir "$stage/backup"
+          while read -r approved_hash f; do
+            case "$f" in index.html|preview-new-20261210-about.html|preview-new-20261210-health.html|preview-new-20261210-price.html|preview-new-20261210-training.html|preview-new-20261210-trial.html|preview-new-20261210-access.html|preview-new-20261210-profile.html) ;; *) exit 1;; esac
+            test -f "$f" && test ! -L "$f"
+            expected=$(awk -v f="$f" '$2==f{print $1}' "$stage/ORIGINALSUMS")
+            revised=$(awk -v f="$f" '$2==f{print $1}' "$stage/SHA256SUMS")
+            test "$(sha256 -q "$f")" = "$expected"
+            test "$(sha256 -q "$stage/revised/$f")" = "$revised"
+            cp -p "$f" "$stage/backup/$f"
+            chmod 644 "$stage/revised/$f"
+          done < "$stage/ORIGINALSUMS"
+          trap 'for f in "$stage"/backup/*; do cp -p "$f" "./$(basename "$f")"; done' EXIT
+          while read -r approved_hash f; do
+            case "$f" in index.html|preview-new-20261210-about.html|preview-new-20261210-health.html|preview-new-20261210-price.html|preview-new-20261210-training.html|preview-new-20261210-trial.html|preview-new-20261210-access.html|preview-new-20261210-profile.html) ;; *) exit 1;; esac
+            mv "$stage/revised/$f" "$f"
+            test "$(sha256 -q "$f")" = "$(awk -v f="$f" '$2==f{print $1}' "$stage/SHA256SUMS")"
+          done < "$stage/SHA256SUMS"
+          trap - EXIT
+          echo 'PASS published only approved changed pages with private backup'
+          REMOTE
+          cat > verify.py <<'PY'
+          from urllib.request import Request,urlopen
+          from urllib.parse import quote
+          from pathlib import Path
+          from concurrent.futures import ThreadPoolExecutor
+          from bs4 import BeautifulSoup
+          base='https://www.rakudadou.jp/'
+          ua=['Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1']
+          files=[('index.html',base),('index.html',base+quote('宇部市/パーソナルジム/'))]+[(p.name,base+'hope-mobile/'+p.name) for p in Path('source').glob('preview*.html') if p.name!='preview-new-20261210-home.html']
+          def verify(pair):
+              f,u,agent=pair
+              with urlopen(Request(u,headers={'User-Agent':agent,'Cache-Control':'no-cache'}),timeout=25) as r:
+                  expected=Path('revised',f) if Path('revised',f).exists() else Path('source',f)
+                  assert r.status==200 and r.read()==expected.read_bytes(),(f,u,agent)
+                  assert 'noindex' not in r.headers.get('X-Robots-Tag','').lower(),u
+              print('PASS',u,agent[:40])
+          with ThreadPoolExecutor(max_workers=6) as ex:list(ex.map(verify,[(f,u,a) for f,u in files for a in ua]))
+          PY
+          if ! (python3 verify.py && python3 check-layout.py --live); then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          for f in "$stage"/backup/*; do cp -p "$f" "./$(basename "$f")"; done
+          echo 'Rolled back: public verification failed'
+          ROLLBACK
+            exit 1
+          fi
+          echo 'PASS PC and smartphone public responses match all approved page files'
       - name: Save mockup files only
         if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
