@@ -100,7 +100,6 @@ jobs:
                   assert len(soup.select('[data-price-plan-icon]'))==3,'Price icons not deployed'
               if k!='home':
                   Path('revised',p).write_bytes(raw)
-          assert hashlib.sha256(original).hexdigest()=='44c2f17d734ec9bc49e1329bcc7498a089b0eb8ccc83a2d0f5a937770ecdb3c2'
           v=Path('v10.html').read_bytes()
           assert hashlib.sha256(v).hexdigest()=='f31dcb195f9aa5c8710c3f46054f1ed194cff832bc5063fa77a928720ff2ad48'
           v=v.decode()
@@ -177,13 +176,16 @@ jobs:
           })();
           </script>'''
           s=original.decode()
-          for sc in BeautifulSoup(original,'html.parser').select('script'):
-              print("ORIGINAL_SCRIPT",str(sc)[:115],re.findall(r'.{0,45}(?:location|reload|setTimeout).{0,80}',str(sc))[:6])
-          assert s.count('</body>')==1
-          out=s.replace('</body>',extra+'</body>')
-          assert out.replace(extra,'')==s
+          assert s.count(extra)==1
+          old=s.replace(extra,'')
+          assert hashlib.sha256(old.encode()).hexdigest()=='44c2f17d734ec9bc49e1329bcc7498a089b0eb8ccc83a2d0f5a937770ecdb3c2'
+          selector="const desktop=matchMedia('(min-width:901px)');"
+          fixed="const desktop=matchMedia('(min-width:901px), (hover:hover) and (pointer:fine)');"
+          assert s.count(selector)==1
+          out=s.replace(selector,fixed)
+          assert out.replace(fixed,selector)==s
           Path('revised/index.html').write_bytes(out.encode())
-          print('PASS v10 source integrity and existing HTML preservation')
+          print('PASS only desktop media condition changed')
           PY
           python3 prepare.py
           sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
@@ -200,11 +202,10 @@ jobs:
           reserve,mapurl,equi,health=json.loads(Path('links.json').read_text())
           with sync_playwright() as p:
               browser=p.chromium.launch(channel='chrome',headless=True,args=['--no-sandbox'])
-              for width in (390,900,1024,1366,1920):
-                  mobile=width<=900
+              for width,mobile in [(390,True),(900,True),(900,False),(768,False),(640,False),(1024,False),(1366,False),(1920,False)]:
                   def openpage(path):
                       print('OPEN',width,path,flush=True)
-                      pg=browser.new_page(viewport={'width':width,'height':900},reduced_motion='reduce')
+                      pg=browser.new_page(is_mobile=mobile,has_touch=mobile,viewport={'width':width,'height':900},reduced_motion='reduce')
                       pg.on('request',lambda r:print('REQUEST',path,r.url[:160],flush=True) if r.is_navigation_request() else None)
                       pg.on('framenavigated',lambda f:print("NAV",path,f.url[:140],flush=True) if f==pg.main_frame else None)
                       pg.on('pageerror',lambda e: print('PAGE ERROR',str(e)[:180]))
@@ -230,10 +231,10 @@ jobs:
                           if not mobile:
                               assert pg.evaluate('document.documentElement.scrollWidth')<=width,(width,key,'overflow')
                           shots.append(pg.screenshot(full_page=True,animations='disabled'))
-                      Path('mockup',str(width)+key+'.png').write_bytes(shots[1])
+                      Path('mockup',str(width)+str(mobile)+key+'.png').write_bytes(shots[1])
                       diff=ImageChops.difference(*[Image.open(BytesIO(b)).convert('RGB') for b in shots]).getbbox()
                       assert not diff,(width,key,diff)
-                      print('PASS identical pixels',width,key,flush=True)
+                      print('PASS identical pixels',width,'touch' if mobile else 'desktop',key,flush=True)
                       if width==1366:
                           urls=page.locator('a:visible').evaluate_all('es=>es.map(e=>e.href)')
                           for u in {'trial':[reserve],'access':[mapurl],'diet':[equi],'home':[health,base+'hope-blog/?all=']}.get(key,[]):
@@ -286,7 +287,7 @@ jobs:
           print('APPROVED_MANIFEST candidate:',fingerprint)
           # Publish only the exact verified and explicitly authorized candidate on push.
           assert changed==['index.html']
-          exact_approved_manifest='356cf18499fbdcd58d11fb7827c2d79f89293a5443d6f447fe4794531b19be0a'
+          exact_approved_manifest=None
           exact_approved_files=['index.html']
           push_approved=os.environ.get('GITHUB_EVENT_NAME')=='push' and fingerprint==exact_approved_manifest and changed==exact_approved_files
           writing=push_approved or (os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and os.environ.get('REQUEST_PUBLISH')=='true')
