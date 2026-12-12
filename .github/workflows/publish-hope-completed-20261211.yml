@@ -109,7 +109,7 @@ jobs:
           from playwright.sync_api import sync_playwright
           from urllib.parse import quote
           base='https://www.rakudadou.jp/'
-          pages=['index.html','preview-new-20261210-about.html','preview-new-20261210-health.html','preview-new-20261210-price.html','preview-new-20261210-training.html','preview-new-20261210-trial.html','preview-new-20261210-access.html']
+          pages=['index.html','preview-new-20261210-about.html','preview-new-20261210-health.html','preview-new-20261210-price.html','preview-new-20261210-training.html','preview-new-20261210-trial.html','preview-new-20261210-access.html','preview-new-20261210-profile.html']
           with sync_playwright() as p:
               browser=p.chromium.launch(channel='chrome',headless=True,args=['--no-sandbox'])
               for name in pages:
