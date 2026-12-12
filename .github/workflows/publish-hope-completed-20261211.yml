@@ -115,7 +115,7 @@ jobs:
               for name in pages:
                   raw=Path('source',name).read_bytes()
                   url=base+(quote('宇部市/パーソナルジム/') if name=='index.html' else 'hope-mobile/'+name)
-                  ctx=browser.new_context(viewport={'width':390,'height':900},device_scale_factor=1,reduced_motion='reduce')
+                  ctx=browser.new_context(viewport={'width':1366,'height':900},device_scale_factor=1,reduced_motion='reduce')
                   page=ctx.new_page()
                   page.set_content(raw.decode('utf-8'),wait_until='domcontentloaded',timeout=120000)
                   data=page.evaluate("""()=>{
@@ -123,12 +123,12 @@ jobs:
                     const sel=e=>{let s=e.tagName.toLowerCase();if(e.id)s+='#'+e.id;if(e.className&&typeof e.className==='string')s+='.'+e.className.trim().replace(/\s+/g,'.');return s};
                     const overflow=[...document.querySelectorAll('main *')].filter(e=>e.children.length>1&&e.scrollWidth>e.clientWidth+4).map(e=>{const c=getComputedStyle(e);return [sel(e),e.children.length,e.clientWidth,e.scrollWidth,c.display,c.overflowX,c.scrollSnapType,short(e)]}).slice(0,30);
                     const groups=[...document.querySelectorAll('main section,main section>*')].filter(e=>e.children.length>1&&e.children.length<10).map(e=>{const c=getComputedStyle(e),r=e.getBoundingClientRect();return [sel(e),e.children.length,Math.round(r.width),c.display,c.flexDirection,c.gridTemplateColumns,c.overflowX,c.scrollSnapType,[...e.children].map(x=>[sel(x),Math.round(x.getBoundingClientRect().width),short(x).slice(0,35)])]}).slice(0,55);
-                    return {scroll:document.documentElement.scrollWidth,overflow,groups};
+                    const main=document.querySelector('body>.layout>main')||document.querySelector('main');const mr=main?.getBoundingClientRect();const sections=[...(main?.children||[])].map(e=>{const r=e.getBoundingClientRect();return [sel(e),Math.round(r.x),Math.round(r.y),Math.round(r.width),Math.round(r.height),short(e).slice(0,55)]});return {scroll:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight,main:mr&&[Math.round(mr.x),Math.round(mr.width)],sections,overflow,groups};
                   }""")
-                  print('PAGE',name,'scroll',data['scroll'])
+                  print('PAGE',name,'scroll',data['scroll'],'height',data['height'],'main',data['main']); print('SECTIONS',data['sections'])
                   print('OVERFLOW',data['overflow'])
                   print('GROUPS',data['groups'])
-                  Path('mockup',name.replace('.html','')+'.txt').write_text(str(data))
+                  Path('mockup',name.replace('.html','')+'-1366.txt').write_text(str(data))
                   ctx.close()
               browser.close()
           PY
