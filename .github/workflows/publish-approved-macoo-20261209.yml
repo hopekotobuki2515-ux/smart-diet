@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event.head_commit.message == 'Inspect HOPE article 18 before LPN publication'
+    if: github.event.head_commit.message == 'Verify LPN18 media and layout before publishing'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -33,17 +33,64 @@ jobs:
           connect() {
             ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
           }
-          connect 'php' <<'PHP'
-          <?php
-          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
-          require '/home/rakudadou/www/hope-blog/common.php';
-          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
-          $rows=loadj('articles.json');
-          $keys=array_keys(array_filter($rows,fn($r)=>(int)$r['id']===18));
-          if(count($keys)!==1)throw new RuntimeException('ID mismatch');
-          $k=$keys[0];$row=$rows[$k];
-          $hash=hash('sha256',serialize($row));
-          echo 'ARTICLE18 ',json_encode([$row['title'],$row['status'],strlen($row['body']),strlen($row['more']??''),$hash,file_exists('/home/rakudadou/www/hope-blog/lpn18-assets')],JSON_UNESCAPED_UNICODE),PHP_EOL;
-          PHP
-          curl -sSL -o live.html -w '%{http_code} %{url_effective}\n' https://www.rakudadou.jp/hope-blog/blog-entry-18.html
-          grep -oE '<title>[^<]*' live.html | head || true
+          cat "$GITHUB_WORKSPACE"/hope-blog-media/lpn18-5f2f5a38/part-*.bin > bundle.zip
+          echo '5f2f5a3883db3a29794f5bed70cbdb18cae5ef754b3e82980e4b56858e318f6e  bundle.zip' | sha256sum -c -
+          unzip -q bundle.zip
+          echo '3d80a293473c2b5c024fd7d60e903a366427a5f19d4d0448c8c9d415e02f21ed  blog-body.html' | sha256sum -c -
+          npm install --no-audit --no-fund playwright
+          cat > check.cjs <<'JS'
+          const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('fs');
+          (async()=>{
+           const browser=await chromium.launch({channel:'chrome',args:['--no-sandbox']});
+           const link='https://www.rakudadou.jp/hope-blog/blog-entry-18.html';
+           for(const width of [360,390,1024,1366,1920]){
+           const p=await browser.newPage({viewport:{width,height:850}});
+           if(!process.argv[2])await p.route(link,r=>r.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'+fs.readFileSync('blog-body.html','utf8')}));
+           const response=await p.goto(link,{waitUntil:'domcontentloaded'});
+           assert.equal(response.status(),200);
+           const result=await p.evaluate(async()=>{
+           const imgs=[...document.querySelectorAll('img[src*="lpn18-assets/"]')];
+           await Promise.all(imgs.map(i=>{i.loading='eager';return i.decode()}));
+           const videos=[...document.querySelectorAll('video[src*="lpn18-assets/"]')];
+           await Promise.all(videos.map(v=>new Promise((ok,bad)=>{if(v.readyState)return ok();v.onloadedmetadata=ok;v.onerror=()=>bad(Error('video'));v.preload='metadata';v.load();setTimeout(()=>bad(Error('timeout')),20000)})));
+           return [document.documentElement.scrollWidth,new Set(imgs.map(i=>i.src)).size,videos.length,[...document.links].filter(a=>a.hash.startsWith('#lpn-')&&!document.getElementById(a.hash.slice(1))).length,[...new Set([...document.links].map(a=>a.href).filter(x=>x.startsWith('https://link.amazon/')))].sort()]});
+           console.log('VIEW',width,result);
+           assert(result[0]<=width);assert.deepEqual(result.slice(1),[24,2,0,['https://link.amazon/B06zK9Adi','https://link.amazon/B09g5L3VF']]);
+           await p.close();
+           }
+           await browser.close();
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-lpn18.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-lpn18.????????) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          tar -cf - blog-body.html lpn18-assets | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          target=/home/rakudadou/www/hope-blog/lpn18-assets
+          test ! -L "$target"
+          if test -d "$target"; then
+           diff -qr "$stage/lpn18-assets" "$target"
+          else
+           test ! -e "$target"
+           chmod 755 "$stage/lpn18-assets"
+           chmod 644 "$stage"/lpn18-assets/*
+           mv "$stage/lpn18-assets" "$target"
+          fi
+          REMOTE
+          python - <<'PY'
+          import pathlib,concurrent.futures,urllib.request
+          def check(p):
+           with urllib.request.urlopen('https://www.rakudadou.jp/hope-blog/'+str(p),timeout=55) as r:
+            assert r.status==200 and r.read()==p.read_bytes(),p
+          files=list(pathlib.Path('lpn18-assets').iterdir())
+          assert len(files)==25
+          with concurrent.futures.ThreadPoolExecutor(5) as pool:list(pool.map(check,files))
+          print('PASS 25 live files')
+          PY
+          node check.cjs
+          for url in https://link.amazon/B06zK9Adi https://link.amazon/B09g5L3VF; do
+           curl -sSL --max-time 25 -o /dev/null -w 'AMAZON %{http_code} %{url_effective}\n' "$url" | cut -c1-145
+          done
+          connect "rm -f '$stage/blog-body.html'; rmdir '$stage'"
