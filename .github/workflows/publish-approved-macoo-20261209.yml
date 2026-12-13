@@ -1,4 +1,4 @@
-name: Publish approved HOPE blog article
+name: Publish approved MACOO blog and product page
 on:
   push:
     branches: [main]
@@ -10,7 +10,6 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event.head_commit.message == 'Replace price headline on article 18 with after-bath self-care copy'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -27,127 +26,144 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
+          media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
+          cp "$media/eyecatch.png" eyecatch.png
+          cp "$media/lp.html" index.html
+          cp "$media/body.html" body.html
+          test "$(find "$media" -name 'video-part-*.bin' | wc -l)" -eq 9
+          cat "$media"/video-part-*.bin > macoo-video.mp4
+          sha256sum -c <<'HASHES'
+          11e3fbd94257feb764a4e06940aa3286aca45ebfc464b268b7de8acba9222786  eyecatch.png
+          81b54f4fd01dcd6d10e4e759f56b065cb069f1acf93fc1a5c81eafd91935a833  index.html
+          8292e78846ed366bf0171c36c654d075caa79b9dbd73fd7efa3721a1f3a724b5  macoo-video.mp4
+          d92e2ca19950b325b3accb7f37668b57259545c1430fae2581e804eb7844854a  body.html
+          HASHES
+          lp='https://rakudadou.sakura.ne.jp/kurashi/%E9%81%8B%E5%8B%95%E4%BC%9A-%E3%82%B9%E3%83%9E%E3%83%9B%E6%92%AE%E5%BD%B1-%E3%82%B9%E3%83%9E%E3%83%9B%E3%82%B9%E3%82%BF%E3%83%B3%E3%83%89/'
+          image='https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/macoo-eyecatch-20261209.png'
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() {
             ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
           }
-          cat "$GITHUB_WORKSPACE"/hope-blog-media/lpn18-cover-c013505e/part-*.bin > eyecatch.png
-          echo 'c013505e400abb30f72d016c54aae83e8b0d3853b31be764d437a26edf384707  eyecatch.png' | sha256sum -c -
-          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-lpn18.XXXXXXXX')
-          case "$stage" in /home/rakudadou/hope-lpn18.????????) ;; *) exit 1;; esac
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-macoo.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-macoo.*) ;; *) exit 1;; esac
           case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
-          
-          tar -cf - eyecatch.png | connect "tar -xf - -C '$stage'"
+          tar -cf - eyecatch.png index.html macoo-video.mp4 body.html | connect "tar -xf - -C '$stage'"
           connect "sh -s -- '$stage'" <<'REMOTE'
           set -eu
           stage=$1
           root=/home/rakudadou/www
-          pic="$root/hope-blog/assets/hope-blog-images/lpn18-c013505e.png"
+          dir="$root/kurashi/運動会-スマホ撮影-スマホスタンド"
+          pic="$root/hope-blog/assets/hope-blog-images/macoo-eyecatch-20261209.png"
+          test -d "$root/kurashi" && test ! -L "$root/kurashi"
           test -d "$root/hope-blog/assets/hope-blog-images" && test ! -L "$root/hope-blog/assets/hope-blog-images"
-          test "$(sha256 -q "$stage/eyecatch.png")" = c013505e400abb30f72d016c54aae83e8b0d3853b31be764d437a26edf384707
-          test ! -L "$pic"
-          if test -e "$pic"; then
-           test -f "$pic"
-           cmp -s "$stage/eyecatch.png" "$pic"
-          else
-           chmod 644 "$stage/eyecatch.png"
-           ln "$stage/eyecatch.png" "$pic"
+          test "$(sha256 -q "$stage/eyecatch.png")" = 11e3fbd94257feb764a4e06940aa3286aca45ebfc464b268b7de8acba9222786
+          test "$(sha256 -q "$stage/index.html")" = 81b54f4fd01dcd6d10e4e759f56b065cb069f1acf93fc1a5c81eafd91935a833
+          test "$(sha256 -q "$stage/macoo-video.mp4")" = 8292e78846ed366bf0171c36c654d075caa79b9dbd73fd7efa3721a1f3a724b5
+          test "$(sha256 -q "$stage/body.html")" = d92e2ca19950b325b3accb7f37668b57259545c1430fae2581e804eb7844854a
+          test ! -L "$dir" && test ! -L "$pic"
+          if test -e "$dir"; then
+            test -d "$dir" && test ! -L "$dir/index.html" && test ! -L "$dir/macoo-video.mp4"
+            cmp -s "$stage/index.html" "$dir/index.html"
+            cmp -s "$stage/macoo-video.mp4" "$dir/macoo-video.mp4"
+          fi
+          if test -e "$pic"; then test -f "$pic" && cmp -s "$stage/eyecatch.png" "$pic"; fi
+          if ! test -e "$dir"; then
+            mkdir "$stage/lp"
+            cp "$stage/index.html" "$stage/macoo-video.mp4" "$stage/lp/"
+            chmod 755 "$stage/lp"
+            chmod 644 "$stage/lp/index.html" "$stage/lp/macoo-video.mp4"
+            mv "$stage/lp" "$dir"
+          fi
+          if ! test -e "$pic"; then
+            chmod 644 "$stage/eyecatch.png"
+            ln "$stage/eyecatch.png" "$pic"
           fi
           REMOTE
-          curl -fsSL --max-time 40 "https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/lpn18-c013505e.png" -o live-eyecatch.png
+          curl -fsSL --max-time 40 "$lp" -o live-lp.html
+          cmp index.html live-lp.html
+          curl -fsSL --max-time 40 "$lp"macoo-video.mp4 -o live-video.mp4
+          cmp macoo-video.mp4 live-video.mp4
+          curl -fsSL --max-time 40 "$image" -o live-eyecatch.png
           cmp eyecatch.png live-eyecatch.png
-          echo "PASS live PNG matches"
-          npm install --no-audit --no-fund playwright
-          cat > check.cjs <<'JS'
-          const {chromium}=require('playwright'),assert=require('node:assert/strict');
-          const url='https://www.rakudadou.jp/hope-blog/blog-entry-18.html',src='/hope-blog/assets/hope-blog-images/lpn18-c013505e.png',alt='肩も背中も、もうパンパン！ お風呂上がりは、この1本にゴロン。｜ネイビーと緑のLPNストレッチポール',live=!!process.argv[2];
-          async function main(){
-          const b=await chromium.launch({channel:'chrome',args:['--no-sandbox']});
-          try{
-          await Promise.all([390,1366].map(async width=>{
-           const p=await b.newPage({viewport:{width,height:870},isMobile:width===390,hasTouch:width===390});
-           const res=await p.goto(url,{waitUntil:'domcontentloaded'});
-           assert.equal(res.status(),200);
-           const root=p.locator('#e18 .blog_entry_text');
-           if(!live)await root.evaluate((el,{src,alt})=>{
-            const pic=el.querySelector('.hope-eyecatch img');
-            if(!pic||pic.getAttribute('src')!=='/hope-blog/assets/hope-blog-images/lpn18-38d8fc66.png')throw Error('Expected original LPN image');
-            pic.src=src;pic.alt=alt;
-           },{src,alt});
-           const cover=root.locator('.hope-eyecatch img');
-           assert.equal(await cover.count(),1);
-           assert.equal(await p.locator('img[src*="lpn18-c013505e"]').count(),1);
-           const metrics=await cover.evaluate(async img=>{
-            await img.decode();let rect=img.getBoundingClientRect();
-            return [img.naturalWidth,img.naturalHeight,rect.x,rect.width,rect.height,img.parentElement===img.closest('.blog_entry_text').firstElementChild,document.documentElement.scrollWidth-innerWidth,img.getAttribute('alt')];
-           });
-           console.log(live?'PUBLIC':'PREVIEW',width,JSON.stringify(metrics));
-           assert.deepEqual(metrics.slice(0,2),[1536,1024]);
-           assert.equal(metrics[7],alt);
-           assert.equal(await cover.getAttribute('src'),src);
-           assert(metrics[2]>=0&&metrics[2]+metrics[3]<=width+1&&metrics[3]>280&&Math.abs(metrics[3]*2/3-metrics[4])<1&&metrics[5]&&metrics[6]<1);
-           assert.equal(await root.locator('#lpn-bs-track img').count(),12);
-           assert.equal(await root.locator('video').count(),2);
-           assert.deepEqual(await root.locator('a[href^="https://link.amazon/"]').evaluateAll(as=>[...new Set(as.map(a=>a.href))].sort()),['https://link.amazon/B06zK9Adi','https://link.amazon/B09g5L3VF']);
-           const track=root.locator('#lpn-bs-track');
-           await track.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
-           await p.waitForFunction(()=>document.querySelector('#lpn-bs-position').innerText==='2 / 12',null,{timeout:9000});
-           console.log('PASS cover, slider, videos and Amazon links',width);
-           await p.close();
-          }));
-          }finally{await b.close()}
-          }
-          main().catch(e=>{console.error(e);process.exit(1)});
-          JS
-          node check.cjs
-          connect "sh -s -- '$stage'" <<'REMOTE'
+          echo "PASS exact approved LP, video and eyecatch publicly available"
+          connect "sh -s -- '$stage'" <<'REMOTE' | tee result.txt
           set -eu
-          cd "$1"
-          cat > publish.php <<'PHP'
+          stage=$1
+          cat > "$stage/publish.php" <<'PHP'
           <?php
-          try{
+          try {
           $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
           require '/home/rakudadou/www/hope-blog/common.php';
           if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
-          $lock=fopen(DATA.'write.lock','c');
-          if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
-          $rows=loadj('articles.json');
-          $keys=array_keys(array_filter($rows,fn($r)=>(int)$r['id']===18));
-          if(count($keys)!==1)throw new RuntimeException('ID mismatch');
-          $k=$keys[0];$row=$rows[$k];
-          $hash=hash('sha256',serialize($row));
-          $expected='d6a54faf60ec5ba85ffa585c650fb3a2469b5e04d2a03698d1dd25b2ee360c20';
-          $before=$rows;
-          if($argv[1]==='publish'){
-           if($hash!==$expected||$row['status']!=='public')throw new Exception('Article changed');
-           $backup=tempnam(DATA,'before-18-cover-');
-           if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new Exception('Backup failed');
-           if(hash('sha256',$row['body'])!=='1b531dd78d8120f1eb7560da35c89ea1fbede8600e195e35d3427e2f3c992003'||($row['image']??'')!=='/hope-blog/assets/hope-blog-images/lpn18-38d8fc66.png'||($row['eyecatch']??'')!=='/hope-blog/assets/hope-blog-images/lpn18-38d8fc66.png')throw new Exception('Article or cover changed');
-           $row['image']=$row['eyecatch']='/hope-blog/assets/hope-blog-images/lpn18-c013505e.png';
-           $row['eyecatch_alt']='肩も背中も、もうパンパン！ お風呂上がりは、この1本にゴロン。｜ネイビーと緑のLPNストレッチポール';
-           if($row['body']!==$before[$k]['body'])throw new Exception('Unexpected diff');
-            file_put_contents(__DIR__.'/restore',serialize([$before[$k],$row]),LOCK_EX) or throw new Exception('Restore data failed');
-          }else{
-           [$original,$published]=unserialize(file_get_contents(__DIR__.'/restore'),['allowed_classes'=>false]);
-           if($row!==$published||hash('sha256',serialize($original))!==$expected)throw new Exception('Rollback conflict');
-           $row=$original;
-          }
-          $rows[$k]=$row;
-          try{writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new Exception('Readback failed');}
-          catch(Throwable $e){writej('articles.json',$before);throw $e;}
-          echo 'ARTICLE18 '.$row['status'].' '.strlen($row['body']).PHP_EOL;
-          flock($lock,LOCK_UN);fclose($lock);
-          }catch(Throwable $e){fwrite(STDERR,$e->getMessage().PHP_EOL);exit(1);}
+          $title='子どもの運動会、スマホの画面越しに見ていませんか？';
+          $body=file_get_contents($argv[1].'/body.html');
+          $lp='https://rakudadou.sakura.ne.jp/kurashi/%E9%81%8B%E5%8B%95%E4%BC%9A-%E3%82%B9%E3%83%9E%E3%83%9B%E6%92%AE%E5%BD%B1-%E3%82%B9%E3%83%9E%E3%83%9B%E3%82%B9%E3%82%BF%E3%83%B3%E3%83%89/';
+          $image='/hope-blog/assets/hope-blog-images/macoo-eyecatch-20261209.png';
+          $cta='<strong>MACOOの立て方と収納サイズを実物動画で見る</strong>';
+          if(substr_count($body,'<h2 id="section-')!==10||substr_count($body,'href="#section-')!==10||stripos($body,'<img')!==false||substr_count($body,$cta)!==1)throw new RuntimeException('Approved body mismatch');
+          $body=str_replace($cta,'<a href="'.$lp.'" style="display:block;text-align:center;background:#994006;color:#fff;border-radius:8px;padding:14px 12px;text-decoration:none;font-weight:bold;">MACOOの立て方と収納サイズを実物動画で見る</a>',$body);
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $rows=loadj('articles.json');$before=$rows;
+           $exact=[];$related=[];
+           foreach($rows as $i=>$r){
+             $t=(string)($r['title']??'');$b=(string)($r['body']??'').(string)($r['more']??'');
+             if($t===$title)$exact[]=$i;
+             if(stripos($t,'MACOO')!==false||(str_contains($t,'運動会')&&str_contains($t,'スマホ')&&stripos($b,'MACOO')!==false))$related[]=$i;
+           }
+           $keys=count($exact)>0?$exact:$related;
+           if(count($keys)!==1||count($related)>1){
+             foreach($rows as $r){$t=(string)($r['title']??'');if((int)$r['id']===124||str_contains($t,'運動会')||stripos($t,'MACOO')!==false)echo 'CANDIDATE: '.(int)$r['id'].' | '.$t.' | '.($r['status']??'').PHP_EOL;}
+             throw new RuntimeException('Cannot identify a unique existing MACOO article; no article changed');
+           }
+           $k=$keys[0];$row=$rows[$k];
+           if(!in_array($row['status']??'',['draft','public'],true))throw new RuntimeException('Unexpected existing status');
+           $id=(int)$row['id'];
+           $row['title']=$title;$row['body']=$body;$row['more']='';$row['convert_breaks']=false;
+           $row['image']=$image;$row['eyecatch']=$image;$row['eyecatch_alt']=$title;$row['status']='public';
+           $rows[$k]=$row;
+           if($rows!==$before){
+             $backup=tempnam(DATA,'before-macoo-publication-');if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600))throw new RuntimeException('Backup failed');
+             try{writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new RuntimeException('Readback mismatch');}
+             catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           }
+           echo 'PUBLISHED_ID='.$id.PHP_EOL;
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          }catch(Throwable $e){fwrite(STDERR,'MACOO PUBLISH ERROR: '.$e->getMessage().PHP_EOL);exit(1);}
           PHP
-          php -l publish.php
-          php publish.php publish
+          php -l "$stage/publish.php"
+          php "$stage/publish.php" "$stage"
           REMOTE
-          rollback(){ connect "cd '$stage' && php publish.php restore"; }
-          trap rollback ERR
-          curl -fsS https://www.rakudadou.jp/hope-blog/blog-entry-18.html -o live.html
-          node check.cjs live
-          trap - ERR
-          echo 'PASS https://www.rakudadou.jp/hope-blog/blog-entry-18.html'
-          connect "cd '$stage' && rm -f restore publish.php eyecatch.png && cd .. && rmdir '$stage'"
+          id=$(sed -n 's/^PUBLISHED_ID=//p' result.txt)
+          case "$id" in ''|*[!0-9]*) exit 1;; esac
+          url="https://www.rakudadou.jp/hope-blog/blog-entry-$id.html"
+          echo "PUBLIC_ARTICLE=$url"
+          echo "PUBLIC_LP=$lp"
+          echo "PUBLIC_IMAGE=$image"
+          curl -fsSL --max-time 35 "$url?v=$GITHUB_RUN_ID" -o article-live.html
+          curl -fsSL --max-time 35 "https://www.rakudadou.jp/hope-blog/?v=$GITHUB_RUN_ID" -o home-live.html
+          export lp
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          from html.parser import HTMLParser
+          class Check(HTMLParser):
+              def __init__(self):
+                  super().__init__();self.ids=set();self.hrefs=[];self.images=[]
+              def handle_starttag(self,t,a):
+                  a=dict(a)
+                  if t=='h2' and a.get('id'): self.ids.add(a['id'])
+                  if t=='a': self.hrefs.append(a.get('href',''))
+                  if t=='img': self.images.append(a.get('src',''))
+          p=Check();s=Path('article-live.html').read_text();p.feed(s)
+          assert '子どもの運動会、スマホの画面越しに見ていませんか？' in s
+          assert all('section-'+str(i) in p.ids and '#section-'+str(i) in p.hrefs for i in range(1,11))
+          assert os.environ['lp'] in p.hrefs
+          assert sum('macoo-eyecatch-20261209.png' in i for i in p.images)==1
+          assert 'https://link.amazon/B04GQY9jX' not in s
+          assert '子どもの運動会、スマホの画面越しに見ていませんか？' in Path('home-live.html').read_text(), 'Listing must be checked'
+          print('PASS public article, 10 anchors, exact eyecatch, LP CTA, home listing')
+          PY
+          connect "rm -rf '$stage'"
