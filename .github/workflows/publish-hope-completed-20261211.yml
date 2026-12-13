@@ -23,7 +23,52 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  inspect-news-125:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Read current homepage and article 125 without production writes
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > current.html
+          python3 -m pip install --quiet beautifulsoup4
+          python3 - <<'PY'
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          from bs4 import BeautifulSoup
+          import re,hashlib
+          raw=Path('current.html').read_bytes()
+          s=raw.decode('utf-8')
+          print('SOURCE SHA256',hashlib.sha256(raw).hexdigest())
+          for agent in ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1'):
+              with urlopen(Request('https://www.rakudadou.jp/',headers={'User-Agent':agent,'Cache-Control':'no-cache'}),timeout=25) as r:
+                  assert r.read()==raw,('Public homepage differs',r.geturl())
+          for m in list(re.finditer(r'新着|blog-entry-[0-9]+\.html',s))[:50]:
+              print('HOME_CONTEXT',m.start(),s[max(0,m.start()-550):m.start()+900])
+          u='https://www.rakudadou.jp/hope-blog/blog-entry-125.html'
+          with urlopen(Request(u,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=25) as r:
+              assert r.status==200
+              soup=BeautifulSoup(r.read(),'html.parser')
+              print('ARTICLE',r.geturl(),soup.title.get_text(strip=True) if soup.title else '')
+              for node in soup.select('h1,h2,meta[property="og:title"],meta[property="og:image"],meta[property="article:published_time"],link[rel="canonical"],time')[:25]:
+                  print('ARTICLE_META',str(node)[:600])
+          PY
   fix:
+    if: github.event_name == 'workflow_dispatch'
     permissions:
       contents: read
       id-token: write
