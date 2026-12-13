@@ -29,8 +29,9 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      id-token: write
     steps:
-      - name: Read current homepage and article 125 without production writes
+      - name: Validate article 125 news card on current homepage
         env:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
           SAKURA_HOST: ${{ vars.SAKURA_HOST }}
@@ -44,29 +45,89 @@ jobs:
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
+          test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
           connect 'cat /home/rakudadou/www/hope-mobile/index.html' > current.html
-          python3 -m pip install --quiet beautifulsoup4
+          python3 -m pip install --quiet beautifulsoup4 playwright pillow
           python3 - <<'PY'
           from pathlib import Path
           from urllib.request import Request,urlopen
           from bs4 import BeautifulSoup
-          import re,hashlib
+          import hashlib,html
           raw=Path('current.html').read_bytes()
-          s=raw.decode('utf-8')
-          print('SOURCE SHA256',hashlib.sha256(raw).hexdigest())
-          for agent in ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1'):
-              with urlopen(Request('https://www.rakudadou.jp/',headers={'User-Agent':agent,'Cache-Control':'no-cache'}),timeout=25) as r:
-                  assert r.read()==raw,('Public homepage differs',r.geturl())
-          for m in list(re.finditer(r'新着|blog-entry-[0-9]+\.html',s))[:50]:
-              print('HOME_CONTEXT',m.start(),s[max(0,m.start()-550):m.start()+900])
-          u='https://www.rakudadou.jp/hope-blog/blog-entry-125.html'
-          with urlopen(Request(u,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=25) as r:
-              assert r.status==200
+          digest=lambda b:hashlib.sha256(b).hexdigest()
+          assert digest(raw)=='5b51ef30803941ca05c389354da4448fe01e310b0a5351664946e712951c9222','Source changed after inspection'
+          base='https://www.rakudadou.jp/'
+          url=base+'hope-blog/blog-entry-125.html'
+          with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=25) as r:
+              assert r.status==200 and r.geturl()==url
               soup=BeautifulSoup(r.read(),'html.parser')
-              print('ARTICLE',r.geturl(),soup.title.get_text(strip=True) if soup.title else '')
-              for node in soup.select('h1,h2,meta[property="og:title"],meta[property="og:image"],meta[property="article:published_time"],link[rel="canonical"],time')[:25]:
-                  print('ARTICLE_META',str(node)[:600])
+          title=soup.select_one('h2.blog_entry_title').get_text(strip=True)
+          assert title=='肩こりや背中の張り、整体に通わず家でケアできない？20年愛用するストレッチポールの本音レビュー'
+          old='<h3>新着ブログ</h3><p>運動や健康に役立つ情報を<br>お届けします。</p><a href="https://www.rakudadou.jp/hope-blog/?all=" target="_blank" rel="noopener">ブログを見る<span aria-hidden="true">→</span></a>'
+          new='<h3>新着ブログ</h3><p>20年愛用のストレッチポール<br>本音レビュー</p><a href="'+url+'" target="_blank" rel="noopener" title="'+html.escape(title,quote=True)+'">記事を読む<span aria-hidden="true">→</span></a>'
+          a,b=old.encode(),new.encode()
+          assert raw.count(a)==2 and b not in raw
+          candidate=raw.replace(a,b)
+          assert candidate.count(b)==2 and candidate.replace(b,a)==raw
+          Path('revised.html').write_bytes(candidate)
+          print('APPROVED_FILES candidate: index.html')
+          print('ORIGINAL SHA256',digest(raw))
+          print('REVISED SHA256',digest(candidate))
+          print('APPROVED_MANIFEST candidate:',digest(('index.html '+digest(raw)+' '+digest(candidate)+'\n').encode()))
           PY
+          cat > check-news.py <<'PY'
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import urlsplit
+          base='https://www.rakudadou.jp/'
+          url=base+'hope-blog/blog-entry-125.html'
+          source=Path('current.html').read_bytes()
+          revised=Path('revised.html').read_bytes()
+          import sys
+          live='--live' in sys.argv
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel='chrome',headless=True,args=['--no-sandbox'])
+              for width in (390,1024,1366,1920):
+                  mobile=width==390
+                  context=browser.new_context(viewport={'width':width,'height':900},is_mobile=mobile,has_touch=mobile,device_scale_factor=1,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0'))
+                  before=context.new_page()
+                  after=context.new_page()
+                  before.route(base,lambda r:r.fulfill(status=200,content_type='text/html; charset=utf-8',body=source))
+                  if not live:
+                      after.route(base,lambda r:r.fulfill(status=200,content_type='text/html; charset=utf-8',body=revised))
+                  for page in (before,after):
+                      resp=page.goto(base,wait_until='domcontentloaded',timeout=35000)
+                      assert resp.status==200
+                      page.wait_for_timeout(300)
+                      assert page.evaluate('document.documentElement.scrollWidth')<=width,('overflow',width)
+                  old=before.locator('.slide-body').filter(has=before.get_by_role('heading',name='新着ブログ',exact=True))
+                  new=after.locator('.slide-body').filter(has=after.get_by_role('heading',name='新着ブログ',exact=True))
+                  print('NEWS',width,'old',old.count(),'new',new.count(),'visible',new.filter(visible=True).count(),flush=True)
+                  if new.filter(visible=True).count():
+                      card=new.filter(visible=True).first
+                      assert '20年愛用のストレッチポール' in card.inner_text()
+                      link=card.locator('a')
+                      assert link.get_attribute('href')==url
+                      assert link.is_visible()
+                      assert card.evaluate('e=>e.scrollWidth<=e.clientWidth+1'),('card overflow',width)
+                      if width==1366:
+                          with after.expect_popup(timeout=12000) as popup:
+                              link.click(timeout=10000)
+                          dest=popup.value
+                          dest.wait_for_load_state('domcontentloaded',timeout=25000)
+                          assert dest.url==url
+                          assert 'ストレッチポールの本音レビュー' in dest.title()
+                          dest.close()
+                  elif mobile:
+                      print('MOBILE existing links',after.locator('a[href*="hope-blog"]').evaluate_all("es=>es.map(e=>({href:e.href,text:e.innerText,visible:!!(e.offsetWidth&&e.offsetHeight)})).slice(0,15)"),flush=True)
+                  else:
+                      raise AssertionError(('Desktop news card not visible',width))
+                  context.close()
+              browser.close()
+          PY
+          python3 check-news.py
+          echo 'PASS read-only candidate; no production writes'
   fix:
     if: github.event_name == 'workflow_dispatch'
     permissions:
