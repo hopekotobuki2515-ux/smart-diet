@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event.head_commit.message == 'Measure HOPE 65 reference images and existing review width'
+    if: github.event.head_commit.message == 'Align article 65 review card with body images and apply requested heading'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -33,18 +33,9 @@ jobs:
           connect() {
             ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
           }
-          connect 'php' <<'PHP'
-          <?php
-          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
-          require '/home/rakudadou/www/hope-blog/common.php';
-          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
-          $rows=loadj('articles.json');
-          $keys=array_keys(array_filter($rows,fn($r)=>(int)$r['id']===65));
-          if(count($keys)!==1)throw new RuntimeException('ID mismatch');
-          $k=$keys[0];$row=$rows[$k];
-          $hash=hash('sha256',serialize($row));
-          echo 'ROW65 ',$hash,PHP_EOL;
-          PHP
+          cat > card.html <<'HTML'
+          <a id="lpn18-review" href="https://www.rakudadou.jp/hope-blog/blog-entry-18.html" style="display:block;box-sizing:border-box;width:100%;margin:24px auto 12px;padding:18px 0;background:#fff;outline:2px solid #f39a32;outline-offset:-2px;border-radius:16px;text-align:center;text-decoration:none;color:#252525;line-height:1.6;white-space:normal;"><strong style="display:block;font-size:18px;padding:0 18px;">２０年愛用したからこそ自信をもってアナタに良いものだと力強く勧められます。<br>LPNストレッチポール</strong><img src="/hope-blog/lpn18-assets/image-05.webp" alt="LPNストレッチポール EX ネイビー" style="display:block;width:100%;height:auto;margin:16px auto;border:0;"><span style="display:block;margin:0 18px;background:#ad390d;color:#fff;font-weight:bold;font-size:16px;padding:12px 8px;border-radius:9px;">LPNストレッチポールの特徴・使用感を見る →</span></a>
+          HTML
           npm install --no-audit --no-fund playwright
           cat > check.cjs <<'JS'
           const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('fs');
@@ -56,16 +47,85 @@ jobs:
            const resp=await p.goto(url,{waitUntil:'domcontentloaded'});
            assert.equal(resp.status(),200);
            assert((await p.content()).includes('肩こり対策に自宅で肩甲骨はがし！ストレッチポールおすすめランキング10選と失敗しない選び方'));
+           const label='LPNストレッチポールの特徴・使用感を見る →';
+           if(!process.argv[2])await p.locator('#lpn18-review').evaluate((el,html)=>el.outerHTML=html,fs.readFileSync('card.html','utf8'));
            const a=p.locator('#lpn18-review');
+           assert.equal(await a.count(),1);
+           assert.equal(await a.getAttribute('href'),dest);
            await a.scrollIntoViewIfNeeded();
-           console.log("WIDTH",width,await a.evaluate(async el=>{
-           const imgs=[...document.querySelectorAll('img[src*="hope-blog-images/"]')].filter(i=>i.compareDocumentPosition(el)&4).slice(-4);
-           await Promise.all(imgs.map(i=>i.decode()));
-           return JSON.stringify([...imgs,el.parentElement,el,el.querySelector("img")].map(i=>[i.tagName,i.naturalWidth,i.getBoundingClientRect().x,i.getBoundingClientRect().width]));
-           }));
+           const ok=await a.evaluate(async a=>{let img=a.querySelector('img');await img.decode();let r=a.getBoundingClientRect();return [r.x,r.right,r.width,img.naturalWidth,a.scrollWidth,a.clientWidth,document.querySelector('#section12').compareDocumentPosition(a)&4]});
+           console.log('CARD',width,ok);
+           assert(ok[0]>=-1&&ok[1]<=width+1&&ok[2]>180&&ok[3]>0&&ok[4]<=ok[5]+1&&ok[6]===4);
+           const sizes=await a.evaluate(async a=>{
+           const ref=document.querySelector('#section12 ~ img')||document.querySelector('img[src*="7e877935efb57a8d"]');
+           await ref.decode();
+           return [ref,a,a.querySelector('img')].map(e=>{const r=e.getBoundingClientRect();return [r.left,r.width]});
+           });
+           console.log('MATCH',width,JSON.stringify(sizes));
+           for(const [x,w] of sizes.slice(1)){assert(Math.abs(x-sizes[0][0])<1);assert(Math.abs(w-sizes[0][1])<1)}
+           assert.equal(await a.locator('strong').textContent(),'２０年愛用したからこそ自信をもってアナタに良いものだと力強く勧められます。LPNストレッチポール');
+           if(width===390||width===1366){
+           const [res]=await Promise.all([p.waitForResponse(r=>r.url()===dest,{timeout:15000}),a.click({timeout:12000})]);
+           assert.equal(res.status(),200);await p.waitForURL(dest,{waitUntil:'domcontentloaded'});await p.locator('img[src*="lpn18-assets/"]').first().waitFor({state:'attached',timeout:10000});
+           console.log('PASS click',width,p.url());
+           }
            await p.close();
           }
           await browser.close();
           })().catch(e=>{console.error(e);process.exit(1)});
           JS
           node check.cjs
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-lpn18.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-lpn18.????????) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          
+          connect "cat > '$stage/card.html'" < card.html
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          cd "$1"
+          cat > publish.php <<'PHP'
+          <?php
+          try{
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
+          $lock=fopen(DATA.'write.lock','c');
+          if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          $rows=loadj('articles.json');
+          $keys=array_keys(array_filter($rows,fn($r)=>(int)$r['id']===65));
+          if(count($keys)!==1)throw new RuntimeException('ID mismatch');
+          $k=$keys[0];$row=$rows[$k];
+          $hash=hash('sha256',serialize($row));
+          $expected='2b9f00662818d266c0066d40b666b894aef482125cef5539454bc1a4c88d3cf4';
+          $before=$rows;
+          if($argv[1]==='publish'){
+           if($hash!==$expected||$row['status']!=='public')throw new Exception('Article changed');
+           $backup=tempnam(DATA,'before-65-review-');
+           if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new Exception('Backup failed');
+           $old='<a id="lpn18-review" href="https://www.rakudadou.jp/hope-blog/blog-entry-18.html" style="display:block;box-sizing:border-box;width:100%;max-width:580px;margin:24px auto 12px;padding:16px;background:#fff;border:2px solid #f39a32;border-radius:16px;text-align:center;text-decoration:none;color:#252525;line-height:1.6;white-space:normal;"><strong style="display:block;font-size:18px;">トレーナーが20年愛用する<br>LPNストレッチポール</strong><img src="/hope-blog/lpn18-assets/image-05.webp" alt="LPNストレッチポール EX ネイビー" style="display:block;width:100%;max-width:360px;height:auto;margin:16px auto;border:0;"><span style="display:block;background:#ad390d;color:#fff;font-weight:bold;font-size:16px;padding:12px 8px;border-radius:9px;">LPNストレッチポールの特徴・使用感を見る →</span></a>';
+           $card=file_get_contents(__DIR__.'/card.html');
+           if($row['title']!=='肩こり対策に自宅で肩甲骨はがし！ストレッチポールおすすめランキング10選と失敗しない選び方'||!str_ends_with(rtrim($row['body']),$old)||substr_count($row['body'],$old)!==1)throw new Exception('Footer mismatch');
+           $row['body']=str_replace($old,trim($card),$row['body']);
+           file_put_contents(__DIR__.'/restore',serialize([$before[$k],$row]),LOCK_EX) or throw new Exception('Restore data failed');
+          }else{
+           [$original,$published]=unserialize(file_get_contents(__DIR__.'/restore'),['allowed_classes'=>false]);
+           if($row!==$published||hash('sha256',serialize($original))!==$expected)throw new Exception('Rollback conflict');
+           $row=$original;
+          }
+          $rows[$k]=$row;
+          try{writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new Exception('Readback failed');}
+          catch(Throwable $e){writej('articles.json',$before);throw $e;}
+          echo 'ARTICLE65 '.$row['status'].' '.strlen($row['body']).PHP_EOL;
+          flock($lock,LOCK_UN);fclose($lock);
+          }catch(Throwable $e){fwrite(STDERR,$e->getMessage().PHP_EOL);exit(1);}
+          PHP
+          php -l publish.php
+          php publish.php publish
+          REMOTE
+          rollback(){ connect "cd '$stage' && php publish.php restore"; }
+          trap rollback ERR
+          curl -fsS https://www.rakudadou.jp/hope-blog/blog-entry-65.html -o live.html
+          node check.cjs live
+          trap - ERR
+          echo 'PASS https://www.rakudadou.jp/hope-blog/blog-entry-65.html'
+          connect "cd '$stage' && rm -f restore publish.php card.html && cd .. && rmdir '$stage'"
