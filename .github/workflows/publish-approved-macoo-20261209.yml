@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event.head_commit.message == 'Check live HOPE 18 slider controls and script rendering'
+    if: github.event.head_commit.message == 'Autoplay HOPE article 18 exercise slides every two seconds'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -33,26 +33,123 @@ jobs:
           connect() {
             ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
           }
-          connect 'php' <<'PHP'
+          cat > slider.html <<'HTML'
+          <script>(function(){var t=document.getElementById('lpn-bs-track');if(!t||!t.children.length)return;var items=Array.from(t.children),p=document.getElementById('lpn-bs-prev'),n=document.getElementById('lpn-bs-next'),pos=document.getElementById('lpn-bs-position'),dots=Array.from(document.getElementById('lpn-bs-dots').children);var idx=0;function update(){idx=Math.max(0,Math.min(items.length-1,Math.round(t.scrollLeft/t.clientWidth)));pos.textContent=(idx+1)+' / '+items.length;p.disabled=idx===0;n.disabled=idx===items.length-1;dots.forEach(function(d,j){d.style.background=j===idx?'#a92323':'#fff';d.style.color=j===idx?'#fff':'#222';});}function go(i){i=Math.max(0,Math.min(items.length-1,i));t.scrollTo({left:items[i].offsetLeft-items[0].offsetLeft,behavior:'smooth'});}p.addEventListener('click',function(){go(idx-1)});n.addEventListener('click',function(){go(idx+1)});dots.forEach(function(d,i){d.addEventListener('click',function(e){e.preventDefault();go(i);});});t.addEventListener('scroll',update,{passive:true});document.getElementById('lpn-bs-controls').style.display='flex';update();var timer,visible=false,held=false;function stop(){clearInterval(timer);}function start(){stop();if(!visible||document.hidden||held)return;timer=setInterval(function(){if(idx===items.length-1){t.scrollTo({left:0,behavior:'instant'});}else{go(idx+1);}},2000);}var group=document.getElementById('lpn-basic-seven');group.addEventListener('pointerdown',function(){held=true;stop();},{passive:true});function release(){if(held){held=false;start();}}window.addEventListener('pointerup',release,{passive:true});window.addEventListener('pointercancel',release,{passive:true});group.addEventListener('click',start);group.addEventListener('keydown',start);t.addEventListener('wheel',start,{passive:true});document.addEventListener('visibilitychange',start);new IntersectionObserver(function(entries){var e=entries[entries.length-1];visible=e.isIntersecting&&e.intersectionRatio>=0.25;start();},{threshold:[0,0.25]}).observe(t);})();</script>
+          HTML
+          npm install --no-audit --no-fund playwright
+          cat > check.cjs <<'JS'
+          const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('fs');
+          const url='https://www.rakudadou.jp/hope-blog/blog-entry-18.html';
+          const old="<script>(function(){var t=document.getElementById('lpn-bs-track');if(!t||!t.children.length)return;var items=Array.from(t.children),p=document.getElementById('lpn-bs-prev'),n=document.getElementById('lpn-bs-next'),pos=document.getElementById('lpn-bs-position'),dots=Array.from(document.getElementById('lpn-bs-dots').children);var idx=0;function update(){idx=Math.max(0,Math.min(items.length-1,Math.round(t.scrollLeft/t.clientWidth)));pos.textContent=(idx+1)+' / '+items.length;p.disabled=idx===0;n.disabled=idx===items.length-1;dots.forEach(function(d,j){d.style.background=j===idx?'#a92323':'#fff';d.style.color=j===idx?'#fff':'#222';});}function go(i){i=Math.max(0,Math.min(items.length-1,i));t.scrollTo({left:items[i].offsetLeft-items[0].offsetLeft,behavior:'smooth'});}p.addEventListener('click',function(){go(idx-1)});n.addEventListener('click',function(){go(idx+1)});dots.forEach(function(d,i){d.addEventListener('click',function(e){e.preventDefault();go(i);});});t.addEventListener('scroll',update,{passive:true});document.getElementById('lpn-bs-controls').style.display='flex';update();})();</script>",next=fs.readFileSync('slider.html','utf8').trim();
+          const live=!!process.argv[2];
+          async function check(browser,width){
+           const phone=width<500;
+           const p=await browser.newPage({viewport:{width,height:phone?844:900},isMobile:phone,hasTouch:phone});
+           p.setDefaultTimeout(15000);
+           p.on('pageerror',e=>console.log('PAGE',width,e.message));
+           if(!live)await p.route(url,async route=>{
+            const response=await route.fetch();
+            const body=await response.text();
+            assert.equal(body.split(old).length,2,'Expected original script in article');
+            await route.fulfill({response,body:body.replace(old,next)});
+           });
+           const r=await p.goto(url,{waitUntil:'domcontentloaded',timeout:35000});
+           assert.equal(r.status(),200);
+           assert((await r.text()).includes(next),'New script missing');
+           const t=p.locator('#lpn-bs-track');
+           await p.locator('#lpn-bs-controls').waitFor({state:'visible'});
+           assert.equal(await t.locator('img').count(),12);
+           await t.evaluate(async t=>{
+            await Promise.all([...t.querySelectorAll('img')].map(i=>{i.loading='eager';return i.decode()}));
+            window.calls=[];
+            const scroll=t.scrollTo.bind(t);
+            t.scrollTo=opt=>{window.calls.push([Math.round(performance.now()),Math.round(opt.left/t.clientWidth)+1]);scroll(opt)};
+            t.scrollIntoView({block:'center',behavior:'instant'});
+           });
+           const result=await t.evaluate(async (t)=>{
+            const ticks=[],seen=[],start=performance.now();
+            let prev=0;
+            while(performance.now()-start<28500){
+             const i=Math.round(t.scrollLeft/t.clientWidth)+1;
+             if(Math.abs(t.scrollLeft-(i-1)*t.clientWidth)<2&&i!==prev){
+              prev=i;seen.push(i);ticks.push(Math.round(performance.now()-start));
+              if(seen.length===13)break;
+             }
+             await new Promise(r=>setTimeout(r,45));
+            }
+            return {seen,ticks,calls:window.calls,overflow:document.documentElement.scrollWidth-innerWidth,position:document.querySelector('#lpn-bs-position').textContent};
+           });
+           console.log('LOOP',live?'LIVE':'CHECK',width,JSON.stringify(result));
+           assert.deepEqual(result.seen,[1,2,3,4,5,6,7,8,9,10,11,12,1]);
+           assert.equal(result.calls.length,12);
+           for(let i=1;i<12;i++)assert(Math.abs(result.calls[i][0]-result.calls[i-1][0]-2000)<250);
+           assert(result.overflow<=1);
+           const at=async i=>await p.waitForFunction(n=>{const t=document.querySelector('#lpn-bs-track');return Math.abs(t.scrollLeft-(n-1)*t.clientWidth)<2&&document.querySelector('#lpn-bs-position').textContent===n+' / 12'},i,{timeout:4000});
+           await at(1);
+           await p.locator('#lpn-bs-next').click();await at(2);
+           await p.locator('#lpn-bs-prev').click();await at(1);
+           await p.locator('#lpn-bs-dots a').nth(6).click();await at(7);
+           await at(8);
+           console.log('MANUAL AND RESUME PASS',width);
+           await p.close();
+          }
+          (async()=>{const browser=await chromium.launch({channel:'chrome',args:['--no-sandbox']});try{await Promise.all([390,1366].map(w=>check(browser,w)))}finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node check.cjs
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-lpn18.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-lpn18.????????) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          
+          connect "cat > '$stage/slider.html'" < slider.html
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          cd "$1"
+          cat > publish.php <<'PHP'
           <?php
           try{
           $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
           require '/home/rakudadou/www/hope-blog/common.php';
           if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
+          $lock=fopen(DATA.'write.lock','c');
+          if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
           $rows=loadj('articles.json');
           $keys=array_keys(array_filter($rows,fn($r)=>(int)$r['id']===18));
           if(count($keys)!==1)throw new RuntimeException('ID mismatch');
           $k=$keys[0];$row=$rows[$k];
           $hash=hash('sha256',serialize($row));
-          
-          echo "CHECKROW ",json_encode([$row['title'],$row['status'],$hash,hash('sha256',$row['body']),substr_count($row['body'],'id="lpn-bs-track"'),substr_count($row['body'],'<script>')],JSON_UNESCAPED_UNICODE),PHP_EOL;
-          }catch(Throwable $e){echo $e->getMessage();exit(1);}
+          $expected='c1fbae176503f74cc31898a5a30e9ccf26cf75f549ea79a72234f1f539c643ec';
+          $before=$rows;
+          if($argv[1]==='publish'){
+           if($hash!==$expected||$row['status']!=='public')throw new Exception('Article changed');
+           $backup=tempnam(DATA,'before-18-autoplay-');
+           if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new Exception('Backup failed');
+           $old=<<<'OLD'
+          <script>(function(){var t=document.getElementById('lpn-bs-track');if(!t||!t.children.length)return;var items=Array.from(t.children),p=document.getElementById('lpn-bs-prev'),n=document.getElementById('lpn-bs-next'),pos=document.getElementById('lpn-bs-position'),dots=Array.from(document.getElementById('lpn-bs-dots').children);var idx=0;function update(){idx=Math.max(0,Math.min(items.length-1,Math.round(t.scrollLeft/t.clientWidth)));pos.textContent=(idx+1)+' / '+items.length;p.disabled=idx===0;n.disabled=idx===items.length-1;dots.forEach(function(d,j){d.style.background=j===idx?'#a92323':'#fff';d.style.color=j===idx?'#fff':'#222';});}function go(i){i=Math.max(0,Math.min(items.length-1,i));t.scrollTo({left:items[i].offsetLeft-items[0].offsetLeft,behavior:'smooth'});}p.addEventListener('click',function(){go(idx-1)});n.addEventListener('click',function(){go(idx+1)});dots.forEach(function(d,i){d.addEventListener('click',function(e){e.preventDefault();go(i);});});t.addEventListener('scroll',update,{passive:true});document.getElementById('lpn-bs-controls').style.display='flex';update();})();</script>
+          OLD;
+           $new=trim(file_get_contents(__DIR__.'/slider.html'));
+           if(hash('sha256',$row['body'])!=='3d80a293473c2b5c024fd7d60e903a366427a5f19d4d0448c8c9d415e02f21ed'||substr_count($row['body'],$old)!==1||substr_count($new,'setInterval(')!==1)throw new Exception('Slider mismatch');
+           $row['body']=str_replace($old,$new,$row['body']);
+           if(str_replace($new,$old,$row['body'])!==$before[$k]['body'])throw new Exception('Unexpected diff');
+            file_put_contents(__DIR__.'/restore',serialize([$before[$k],$row]),LOCK_EX) or throw new Exception('Restore data failed');
+          }else{
+           [$original,$published]=unserialize(file_get_contents(__DIR__.'/restore'),['allowed_classes'=>false]);
+           if($row!==$published||hash('sha256',serialize($original))!==$expected)throw new Exception('Rollback conflict');
+           $row=$original;
+          }
+          $rows[$k]=$row;
+          try{writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new Exception('Readback failed');}
+          catch(Throwable $e){writej('articles.json',$before);throw $e;}
+          echo 'ARTICLE18 '.$row['status'].' '.strlen($row['body']).PHP_EOL;
+          flock($lock,LOCK_UN);fclose($lock);
+          }catch(Throwable $e){fwrite(STDERR,$e->getMessage().PHP_EOL);exit(1);}
           PHP
-          curl -fsSL -D headers https://www.rakudadou.jp/hope-blog/blog-entry-18.html -o entry.html
-          grep -i 'content-security-policy' headers || true
-          node <<'JS'
-          const s=require('fs').readFileSync('entry.html','utf8');
-          console.log('RENDER',s.includes('id="lpn-bs-track"'),s.includes('lpn-bs-controls'),s.includes('function go(i)'),s.split('id="lpn-bs-slide-').length-1);
-          console.log('BLOCK',s.slice(s.indexOf('左右にスワイプ'),s.indexOf('左右にスワイプ')+310));
-          console.log('SCRIPTS',Array.from(s.matchAll(/<script[^>]*>[\s\S]*?<\/script>/gi)).filter(m=>m[0].includes('lpn-bs-')).map(m=>m[0].slice(0,120)));
-          JS
+          php -l publish.php
+          php publish.php publish
+          REMOTE
+          rollback(){ connect "cd '$stage' && php publish.php restore"; }
+          trap rollback ERR
+          curl -fsS https://www.rakudadou.jp/hope-blog/blog-entry-18.html -o live.html
+          node check.cjs live
+          trap - ERR
+          echo 'PASS https://www.rakudadou.jp/hope-blog/blog-entry-18.html'
+          connect "cd '$stage' && rm -f restore publish.php slider.html && cd .. && rmdir '$stage'"
