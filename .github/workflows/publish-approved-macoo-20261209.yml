@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event.head_commit.message == 'Inspect article 18 and existing HOPE eyecatch sizing'
+    if: github.event.head_commit.message == 'Apply product-only LPN cover on article 18 preserving slideshow'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -33,37 +33,119 @@ jobs:
           connect() {
             ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
           }
-          connect 'php' <<'PHP'
+          cat "$GITHUB_WORKSPACE"/hope-blog-media/lpn18-cover-81218955/part-*.bin > eyecatch.png
+          echo '81218955340b69461087544db546595352fe51b8799f561d846faa87b7bf0d27  eyecatch.png' | sha256sum -c -
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-lpn18.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-lpn18.????????) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          
+          tar -cf - eyecatch.png | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          root=/home/rakudadou/www
+          pic="$root/hope-blog/assets/hope-blog-images/lpn18-81218955.png"
+          test -d "$root/hope-blog/assets/hope-blog-images" && test ! -L "$root/hope-blog/assets/hope-blog-images"
+          test "$(sha256 -q "$stage/eyecatch.png")" = 81218955340b69461087544db546595352fe51b8799f561d846faa87b7bf0d27
+          test ! -L "$pic"
+          if test -e "$pic"; then
+           test -f "$pic"
+           cmp -s "$stage/eyecatch.png" "$pic"
+          else
+           chmod 644 "$stage/eyecatch.png"
+           ln "$stage/eyecatch.png" "$pic"
+          fi
+          REMOTE
+          curl -fsSL --max-time 40 "https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/lpn18-81218955.png" -o live-eyecatch.png
+          cmp eyecatch.png live-eyecatch.png
+          echo "PASS live PNG matches"
+          npm install --no-audit --no-fund playwright
+          cat > check.cjs <<'JS'
+          const {chromium}=require('playwright'),assert=require('node:assert/strict');
+          const url='https://www.rakudadou.jp/hope-blog/blog-entry-18.html',src='/hope-blog/assets/hope-blog-images/lpn18-81218955.png',alt='ネイビーのLPNストレッチポールEXと、約20年愛用している緑の旧モデルのイメージ',live=!!process.argv[2];
+          async function main(){
+          const b=await chromium.launch({channel:'chrome',args:['--no-sandbox']});
+          try{
+          await Promise.all([390,1366].map(async width=>{
+           const p=await b.newPage({viewport:{width,height:870},isMobile:width===390,hasTouch:width===390});
+           const res=await p.goto(url,{waitUntil:'domcontentloaded'});
+           assert.equal(res.status(),200);
+           const root=p.locator('#e18 .blog_entry_text');
+           if(!live)await root.evaluate((el,{src,alt})=>{
+            if(el.querySelector('.hope-eyecatch'))throw Error('Existing cover');
+            const holder=document.createElement('p'),pic=document.createElement('img');
+            holder.className='hope-eyecatch';pic.src=src;pic.alt=alt;pic.style.cssText='max-width:100%;height:auto';holder.append(pic);el.prepend(holder)
+           },{src,alt});
+           const cover=root.locator('.hope-eyecatch img');
+           assert.equal(await cover.count(),1);
+           assert.equal(await p.locator('img[src*="lpn18-81218955"]').count(),1);
+           const metrics=await cover.evaluate(async img=>{
+            await img.decode();let rect=img.getBoundingClientRect();
+            return [img.naturalWidth,img.naturalHeight,rect.x,rect.width,rect.height,img.parentElement===img.closest('.blog_entry_text').firstElementChild,document.documentElement.scrollWidth-innerWidth,img.getAttribute('alt')];
+           });
+           console.log(live?'PUBLIC':'PREVIEW',width,JSON.stringify(metrics));
+           assert.deepEqual(metrics.slice(0,2),[1536,1024]);
+           assert(metrics[2]>=0&&metrics[2]+metrics[3]<=width+1&&metrics[3]>280&&Math.abs(metrics[3]*2/3-metrics[4])<1&&metrics[5]&&metrics[6]<1);
+           assert.equal(await root.locator('#lpn-bs-track img').count(),12);
+           assert.equal(await root.locator('video').count(),2);
+           assert.deepEqual(await root.locator('a[href^="https://link.amazon/"]').evaluateAll(as=>[...new Set(as.map(a=>a.href))].sort()),['https://link.amazon/B06zK9Adi','https://link.amazon/B09g5L3VF']);
+           const track=root.locator('#lpn-bs-track');
+           await track.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+           await p.waitForFunction(()=>document.querySelector('#lpn-bs-position').innerText==='2 / 12',null,{timeout:9000});
+           console.log('PASS cover, slider, videos and Amazon links',width);
+           await p.close();
+          }));
+          }finally{await b.close()}
+          }
+          main().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node check.cjs
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          cd "$1"
+          cat > publish.php <<'PHP'
           <?php
           try{
           $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
           require '/home/rakudadou/www/hope-blog/common.php';
           if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
+          $lock=fopen(DATA.'write.lock','c');
+          if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
           $rows=loadj('articles.json');
           $keys=array_keys(array_filter($rows,fn($r)=>(int)$r['id']===18));
           if(count($keys)!==1)throw new RuntimeException('ID mismatch');
           $k=$keys[0];$row=$rows[$k];
           $hash=hash('sha256',serialize($row));
-          
-          echo "BEFORE ",json_encode([$row['title'],$row['status'],$hash,hash('sha256',$row['body']),$row['eyecatch']??null,$row['image']??null,$row['eyecatch_alt']??null,substr_count($row['body'],'setInterval(')],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),PHP_EOL;
-          }catch(Throwable $e){echo $e->getMessage();exit(1);}
+          $expected='13519dbd5f3f143c5d2c25fc61c63f28276ba0b7e2ecba64f4453a15a88c18f1';
+          $before=$rows;
+          if($argv[1]==='publish'){
+           if($hash!==$expected||$row['status']!=='public')throw new Exception('Article changed');
+           $backup=tempnam(DATA,'before-18-cover-');
+           if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new Exception('Backup failed');
+           if(hash('sha256',$row['body'])!=='1b531dd78d8120f1eb7560da35c89ea1fbede8600e195e35d3427e2f3c992003'||($row['image']??'')!==''||($row['eyecatch']??'')!=='')throw new Exception('Article or cover changed');
+           $row['image']=$row['eyecatch']='/hope-blog/assets/hope-blog-images/lpn18-81218955.png';
+           $row['eyecatch_alt']='ネイビーのLPNストレッチポールEXと、約20年愛用している緑の旧モデルのイメージ';
+           if($row['body']!==$before[$k]['body'])throw new Exception('Unexpected diff');
+            file_put_contents(__DIR__.'/restore',serialize([$before[$k],$row]),LOCK_EX) or throw new Exception('Restore data failed');
+          }else{
+           [$original,$published]=unserialize(file_get_contents(__DIR__.'/restore'),['allowed_classes'=>false]);
+           if($row!==$published||hash('sha256',serialize($original))!==$expected)throw new Exception('Rollback conflict');
+           $row=$original;
+          }
+          $rows[$k]=$row;
+          try{writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new Exception('Readback failed');}
+          catch(Throwable $e){writej('articles.json',$before);throw $e;}
+          echo 'ARTICLE18 '.$row['status'].' '.strlen($row['body']).PHP_EOL;
+          flock($lock,LOCK_UN);fclose($lock);
+          }catch(Throwable $e){fwrite(STDERR,$e->getMessage().PHP_EOL);exit(1);}
           PHP
-          npm install --no-audit --no-fund playwright
-          node <<'JS'
-          const {chromium}=require('playwright');
-          (async()=>{
-           const b=await chromium.launch({channel:'chrome',args:['--no-sandbox']});
-           const base="https://www.rakudadou.jp/hope-blog/";
-           const p=await b.newPage();
-           for(const page of ['blog-entry-18.html','blog-entry-65.html','?all=']){
-            await p.goto(base+page,{waitUntil:'domcontentloaded'});
-            console.log('TAGS',page,await p.evaluate(()=>{let a=document.querySelector('a[href*="blog-entry-18.html"]'),title=document.querySelector('.blog_entry_title');return [document.querySelector('meta[property="og:image"]')?.content,title?.parentElement?.outerHTML.slice(0,730),a?.outerHTML.slice(0,270),document.images[0]?.outerHTML?.slice(0,255),document.querySelector('img[src*="f3cdacf"]')?.parentElement?.outerHTML.slice(0,440)].join(' ').replace(/\s+/g,' ')}));
-            if(page==='?all=')console.log('NAV',await p.evaluate(()=>Array.from(document.links).filter(x=>x.href.includes('page=')).slice(-7).map(a=>a.href)));
-            for(const width of [390,1366]){
-             await p.setViewportSize({width,height:840});
-             console.log('SIZES',page,width,await p.evaluate(async()=>{let im=[...document.images].filter(x=>x.src.includes('hope-blog-images/')).slice(0,2);await Promise.allSettled(im.map(x=>{x.loading='eager';return x.decode()}));return JSON.stringify(im.map(x=>[x.className,x.naturalWidth,x.naturalHeight,x.width,x.height,getComputedStyle(x).objectFit,x.parentElement.className]))}));
-            }
-           }
-           await b.close();
-          })().catch(e=>{console.error(e);process.exit(1)});
-          JS
+          php -l publish.php
+          php publish.php publish
+          REMOTE
+          rollback(){ connect "cd '$stage' && php publish.php restore"; }
+          trap rollback ERR
+          curl -fsS https://www.rakudadou.jp/hope-blog/blog-entry-18.html -o live.html
+          node check.cjs live
+          trap - ERR
+          echo 'PASS https://www.rakudadou.jp/hope-blog/blog-entry-18.html'
+          connect "cd '$stage' && rm -f restore publish.php eyecatch.png && cd .. && rmdir '$stage'"
