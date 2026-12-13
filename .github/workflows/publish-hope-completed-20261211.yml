@@ -24,7 +24,7 @@ permissions:
   contents: read
 jobs:
   inspect-news-125:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.event.head_commit.message == 'Publish verified article 125 news card'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -127,9 +127,64 @@ jobs:
               browser.close()
           PY
           python3 check-news.py
-          echo 'PASS read-only candidate; no production writes'
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          digest=lambda b:hashlib.sha256(b).hexdigest()
+          original=digest(Path('current.html').read_bytes())
+          revised=digest(Path('revised.html').read_bytes())
+          assert original=='5b51ef30803941ca05c389354da4448fe01e310b0a5351664946e712951c9222'
+          assert revised=='8096ce4e2c9b28b8d9138ec903dd08f58e8d10a38b5e2d87721bee47de2f2473'
+          assert digest(('index.html '+original+' '+revised+'\n').encode())=='2fe621c6efdd1a8b0b757f9835d915cf2d2616e1b84a102b6782e83e04a255eb'
+          PY
+          test "$GITHUB_REF" = refs/heads/main
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-publish.*) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          tar -cf - revised.html | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = 5b51ef30803941ca05c389354da4448fe01e310b0a5351664946e712951c9222
+          test "$(sha256 -q "$stage/revised.html")" = 8096ce4e2c9b28b8d9138ec903dd08f58e8d10a38b5e2d87721bee47de2f2473
+          mkdir "$stage/backup"
+          cp -p index.html "$stage/backup/index.html"
+          chmod 644 "$stage/revised.html"
+          trap 'cp -p "$stage/backup/index.html" index.html' EXIT
+          mv "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = 8096ce4e2c9b28b8d9138ec903dd08f58e8d10a38b5e2d87721bee47de2f2473
+          trap - EXIT
+          echo 'PASS published approved index.html only; private backup saved'
+          REMOTE
+          cat > verify-news.py <<'PY'
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          from urllib.parse import quote
+          expected=Path('revised.html').read_bytes()
+          base='https://www.rakudadou.jp/'
+          for url in (base,base+quote('宇部市/パーソナルジム/')):
+              for agent in ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1'):
+                  with urlopen(Request(url,headers={'User-Agent':agent,'Cache-Control':'no-cache'}),timeout=25) as r:
+                      assert r.status==200 and r.read()==expected,(url,agent,r.status)
+                  print('PASS public exact bytes',url,agent[:40])
+          PY
+          if ! (python3 verify-news.py && python3 check-news.py --live); then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = 8096ce4e2c9b28b8d9138ec903dd08f58e8d10a38b5e2d87721bee47de2f2473
+          cp -p "$stage/backup/index.html" index.html
+          test "$(sha256 -q index.html)" = 5b51ef30803941ca05c389354da4448fe01e310b0a5351664946e712951c9222
+          echo 'Rolled back: public verification failed'
+          ROLLBACK
+            exit 1
+          fi
+          echo 'PASS article 125 published and verified on live homepage'
   fix:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message != 'Publish verified article 125 news card')
     permissions:
       contents: read
       id-token: write
