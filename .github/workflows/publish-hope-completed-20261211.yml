@@ -215,28 +215,135 @@ jobs:
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
           trial_message=$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$trial_message" = 'Inspect current HOPE blog links' ]; then
-            identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
-            test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
-            connect 'cat /home/rakudadou/www/hope-mobile/index.html' > current.html
-            python3 - <<'PY'
+          if [ "$GITHUB_EVENT_NAME" = push ] && { [ "$trial_message" = 'Preflight only HOPE automatic latest card' ] || [ "$trial_message" = 'Publish verified HOPE automatic latest card' ]; }; then
+          identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
+          test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > current.html
+          python3 -m pip install --quiet beautifulsoup4 playwright pillow
+          python3 - <<'PY'
           from pathlib import Path
-          from urllib.request import urlopen, Request
-          from urllib.parse import quote
-          import hashlib,re
-          data=Path('current.html').read_bytes()
-          print('INDEX SHA',hashlib.sha256(data).hexdigest())
-          for a in re.findall(r'<a [^>]*hope-blog[^>]*>.*?</a>',data.decode()):
-              print('BLOG LINK',a[:380])
+          from urllib.request import Request,urlopen
+          from bs4 import BeautifulSoup
+          import hashlib,html
+          raw=Path('current.html').read_bytes()
+          digest=lambda b:hashlib.sha256(b).hexdigest()
+          assert digest(raw)=='8096ce4e2c9b28b8d9138ec903dd08f58e8d10a38b5e2d87721bee47de2f2473'
           base='https://www.rakudadou.jp/'
+          from urllib.parse import quote
           for path in ('',quote('宇部市/パーソナルジム/')):
-              with urlopen(Request(base+path,headers={'User-Agent':'Mozilla/5.0'}),timeout=25) as r:
-                  assert r.status==200 and r.read()==data
-          print('PASS exact homepage')
+              with urlopen(Request(base+path,headers={'Cache-Control':'no-cache'}),timeout=25) as r:
+                  assert r.status==200 and r.read()==raw
+          script="""<script id="hope-latest-card">
+          (() => {
+            const refresh = async () => {
+              const cards = [...document.querySelectorAll('.slide-body')].filter(el => el.querySelector('h3')?.textContent.trim() === '新着ブログ');
+              const mobile = [...document.querySelectorAll('a')].filter(a => a.querySelector('img[src$="/mobile-carousel/blog.webp"]') && a.querySelector('b'));
+              if (!cards.length && !mobile.length) return;
+              try {
+                const response = await fetch('/hope-blog/?all=', {cache:'no-store',signal:AbortSignal.timeout(8000)});
+                if (!response.ok || new URL(response.url).origin !== location.origin) return;
+                const doc = document.createElement('template');
+                doc.innerHTML = await response.text();
+                const first = doc.content.querySelector('.titlelist_item a.titlelist_item_title[href]');
+                const title = first?.textContent.trim();
+                if (!title) return;
+                const dest = new URL(first.getAttribute('href'),response.url);
+                if (dest.origin !== location.origin || !dest.pathname.startsWith('/hope-blog/') || dest.pathname === '/hope-blog/') return;
+                function show(a,p) {
+                  if (!a || !p) return;
+                  a.href = dest.href;
+                  a.title = title;
+                  a.setAttribute('aria-label','記事を読む：'+title);
+                  p.textContent = title;
+                  Object.assign(p.style,{display:'-webkit-box',webkitBoxOrient:'vertical',webkitLineClamp:'2',overflow:'hidden',whiteSpace:'normal',overflowWrap:'anywhere'});
+                  a.dataset.hopeLatest = 'ready';
+                }
+                cards.forEach(el=>show(el.querySelector('a'),el.querySelector('p')));
+                mobile.forEach(a=>show(a,a.querySelector('b')));
+              } catch (_) { /* Retain the existing working card if the list is unavailable. */ }
+            };
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',refresh,{once:true});
+            else refresh();
+            window.addEventListener('pageshow',e=>{if(e.persisted)refresh()});
+          })();
+          </script>""".encode()
+          assert script not in raw and raw.count(b'</head>')>=1
+          candidate=raw.replace(b'</head>',script+b'</head>',1)
+          assert candidate.replace(script,b'')==raw
+          print('HEADS',raw.count(b'</head>'))
+          Path('revised.html').write_bytes(candidate)
+          print('APPROVED_FILES candidate: index.html')
+          print('ORIGINAL SHA256',digest(raw))
+          print('REVISED SHA256',digest(candidate))
+          print('APPROVED_MANIFEST candidate:',digest(('index.html '+digest(raw)+' '+digest(candidate)+'\n').encode()))
           PY
-            mkdir -p mockup
-            sha256sum current.html > mockup/home.sha256
-            exit 0
+          cat > check-news.py <<'PY'
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import urlsplit
+          base='https://www.rakudadou.jp/'
+          import sys
+          from urllib.request import urlopen
+          from urllib.parse import urljoin
+          from bs4 import BeautifulSoup
+          listing=base+'hope-blog/?all='
+          with urlopen(listing,timeout=25) as r:
+              latest=BeautifulSoup(r.read(),'html.parser').select_one('.titlelist_item a.titlelist_item_title[href]')
+          title=latest.get_text(strip=True)
+          url=urljoin(listing,latest['href'])
+          assert url.startswith(base+'hope-blog/') and title
+          print('LATEST',url,title,flush=True)
+          source=Path('current.html').read_bytes()
+          revised=Path('revised.html').read_bytes()
+          import sys
+          live='--live' in sys.argv
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel='chrome',headless=True,args=['--no-sandbox'])
+              for width in (390,1024,1366,1920):
+                  mobile=width==390
+                  context=browser.new_context(viewport={'width':width,'height':900},is_mobile=mobile,has_touch=mobile,device_scale_factor=1,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0'))
+                  before=context.new_page()
+                  after=context.new_page()
+                  before.route(base,lambda r:r.fulfill(status=200,content_type='text/html; charset=utf-8',body=source))
+                  if not live:
+                      after.route(base,lambda r:r.fulfill(status=200,content_type='text/html; charset=utf-8',body=revised))
+                  for page in (before,after):
+                      resp=page.goto(base,wait_until='domcontentloaded',timeout=35000)
+                      assert resp.status==200
+                      page.wait_for_timeout(300)
+                      assert page.evaluate('document.documentElement.scrollWidth')<=width,('overflow',width)
+                  print('NEWS',width,after.locator('a[href*="hope-blog"]').evaluate_all("es=>es.map(e=>[e.innerText.slice(0,50),e.href,!!e.offsetWidth])"),flush=True)
+                  sel='a[data-hope-latest="ready"]'
+                  after.wait_for_selector(sel,state='attached',timeout=12000)
+                  cards=after.locator(sel)
+                  assert cards.count()>0
+                  for a in cards.all():
+                      assert a.get_attribute('href')==url and a.get_attribute('title')==title
+                      assert a.evaluate("a=> (a.querySelector('b')||a.parentElement.querySelector('p')).textContent")==title
+                  assert cards.filter(visible=True).count()>0
+                  assert after.evaluate('document.documentElement.scrollWidth')<=width
+                  assert before.locator('img').evaluate_all('es=>es.map(e=>e.getAttribute("src"))')==after.locator('img').evaluate_all('es=>es.map(e=>e.getAttribute("src"))')
+                  assert before.locator('a:not(:has(img[src$="/mobile-carousel/blog.webp"]))').evaluate_all("es=>es.filter(a=>!a.closest('.slide-body')).map(a=>a.href)")==after.locator('a:not(:has(img[src$="/mobile-carousel/blog.webp"]))').evaluate_all("es=>es.filter(a=>!a.closest('.slide-body')).map(a=>a.href)")
+                  link=cards.filter(visible=True).first
+                  print('PASS current',width,link.get_attribute('href'),flush=True)
+                  if width in (390,1366):
+                      with context.new_page() as dest:
+                          response=dest.goto(link.get_attribute('href'),wait_until='domcontentloaded',timeout=25000)
+                          assert response.ok and title in dest.title()
+                  if not live:
+                      after.route(listing,lambda r:r.fulfill(content_type='text/html; charset=utf-8',body='<li class="titlelist_item"><a class="titlelist_item_title" href="/hope-blog/future-test.html">新着テスト</a></li>'))
+                      after.goto(base,wait_until='domcontentloaded',timeout=35000)
+                      after.wait_for_selector(sel+'[href$="/future-test.html"][title="新着テスト"]',state='attached',timeout=10000)
+                      print('PASS next article',width,flush=True)
+                  context.close()
+              browser.close()
+          PY
+          python3 check-news.py
+          mkdir -p mockup
+          sha256sum current.html revised.html > mockup/home.sha256
+          if [ "$trial_message" = 'Preflight only HOPE automatic latest card' ]; then exit 0; fi
+          exit 1
+          exit 0
           fi
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$trial_message" = 'Inspect current HOPE trial return links' ]; then
             identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
