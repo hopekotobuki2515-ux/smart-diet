@@ -26,22 +26,121 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
-          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Inspect confirmed HOPE private home page article card template read only" ]]; then
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Restore existing nested image paths in HOPE recent article cards" ]]; then
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() {
             ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
           }
-          connect php <<'PHP'
+          connect php > expected.json <<'PHP'
           <?php
           require '/home/rakudadou/www/hope-blog/common.php';
           if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new Exception('Data mismatch');
           $root='/home/rakudadou/www/hope-blog/';
           
-          $p=DATA.'home-page.php';echo 'TEMPLATE ',hash_file('sha256',$p),"\n";
-          foreach(file($p) as $i=>$l)if(preg_match('/<\?php|article-card|article-copy|recent-heading|eyecatch|thumb|\$[a-z]/i',$l,$m,PREG_OFFSET_CAPTURE))echo $i+1,' ',substr(trim($l),max(0,$m[0][1]-80),680),"\n";
+          $p=DATA.'home-page.php';
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new Exception('Lock failed');
+          if(is_link($p)||hash_file('sha256',$p)!=='48e14439ed4f3af8ff7dad1f75b38becc5afabb16e65a1252fe1790c071731f3')throw new Exception('Template changed');
+          $s=file_get_contents($p);
+          $lines=explode("\n",$s);
+          $find=<<<'OLD'
+          ||preg_match('~^/hope-blog/assets/hope-blog-images/[a-f0-9]{48}\.(?:jpg|png|webp|gif)$~D',$img)
+          OLD;
+          $extra=<<<'NEW'
+          ||(preg_match('~^/hope-blog/assets/hope-blog-images/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp|gif)$~D',$img)&&is_file('/home/rakudadou/www'.$img))
+          NEW;
+          if(!str_contains($lines[105],"foreach(\$recent")||!str_contains($lines[105],"===124)continue"))throw new Exception('Unexpected renderer');
+          $lines[105]=str_replace($find,$find.$extra,$lines[105],$n);
+          $new=implode("\n",$lines);
+          if($n!==1||str_replace($extra,'',$new)!==$s)throw new Exception('Diff failed');
+          $expected=[];
+          foreach(loadj('articles.json') as $a){
+          $id=(int)$a['id'];if($id<144||$id>152)continue;
+          $img=$a['image'];
+          if($img!==$a['eyecatch']||!preg_match('~^/hope-blog/assets/hope-blog-images/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp|gif)$~D',$img)||!is_file('/home/rakudadou/www'.$img))throw new Exception('Image mismatch');
+          $expected["/hope-blog/blog-entry-$id.html"]=[$img,$a['title']];
+          }
+          if(count($expected)!==9)throw new Exception('Unexpected count');
+          
+          echo json_encode($expected);
           PHP
+          python -m pip -q install playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys,shutil,json
+          data=json.load(open("expected.json"))
+          with sync_playwright() as w:
+           b=w.chromium.launch(executable_path=shutil.which("google-chrome"),args=["--no-sandbox"])
+           for width in (390,1366):
+            p=b.new_page(viewport={'width':width,'height':860},is_mobile=width==390,has_touch=width==390)
+            r=p.goto("https://www.rakudadou.jp/hope-blog/?v=20261212-blog-nav#recent-heading",wait_until="domcontentloaded")
+            assert r.status==200
+            cards=p.locator('#recent-heading + .articles a.article-card[href*="blog-entry-"]')
+            assert cards.count()==len(data)==9
+            for a in cards.all():
+             href=a.get_attribute("href")
+             expected=data[href]
+             assert a.locator("h3").inner_text().strip()==expected[1].strip()
+             if sys.argv[1]=='pre':
+              assert a.locator('img').count()==0
+              a.evaluate("""(a,s)=>{let i=document.createElement('img'); i.className='thumb';i.src=s;i.width=640;i.height=426;i.loading='lazy';i.decoding='async';a.prepend(i)}""",expected[0])
+             img=a.locator("img.thumb")
+             assert img.count()==1 and img.get_attribute('src')==expected[0],href
+             img.scroll_into_view_if_needed()
+             img.evaluate("async i=>{await i.decode()}")
+             assert img.is_visible() and img.evaluate("i=>i.naturalWidth>0&&i.clientWidth>50&&i.clientHeight>30&&i.getBoundingClientRect().right<=innerWidth+1"),href
+            print('PASS',width,cards.count(),flush=True)
+           b.close()
+          PY
+          python check.py pre
+          connect php > receipt <<'PHP'
+          <?php
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new Exception('Data mismatch');
+          $root='/home/rakudadou/www/hope-blog/';
+          
+          $p=DATA.'home-page.php';
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new Exception('Lock failed');
+          if(is_link($p)||hash_file('sha256',$p)!=='48e14439ed4f3af8ff7dad1f75b38becc5afabb16e65a1252fe1790c071731f3')throw new Exception('Template changed');
+          $s=file_get_contents($p);
+          $lines=explode("\n",$s);
+          $find=<<<'OLD'
+          ||preg_match('~^/hope-blog/assets/hope-blog-images/[a-f0-9]{48}\.(?:jpg|png|webp|gif)$~D',$img)
+          OLD;
+          $extra=<<<'NEW'
+          ||(preg_match('~^/hope-blog/assets/hope-blog-images/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp|gif)$~D',$img)&&is_file('/home/rakudadou/www'.$img))
+          NEW;
+          if(!str_contains($lines[105],"foreach(\$recent")||!str_contains($lines[105],"===124)continue"))throw new Exception('Unexpected renderer');
+          $lines[105]=str_replace($find,$find.$extra,$lines[105],$n);
+          $new=implode("\n",$lines);
+          if($n!==1||str_replace($extra,'',$new)!==$s)throw new Exception('Diff failed');
+          $expected=[];
+          foreach(loadj('articles.json') as $a){
+          $id=(int)$a['id'];if($id<144||$id>152)continue;
+          $img=$a['image'];
+          if($img!==$a['eyecatch']||!preg_match('~^/hope-blog/assets/hope-blog-images/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp|gif)$~D',$img)||!is_file('/home/rakudadou/www'.$img))throw new Exception('Image mismatch');
+          $expected["/hope-blog/blog-entry-$id.html"]=[$img,$a['title']];
+          }
+          if(count($expected)!==9)throw new Exception('Unexpected count');
+          
+          $backup=tempnam(DATA,'before-recent-image-');
+          if(!$backup||!copy($p,$backup)||!chmod($backup,0600)||file_get_contents($backup)!==$s)throw new Exception('Backup failed');
+          $tmp=tempnam(DATA,'recent-stage-');
+          if(file_put_contents($tmp,$new)!==strlen($new)||!chmod($tmp,fileperms($p)&0777))throw new Exception('Stage failed');
+          exec(escapeshellarg(PHP_BINARY).' -l '.escapeshellarg($tmp),$out,$rc);
+          if($rc!==0||file_get_contents($p)!==$s||file_get_contents($tmp)!==$new)throw new Exception('Lint/readback failed');
+          if(!rename($tmp,$p))throw new Exception('Rename failed');
+          echo basename($backup),' ',hash('sha256',$new),"\n";
+          PHP
+          cat receipt
+          sleep 3
+          if ! python check.py live; then
+          read -r backup digest < receipt
+          [[ "$backup" =~ ^before-recent-image-[a-zA-Z0-9]+$ && "$digest" =~ ^[a-f0-9]{64}$ ]]
+          connect "php -r 'chdir(\"/home/rakudadou/hope-blog-private/data\"); if(hash_file(\"sha256\",\"home-page.php\")===\"$digest\" && hash_file(\"sha256\",\"$backup\")===\"48e14439ed4f3af8ff7dad1f75b38becc5afabb16e65a1252fe1790c071731f3\"){copy(\"$backup\",\"home-page.php\");echo \"RESTORED\";}'"
+          exit 1
+          fi
           exit 0
           fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
