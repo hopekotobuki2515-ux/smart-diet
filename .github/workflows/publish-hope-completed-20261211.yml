@@ -134,7 +134,7 @@ jobs:
           original=digest(Path('current.html').read_bytes())
           revised=digest(Path('revised.html').read_bytes())
           assert original=='5b51ef30803941ca05c389354da4448fe01e310b0a5351664946e712951c9222'
-          assert revised=='8096ce4e2c9b28b8d9138ec903dd08f58e8d10a38b5e2d87721bee47de2f2473'
+          assert revised=='77fc06533b5ec31a7963d67b6ce2b79277a8f3776d1070b85e450a346b30aa95'
           assert digest(('index.html '+original+' '+revised+'\n').encode())=='2fe621c6efdd1a8b0b757f9835d915cf2d2616e1b84a102b6782e83e04a255eb'
           PY
           test "$GITHUB_REF" = refs/heads/main
