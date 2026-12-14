@@ -215,6 +215,43 @@ jobs:
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
           trial_message=$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$trial_message" = 'Inspect current HOPE trial return links' ]; then
+            identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
+            test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
+            connect 'cat /home/rakudadou/www/hope-mobile/体験トレーニング/index.html' > trial.html
+            connect 'cat /home/rakudadou/www/hope-mobile/preview-new-20261210-trial.html' > preview.html
+            python3 -m pip install --quiet beautifulsoup4
+            python3 - <<'PY'
+          from pathlib import Path
+          from bs4 import BeautifulSoup
+          from urllib.parse import quote
+          from urllib.request import Request,urlopen
+          import hashlib
+          base='https://www.rakudadou.jp/'
+          url=base+quote('体験トレーニング/プール/ジム/スポーツクラブ/フィットネスクラブ/24時間/筋トレ/ダイエット/')
+          def inspect(label,data):
+              print(label,hashlib.sha256(data).hexdigest(),flush=True)
+              soup=BeautifulSoup(data,'html.parser')
+              for a in soup.select('a[href]'):
+                  if 'ホーム' in a.get_text(strip=True) or 'preview-new-20261210-home' in a['href'] or a.has_attr('data-hope-home-return'):
+                      print('HOME LINK',str(a)[:800],flush=True)
+          for f in ('trial.html','preview.html'):
+              inspect(f,Path(f).read_bytes())
+          for u in (url,base+'hope-mobile/preview-new-20261210-trial.html',base):
+              for ua in ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1'):
+                  for fresh in (False,True):
+                      try:
+                          headers={'User-Agent':ua}
+                          if fresh:headers['Cache-Control']='no-cache'
+                          with urlopen(Request(u,headers=headers),timeout=15) as r:
+                              print('PUBLIC',u,r.geturl(),ua[:45],fresh,r.status,r.headers.get('Age'),r.headers.get('Cache-Control'),flush=True)
+                              inspect('PUBLIC HTML',r.read())
+                      except Exception as e:print('PUBLIC ERROR',str(e),flush=True)
+          PY
+            mkdir -p mockup
+            cp trial.html preview.html mockup/
+            exit 0
+          fi
           if [ "$GITHUB_EVENT_NAME" = push ] && { [ "$trial_message" = 'Preflight only HOPE trial home return link' ] || [ "$trial_message" = 'Publish verified HOPE trial home return link' ]; }; then
             identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
             test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
