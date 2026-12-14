@@ -26,7 +26,7 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
-          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Audit all HOPE listing page sizes and image metadata read only" ]]; then
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Inspect HOPE 57 and 75 original image references and pagination rules read only" ]]; then
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
@@ -39,13 +39,13 @@ jobs:
           if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new Exception('Data mismatch');
           $root='/home/rakudadou/www/hope-blog/';
           
-          foreach(['index.php','common.php'] as $name){
-          $p=$root.$name;echo 'FILE ',$name,' ',hash_file('sha256',$p),"\n";
-          foreach(file($p) as $i=>$l)if(preg_match('/titlelist|publicrows|array_slice|perpage|pagination|eyecatch|thumb|\$img|\$page|玄米/i',$l))echo $i+1,' ',substr($l,0,1300),"\n";
+          foreach(file($root.'index.php') as $i=>$l)if($i>=19&&$i<60)echo $i+1,' ',substr($l,0,2600),"\n";
+          foreach(publicrows(loadj('articles.json')) as $a)if(in_array($a['id'],[57,75,56,74,76,58,107,108,109])){
+          echo 'ITEM ',$a['id'],' ',$a['title'],' ',$a['image'],"\n";
+          if(in_array($a['id'],[57,75])){preg_match_all('~<img[^>]+>~i',$a['body'].$a['more'],$m);foreach(array_slice($m[0],0,6) as $im)echo substr($im,0,330),"\n";}
           }
-          foreach(loadj('articles.json') as $a){
-          $im=$a['eyecatch']??'';$im=$im?:($a['image']??'');
-          echo 'ART ',$a['id'],' ',$a['status'],' ',$a['category'],' ',($im===''?'NONE':(str_starts_with($im,'/')&&!is_file('/home/rakudadou/www'.$im)?'MISSING':"OK")),' ',substr($im,0,130),"\n";}
+          foreach(glob($root.'assets/hope-blog-images/*') as $p)if(preg_match('/(?:^|[-_])(?:57|75)(?:[._-]|$)/',basename($p)))echo 'ASSET ',basename($p),"\n";
+          foreach(glob(DATA.'*') as $p)if(preg_match('/original|^articles|import|eye|^before-.*(57|75)\b/',basename($p)))echo 'SOURCE ',basename($p),"\n";
           PHP
           exit 0
           fi
