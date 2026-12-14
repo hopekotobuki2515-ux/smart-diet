@@ -225,14 +225,15 @@ jobs:
           echo videoPublicationFile('hope',videoPublicStructure('hope',$path));
           PHP
             target=$(connect 'php -d display_errors=stderr -d log_errors=0' < locate.php)
-            case "$target" in /home/rakudadou/www/hope-mobile/*.html) ;; *) echo "Unexpected trial mapping"; exit 1;; esac
+            test "$target" = "/home/rakudadou/www/hope-mobile/体験トレーニング/index.html"
             printf "Trial mapping: %s\n" "$target"
             export TRIAL_TARGET="$target"
             connect "cat '$target'" > original.html
+            connect 'cat /home/rakudadou/www/hope-mobile/index.html' > home-current.html
             python3 -m pip install --quiet beautifulsoup4 playwright
             python3 - <<'PY'
           from pathlib import Path
-          from urllib.parse import quote
+          from urllib.parse import quote,unquote
           from urllib.request import Request,urlopen
           from bs4 import BeautifulSoup
           import re,hashlib
@@ -240,6 +241,8 @@ jobs:
           base='https://www.rakudadou.jp/'
           url=base+quote('体験トレーニング/プール/ジム/スポーツクラブ/フィットネスクラブ/24時間/筋トレ/ダイエット/')
           old=base+'hope-mobile/preview-new-20261210-home.html'
+          canonical=base+'宇部市/パーソナルジム/'
+          home_current=Path('home-current.html').read_bytes()
           pattern='<a href="([^"]+)" data-hope-home-return="true"[^>]*>ホームに戻る</a>'.encode()
           matches=list(re.finditer(pattern,original))
           assert len(matches)==1 and matches[0].group(1)==old.encode()
@@ -251,7 +254,8 @@ jobs:
               with urlopen(Request(url,headers={'User-Agent':ua,'Cache-Control':'no-cache'}),timeout=25) as r:
                   assert r.status==200 and m.group() in r.read()
               with urlopen(Request(base,headers={'User-Agent':ua}),timeout=25) as r:
-                  assert r.status==200 and r.geturl()==base
+                  print('HOME destination',r.status,r.geturl(),flush=True)
+                  assert r.status==200 and unquote(r.geturl()) in (base,canonical) and r.read()==home_current
           Path('revised.html').write_bytes(revised)
           from playwright.sync_api import sync_playwright
           from urllib.parse import urlsplit
@@ -268,13 +272,13 @@ jobs:
                       assert a.count()==1 and a.get_attribute('href')==dest and a.is_visible()
                   assert before.locator('[data-hope-home-return]').bounding_box()==after.locator('[data-hope-home-return]').bounding_box()
                   after.locator('[data-hope-home-return]').click(timeout=10000)
-                  after.wait_for_url(base,timeout=25000)
+                  after.wait_for_url(lambda dest:unquote(dest) in (base,canonical),timeout=25000)
                   print('PASS home button',width,flush=True)
                   context.close()
               browser.close()
           digest=lambda b:hashlib.sha256(b).hexdigest()
           import os
-          filename=Path(os.environ['TRIAL_TARGET']).name
+          filename=Path(os.environ['TRIAL_TARGET']).relative_to('/home/rakudadou/www/hope-mobile').as_posix()
           manifest=filename+' '+digest(original)+' '+digest(revised)+'\n'
           print('APPROVED_FILES candidate:',filename)
           print('ORIGINAL SHA256',digest(original))
