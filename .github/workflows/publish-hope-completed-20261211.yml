@@ -215,6 +215,29 @@ jobs:
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
           trial_message=$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$trial_message" = 'Inspect current HOPE blog links' ]; then
+            identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
+            test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
+            connect 'cat /home/rakudadou/www/hope-mobile/index.html' > current.html
+            python3 - <<'PY'
+          from pathlib import Path
+          from urllib.request import urlopen, Request
+          from urllib.parse import quote
+          import hashlib,re
+          data=Path('current.html').read_bytes()
+          print('INDEX SHA',hashlib.sha256(data).hexdigest())
+          for a in re.findall(r'<a [^>]*hope-blog[^>]*>.*?</a>',data.decode()):
+              print('BLOG LINK',a[:380])
+          base='https://www.rakudadou.jp/'
+          for path in ('',quote('宇部市/パーソナルジム/')):
+              with urlopen(Request(base+path,headers={'User-Agent':'Mozilla/5.0'}),timeout=25) as r:
+                  assert r.status==200 and r.read()==data
+          print('PASS exact homepage')
+          PY
+            mkdir -p mockup
+            sha256sum current.html > mockup/home.sha256
+            exit 0
+          fi
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$trial_message" = 'Inspect current HOPE trial return links' ]; then
             identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
             test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
