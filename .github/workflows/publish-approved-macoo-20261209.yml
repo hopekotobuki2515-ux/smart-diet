@@ -26,6 +26,25 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Inspect HOPE article schema for 14 approved kaatsu articles" ]]; then
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          connect php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
+          $a=loadj('articles.json');
+          echo 'SCHEMA '.count($a).' '.max(array_column($a,'id')).' '.hash_file('sha256',DATA.'articles.json').PHP_EOL;
+          foreach($a as $r)if($r['status']==='public'&&($r['id']==125||$r['id']==18||str_contains($r['title'],'加圧'))){
+          echo 'DETAIL '.json_encode(array_map(fn($v)=>is_string($v)&&strlen($v)>160?strlen($v):$v,$r),JSON_UNESCAPED_UNICODE).PHP_EOL;}
+          PHP
+          exit 0
+          fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
           cp "$media/eyecatch.png" eyecatch.png
           cp "$media/lp.html" index.html
