@@ -26,7 +26,7 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
-          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Preflight HOPE 14 kaatsu articles and images" ]]; then
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Publish verified HOPE 14 kaatsu articles 126 through 139" ]]; then
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
@@ -81,11 +81,47 @@ jobs:
           $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
           require '/home/rakudadou/www/hope-blog/common.php';
           if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new Exception('Lock failed');
           $rows=loadj('articles.json');$new=json_decode(file_get_contents('rows.json'),true);
           if(count($new)!==14||count($rows)!==121||max(array_column($rows,'id'))!==125||array_intersect(array_column($rows,'title'),array_column($new,'title'))||hash_file('sha256',DATA.'articles.json')!=='4de87d6abd73e6f1e4814d35a81b1f2b78b4a196b4273d6d4c4029a9f29133b2')throw new Exception('Data changed or duplicate title');
-          echo "READY articles and media ".count(glob('kaatsu14-3f5a0618/*.webp'))." ".hash_file('sha256','rows.json').PHP_EOL;
+          $folder='kaatsu14-3f5a0618';$dest='/home/rakudadou/www/hope-blog/assets/hope-blog-images/'.$folder;
+          if(hash_file('sha256','rows.json')!=='71292b495e8f982746c316c09dac7e553638a687f2c68a4857cac799477c8635'||count(glob($folder.'/*.webp'))!==102||file_exists($dest)||is_link($dest)||realpath(dirname($dest))!==dirname($dest))throw new Exception('Target mismatch');
+          foreach(glob($folder.'/*.webp') as $f){if(!getimagesize($f)||!chmod($f,0644))throw new Exception('Bad image');}
+          if(!chmod($folder,0755))throw new Exception('Permissions');
+          date_default_timezone_set('Asia/Tokyo');
+          foreach(array_reverse($new) as $item){
+           $item+=['date'=>date('Y-m-d H:i:s',time()-139+$item['id']),'category'=>23,'status'=>'public','more'=>'','excerpt'=>'','keywords'=>'','comments'=>[],'allow_comments'=>true,'convert_breaks'=>false,'titlelist_description'=>''];
+           $rows[]=$item;
+          }
+          $backup=tempnam(DATA,'before-kaatsu14-');
+          if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new Exception('Backup failed');
+          if(!rename($folder,$dest))throw new Exception('Image transfer failed');
+          try{writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new Exception('Readback failed');}
+          catch(Throwable $e){writej('articles.json',json_decode(file_get_contents($backup),true));rename($dest,$folder);throw $e;}
+          echo "READY PUBLISHED ".count($rows).PHP_EOL;
           PHP
-          connect "rm -f '$stage'/kaatsu14-3f5a0618/*.webp '$stage'/rows.json && rmdir '$stage'/kaatsu14-3f5a0618 '$stage'"
+          connect "rm -f '$stage'/rows.json && rmdir '$stage'"
+          python <<'PY'
+          import json,urllib.request,concurrent.futures,pathlib,re,html
+          root='https://www.rakudadou.jp'
+          def get(path):
+           with urllib.request.urlopen(root+path,timeout=25) as res:
+            assert res.status==200 and res.url.startswith(root+path)
+            return res.read()
+          def verify(r):
+           s=html.unescape(get('/hope-blog/blog-entry-%d.html'%r['id']).decode())
+           assert r['title'] in s and 'hope14' in s,r['id']
+           for u in re.findall('(?:href|src)="(/hope-blog/[^"]+)"',r['body']):assert u in s,u
+           print('READY live',r['id'])
+          def img(p):
+           assert get('/'+str(p))==p.read_bytes(),p
+          with concurrent.futures.ThreadPoolExecutor(4) as ex:
+           list(ex.map(verify,json.load(open('rows.json'))))
+           list(ex.map(img,list(pathlib.Path('hope-blog/assets').rglob('*.webp'))))
+          print('READY live 102 images')
+          listing=get('/hope-blog/?all=').decode()
+          print('READY listing',re.findall(r'blog-entry-(\d+).html',listing)[:20])
+          PY
           exit 0
           fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
