@@ -215,6 +215,34 @@ jobs:
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
           trial_message=$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")
+          if [ "$trial_message" = 'Inspect HOPE featured LPN slot' ] && [ "$GITHUB_EVENT_NAME" = push ]; then
+          identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
+          test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > current.html
+          python3 -m pip install --quiet beautifulsoup4 playwright pillow
+          python3 - <<'PY'
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          from bs4 import BeautifulSoup
+          import hashlib,html
+          raw=Path('current.html').read_bytes()
+          digest=lambda b:hashlib.sha256(b).hexdigest()
+          assert digest(raw)=='8096ce4e2c9b28b8d9138ec903dd08f58e8d10a38b5e2d87721bee47de2f2473'
+          base='https://www.rakudadou.jp/'
+          from urllib.parse import quote
+          for path in ('',quote('宇部市/パーソナルジム/')):
+              with urlopen(Request(base+path,headers={'Cache-Control':'no-cache'}),timeout=25) as r:
+                  assert r.status==200 and r.read()==raw
+          soup=BeautifulSoup(raw,'html.parser')
+          for a in soup.select('a[href]'):
+              if 'kurashi' in a['href'] or 'イチ押し' in a.text or '一押し' in a.text: print('TARGET',str(a)[:450])
+          for x in soup.select('.item-art'):print('ART',x.name,str(x.parent)[:170],str(x.parent)[-420:])
+          print('MATCH',digest(raw))
+          PY
+          mkdir -p mockup
+          sha256sum current.html > mockup/home.sha256
+          exit 0
+          fi
           if [ "$GITHUB_EVENT_NAME" = push ] && { [ "$trial_message" = 'Preflight only HOPE automatic latest card' ] || [ "$trial_message" = 'Publish verified HOPE automatic latest card' ]; }; then
           identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
           test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
