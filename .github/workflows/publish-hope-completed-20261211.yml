@@ -286,6 +286,8 @@ jobs:
           from urllib.request import urlopen
           from urllib.parse import urljoin
           from bs4 import BeautifulSoup
+          from urllib.parse import quote
+          home=base+quote('宇部市/パーソナルジム/')
           listing=base+'hope-blog/?all='
           with urlopen(listing,timeout=25) as r:
               latest=BeautifulSoup(r.read(),'html.parser').select_one('.titlelist_item a.titlelist_item_title[href]')
@@ -304,11 +306,11 @@ jobs:
                   context=browser.new_context(viewport={'width':width,'height':900},is_mobile=mobile,has_touch=mobile,device_scale_factor=1,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0'))
                   before=context.new_page()
                   after=context.new_page()
-                  before.route(base,lambda r:r.fulfill(status=200,content_type='text/html; charset=utf-8',body=source))
+                  before.route(home,lambda r:r.fulfill(status=200,content_type='text/html; charset=utf-8',body=source))
                   if not live:
-                      after.route(base,lambda r:r.fulfill(status=200,content_type='text/html; charset=utf-8',body=revised))
+                      after.route(home,lambda r:r.fulfill(status=200,content_type='text/html; charset=utf-8',body=revised))
                   for page in (before,after):
-                      resp=page.goto(base,wait_until='domcontentloaded',timeout=35000)
+                      resp=page.goto(home,wait_until='domcontentloaded',timeout=35000)
                       assert resp.status==200
                       page.wait_for_timeout(300)
                       assert page.evaluate('document.documentElement.scrollWidth')<=width,('overflow',width)
@@ -323,6 +325,7 @@ jobs:
                   assert cards.filter(visible=True).count()>0
                   assert after.evaluate('document.documentElement.scrollWidth')<=width
                   assert before.locator('img').evaluate_all('es=>es.map(e=>e.getAttribute("src"))')==after.locator('img').evaluate_all('es=>es.map(e=>e.getAttribute("src"))')
+                  assert before.url==after.url,(before.url,after.url)
                   assert before.locator('a:not(:has(img[src$="/mobile-carousel/blog.webp"]))').evaluate_all("es=>es.filter(a=>!a.closest('.slide-body')).map(a=>a.href)")==after.locator('a:not(:has(img[src$="/mobile-carousel/blog.webp"]))').evaluate_all("es=>es.filter(a=>!a.closest('.slide-body')).map(a=>a.href)")
                   link=cards.filter(visible=True).first
                   print('PASS current',width,link.get_attribute('href'),flush=True)
@@ -332,7 +335,7 @@ jobs:
                           assert response.ok and title in dest.title()
                   if not live:
                       after.route(listing,lambda r:r.fulfill(content_type='text/html; charset=utf-8',body='<li class="titlelist_item"><a class="titlelist_item_title" href="/hope-blog/future-test.html">新着テスト</a></li>'))
-                      after.goto(base,wait_until='domcontentloaded',timeout=35000)
+                      after.goto(home,wait_until='domcontentloaded',timeout=35000)
                       after.wait_for_selector(sel+'[href$="/future-test.html"][title="新着テスト"]',state='attached',timeout=10000)
                       print('PASS next article',width,flush=True)
                   context.close()
