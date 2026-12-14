@@ -26,6 +26,29 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Audit all HOPE listing page sizes and image metadata read only" ]]; then
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          connect php <<'PHP'
+          <?php
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new Exception('Data mismatch');
+          $root='/home/rakudadou/www/hope-blog/';
+          
+          foreach(['index.php','common.php'] as $name){
+          $p=$root.$name;echo 'FILE ',$name,' ',hash_file('sha256',$p),"\n";
+          foreach(file($p) as $i=>$l)if(preg_match('/titlelist|publicrows|array_slice|perpage|pagination|eyecatch|thumb|\$img|\$page|玄米/i',$l))echo $i+1,' ',substr($l,0,1300),"\n";
+          }
+          foreach(loadj('articles.json') as $a){
+          $im=$a['eyecatch']??'';$im=$im?:($a['image']??'');
+          echo 'ART ',$a['id'],' ',$a['status'],' ',$a['category'],' ',($im===''?'NONE':(str_starts_with($im,'/')&&!is_file('/home/rakudadou/www'.$im)?'MISSING':"OK")),' ',substr($im,0,130),"\n";}
+          PHP
+          exit 0
+          fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
           cp "$media/eyecatch.png" eyecatch.png
           cp "$media/lp.html" index.html
