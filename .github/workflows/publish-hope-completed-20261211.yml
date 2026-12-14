@@ -215,7 +215,7 @@ jobs:
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
           trial_message=$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")
-          if [ "$trial_message" = 'Inspect HOPE featured LPN slot' ] && [ "$GITHUB_EVENT_NAME" = push ]; then
+          if [ "$GITHUB_EVENT_NAME" = push ] && { [ "$trial_message" = 'Preflight only HOPE featured LPN article 18' ] || [ "$trial_message" = 'Publish verified HOPE featured LPN article 18' ]; }; then
           identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
           test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
           connect 'cat /home/rakudadou/www/hope-mobile/index.html' > current.html
@@ -233,14 +233,84 @@ jobs:
           for path in ('',quote('宇部市/パーソナルジム/')):
               with urlopen(Request(base+path,headers={'Cache-Control':'no-cache'}),timeout=25) as r:
                   assert r.status==200 and r.read()==raw
-          soup=BeautifulSoup(raw,'html.parser')
-          for a in soup.select('a[href]'):
-              if 'kurashi' in a['href'] or 'イチ押し' in a.text or '一押し' in a.text: print('TARGET',str(a)[:450])
-          for x in soup.select('.item-art'):print('ART',x.name,str(x.parent)[:170],str(x.parent)[-420:])
-          print('MATCH',digest(raw))
+          import re
+          src=raw.decode()
+          url='https://www.rakudadou.jp/hope-blog/blog-entry-18.html'
+          photo='https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/lpn18-c665eee0.png'
+          for m in re.finditer('イチ押しアイテム|おすすめアイテム',src): print('FOUND',src[m.start()-108:m.end()+280])
+          mobile=re.findall(r'<a [^>]*href="https://rakudadou.sakura.ne.jp/kurashi/"[^>]*>\s*<img [^>]*mobile-carousel/shop.webp[^>]*>.*?</a>',src,re.S)
+          pc=[m for m in re.findall(r'<article [^>]*class="slide"[^>]*>.*?</article>',src,re.S) if '<h3>イチ押しアイテム</h3>' in m]
+          print('FOUND counts',len(mobile),len(pc),src.count('class="item-art"'))
+          assert len(mobile)==len(pc)==1
+          art='<img class="item-art" src="'+photo+'" alt="LPNストレッチポール" style="object-fit:contain">'
+          desktop,n=re.subn(r'<svg class="item-art".*?</svg>',art,pc[0],flags=re.S)
+          assert n==1
+          desktop,n=re.subn(r'<h3>イチ押しアイテム</h3><p>.*?</p><a href="https://rakudadou.sakura.ne.jp/kurashi/[^"]+"([^>]*)>商品を見る',r'<h3>イチ押しアイテム</h3><p>LPNストレッチポール<br>20年愛用するトレーナーのレビュー</p><a href="'+url+r'"\1>記事を読む',desktop)
+          assert n==1
+          phone=mobile[0].replace('https://rakudadou.sakura.ne.jp/kurashi/',url).replace(base+'hope-mobile/assets/mobile-carousel/shop.webp',photo).replace('alt="おすすめアイテム"','alt="LPNストレッチポール" style="object-fit:contain"').replace('<b>おすすめアイテム</b>','<b>LPNストレッチポール</b>').replace('<p>暮らしのいいもの案内所</p>','<p>20年愛用のレビューを読む</p>')
+          assert url in phone and photo in phone and 'レビュー' in phone
+          candidate=src.replace(pc[0],desktop).replace(mobile[0],phone).encode()
+          assert candidate.replace(desktop.encode(),pc[0].encode()).replace(phone.encode(),mobile[0].encode())==raw
+          Path('revised.html').write_bytes(candidate)
+          print('APPROVED_FILES candidate: index.html')
+          print('ORIGINAL SHA256',digest(raw))
+          print('REVISED SHA256',digest(candidate))
+          print('APPROVED_MANIFEST candidate:',digest(('index.html '+digest(raw)+' '+digest(candidate)+'\n').encode()))
           PY
+          cat > check-news.py <<'PY'
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import urlsplit
+          base='https://www.rakudadou.jp/'
+          import sys
+          from urllib.request import urlopen
+          from urllib.parse import urljoin
+          from bs4 import BeautifulSoup
+          from urllib.parse import quote
+          home=base+quote('宇部市/パーソナルジム/')
+          url='https://www.rakudadou.jp/hope-blog/blog-entry-18.html'
+          photo='https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/lpn18-c665eee0.png'
+          revised=Path('revised.html').read_bytes()
+          import sys
+          live='--live' in sys.argv
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel='chrome',headless=True,args=['--no-sandbox'])
+              for width in (390,1024,1366,1920):
+                  mobile=width==390
+                  context=browser.new_context(viewport={'width':width,'height':900},is_mobile=mobile,has_touch=mobile,device_scale_factor=1,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0'))
+                  before=context.new_page()
+                  after=context.new_page()
+                  before.route(home,lambda r:r.fulfill(status=200,content_type='text/html; charset=utf-8',body=source))
+                  if not live:
+                      after.route(home,lambda r:r.fulfill(status=200,content_type='text/html; charset=utf-8',body=revised))
+                  for page in (before,after):
+                      resp=page.goto(home,wait_until='domcontentloaded',timeout=35000)
+                      assert resp.status==200
+                      page.wait_for_timeout(300)
+                      assert page.evaluate('document.documentElement.scrollWidth')<=width,('overflow',width)
+                  link=after.locator('a[href="'+url+'"]').filter(visible=True).first
+                  link.wait_for(state='visible',timeout=12000)
+                  card=link if mobile else link.locator('xpath=../..')
+                  assert 'LPNストレッチポール' in card.inner_text()
+                  image=card.locator('img[src="'+photo+'"]')
+                  image.evaluate('e=>{e.loading="eager";return e.decode()}')
+                  assert image.is_visible() and image.evaluate('e=>e.naturalWidth>0')
+                  assert card.evaluate('e=>e.scrollWidth<=e.clientWidth+2')
+                  def others(page):
+                      return page.evaluate("""()=>[...document.links].filter(a=>!a.closest('.slide')?.querySelector('.item-art')&&!a.querySelector('small')?.textContent.includes('SELECT ITEMS')&&!a.querySelector('img[src$="/mobile-carousel/blog.webp"]')).map(a=>a.href)""")
+                  assert others(before)==others(after)
+                  if width in (390,1366):
+                      dest=context.new_page()
+                      assert dest.goto(link.get_attribute('href'),wait_until='domcontentloaded',timeout=30000).ok and 'LPNストレッチポール' in dest.title()
+                  print('PASS featured',width,url,flush=True)
+                  context.close()
+              browser.close()
+          PY
+          python3 check-news.py
           mkdir -p mockup
-          sha256sum current.html > mockup/home.sha256
+          sha256sum current.html revised.html > mockup/home.sha256
+          if [ "$trial_message" = 'Preflight only HOPE featured LPN article 18' ]; then exit 0; fi
+          exit 1
           exit 0
           fi
           if [ "$GITHUB_EVENT_NAME" = push ] && { [ "$trial_message" = 'Preflight only HOPE automatic latest card' ] || [ "$trial_message" = 'Publish verified HOPE automatic latest card' ]; }; then
