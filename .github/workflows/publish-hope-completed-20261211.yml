@@ -310,7 +310,62 @@ jobs:
           mkdir -p mockup
           sha256sum current.html revised.html > mockup/home.sha256
           if [ "$trial_message" = 'Preflight only HOPE featured LPN article 18' ]; then exit 0; fi
-          exit 1
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          digest=lambda b:hashlib.sha256(b).hexdigest()
+          original=digest(Path('current.html').read_bytes())
+          revised=digest(Path('revised.html').read_bytes())
+          assert original=='77fc06533b5ec31a7963d67b6ce2b79277a8f3776d1070b85e450a346b30aa95'
+          assert revised=='460cb69f972b1b21d85ff6f1060b8f74c1c53dcddb603352add8c39919222836'
+          assert digest(('index.html '+original+' '+revised+'\n').encode())=='23587a98217c96cec026920b1ce430142583e036784ebbb2d3832aa7cbed2ccb'
+          PY
+          test "$GITHUB_REF" = refs/heads/main
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-publish.*) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          tar -cf - revised.html | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = 77fc06533b5ec31a7963d67b6ce2b79277a8f3776d1070b85e450a346b30aa95
+          test "$(sha256 -q "$stage/revised.html")" = 460cb69f972b1b21d85ff6f1060b8f74c1c53dcddb603352add8c39919222836
+          mkdir "$stage/backup"
+          cp -p index.html "$stage/backup/index.html"
+          chmod 644 "$stage/revised.html"
+          trap 'cp -p "$stage/backup/index.html" index.html' EXIT
+          mv "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = 460cb69f972b1b21d85ff6f1060b8f74c1c53dcddb603352add8c39919222836
+          trap - EXIT
+          echo 'PASS published approved index.html only; private backup saved'
+          REMOTE
+          cat > verify-news.py <<'PY'
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          from urllib.parse import quote
+          expected=Path('revised.html').read_bytes()
+          base='https://www.rakudadou.jp/'
+          for url in (base,base+quote('宇部市/パーソナルジム/')):
+              for agent in ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1'):
+                  with urlopen(Request(url,headers={'User-Agent':agent,'Cache-Control':'no-cache'}),timeout=25) as r:
+                      assert r.status==200 and r.read()==expected,(url,agent,r.status)
+                  print('PASS public exact bytes',url,agent[:40])
+          PY
+          if ! (python3 verify-news.py && python3 check-news.py --live); then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = 460cb69f972b1b21d85ff6f1060b8f74c1c53dcddb603352add8c39919222836
+          cp -p "$stage/backup/index.html" index.html
+          test "$(sha256 -q index.html)" = 77fc06533b5ec31a7963d67b6ce2b79277a8f3776d1070b85e450a346b30aa95
+          echo 'Rolled back: public verification failed'
+          ROLLBACK
+            exit 1
+          fi
+          echo 'PASS LPN featured card published and verified on live homepage'
           exit 0
           fi
           if [ "$GITHUB_EVENT_NAME" = push ] && { [ "$trial_message" = 'Preflight only HOPE automatic latest card' ] || [ "$trial_message" = 'Publish verified HOPE automatic latest card' ]; }; then
