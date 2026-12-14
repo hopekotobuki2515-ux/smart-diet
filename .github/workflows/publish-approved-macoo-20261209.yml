@@ -26,7 +26,7 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
-          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Improve Kentai Amazon button text contrast on eight verified articles" ]]; then
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Verify Kentai Amazon button styles after CSS transitions finish" ]]; then
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
@@ -50,6 +50,7 @@ jobs:
             else:assert css in res.text()
             for width in (360,390,1366):
              p.set_viewport_size(dict(width=width,height=860))
+             p.evaluate("""async()=>{await Promise.all([...document.querySelectorAll('.kentai13 a.button')].flatMap(e=>{e.getBoundingClientRect();return e.getAnimations().map(a=>a.finished)}))}""")
              data=p.eval_on_selector_all('.kentai13 a.button','''els=>els.map(e=>{let s=getComputedStyle(e);return [s.color,s.fontSize,s.fontWeight,s.textDecorationLine,e.scrollWidth<=e.clientWidth+1,e.href,e.getBoundingClientRect().right<=innerWidth+1]})''')
              assert len(data)==(2 if i==152 else 1) and all(x==['rgb(255, 255, 255)','16px','700','none',True,'https://link.amazon/B0aGQZf0d',True] for x in data),(i,width,data)
             print('PASS preview' if pre else 'PASS live',i,len(data))
@@ -92,6 +93,7 @@ jobs:
             else:assert css in res.text()
             for width in (360,390,1366):
              p.set_viewport_size(dict(width=width,height=860))
+             p.evaluate("""async()=>{await Promise.all([...document.querySelectorAll('.kentai13 a.button')].flatMap(e=>{e.getBoundingClientRect();return e.getAnimations().map(a=>a.finished)}))}""")
              data=p.eval_on_selector_all('.kentai13 a.button','''els=>els.map(e=>{let s=getComputedStyle(e);return [s.color,s.fontSize,s.fontWeight,s.textDecorationLine,e.scrollWidth<=e.clientWidth+1,e.href,e.getBoundingClientRect().right<=innerWidth+1]})''')
              assert len(data)==(2 if i==152 else 1) and all(x==['rgb(255, 255, 255)','16px','700','none',True,'https://link.amazon/B0aGQZf0d',True] for x in data),(i,width,data)
             print('PASS preview' if pre else 'PASS live',i,len(data))
