@@ -26,6 +26,76 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Preflight HOPE Kentai 13 articles and 127 images" ]]; then
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          cat "$GITHUB_WORKSPACE"/hope-blog-media/kentai13-1658d78f/part-*.bin > source.zip
+          echo '1658d78fbad1b8ec40d6960c7f850779ea8476c420e7dcaab2ba94ab98762aa9  source.zip' | sha256sum -c -
+          unzip -q source.zip
+          python -m pip -q install playwright
+          python <<'PY'
+          import re,json,html,hashlib,pathlib,shutil
+          from playwright.sync_api import sync_playwright
+          P=pathlib.Path
+          s=P("index.html").read_text()
+          css=s.split('<style>')[1].split('</style>')[0]
+          import base64
+          css='<style>@scope (.kentai13){'+css[css.index('h2{'):]+'}</style>'
+          out=P("hope-blog/assets/hope-blog-images/kentai13-1658d78f")
+          out.mkdir(parents=True,exist_ok=True)
+          def image(m):
+           data=base64.b64decode(m[1],validate=True)
+           f=out/(hashlib.sha256(data).hexdigest()[:18]+'.webp')
+           f.write_bytes(data)
+           return 'src="/'+str(f)+'"'
+          s=re.sub('src="data:image/webp;base64,([^"]+)"',image,s)
+          rows=[]
+          parts=[s.split('<main>')[1].split('<article')[0]]+re.findall(r'<article id="article-[0-9]+">(.*?)</article>',s,re.S)
+          for i,a in enumerate(parts):
+              t=html.unescape(re.search('<h1>(.*?)</h1>',a)[1])
+              a=re.sub(r'href="#article-([0-9]+)"',lambda m:'href="/hope-blog/blog-entry-'+str(152-int(m[1]))+'.html"',a).replace('href="#top"','href="/hope-blog/blog-entry-152.html"')
+              body=css+'<div class="kentai13">'+a.split('</h1>')[1]+'</div>'
+              pic=re.search('src="(.*?)"',body)[1]
+              desc=re.sub('<[^>]*>','',body.split('<p>',1)[1].split('</p>')[0])[:120]
+              rows.append(dict(id=152-i,title=t,body=body,image=pic,eyecatch=pic,eyecatch_alt=re.search('alt="(.*?)"',body)[1],description=desc))
+              P('hope-blog/blog-entry-%s.html'%(152-i)).write_text('<!doctype html><meta charset=utf-8><meta name="viewport" content="width=device-width"><h1>'+t+'</h1>'+body.replace('loading="lazy"',''))
+          assert len(rows)==13 and len(list(out.glob('*')))==127
+          P('rows.json').write_text(json.dumps(rows,ensure_ascii=False))
+          print("DIGEST",hashlib.sha256(P('rows.json').read_bytes()).hexdigest())
+          for row in rows:
+           links=set(map(int,re.findall('href="/hope-blog/blog-entry-([0-9]+)',row['body'])))
+           assert links<=set(range(140,153)) and (152 in links if row['id']!=152 else len(links)==12)
+          with sync_playwright() as w:
+           b=w.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--no-sandbox'])
+           p=b.new_page()
+           p.route('https://www.rakudadou.jp/**',lambda r:r.fulfill(path=r.request.url.split('.jp/')[1].split('#')[0]))
+           for width in (390,1366):
+            p.set_viewport_size(dict(width=width,height=850))
+            for row in rows:
+             p.goto('https://www.rakudadou.jp/hope-blog/blog-entry-%s.html'%row['id'])
+             assert p.evaluate("""()=>document.body.scrollWidth<=innerWidth && [...document.images].every(i=>i.naturalWidth>0 && i.alt.length>0)&&[...document.links].every(a=>!a.hash||document.getElementById(a.hash.slice(1)))"""),row['id']
+            print('READY',width,len(rows))
+          PY
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-kentai.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-kentai\.[a-zA-Z0-9]+$ ]]
+          tar -cf - rows.json -C hope-blog/assets/hope-blog-images kentai13-1658d78f | connect "tar -xf - -C '$stage'"
+          connect "cd '$stage' && php" <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
+          $rows=loadj('articles.json');$new=json_decode(file_get_contents('rows.json'),true);
+          echo "STATE ".count($rows)." ".max(array_column($rows,'id'))." ".hash_file('sha256',DATA.'articles.json').PHP_EOL;
+          foreach(loadj('categories.json') as $c)echo "CAT ".($c['id']??'')." ".($c['name']??'').PHP_EOL;
+          echo "MATCH ".count(array_intersect(array_column($rows,'title'),array_column($new,'title'))).PHP_EOL;
+          PHP
+          connect "rm -f '$stage'/kentai13-1658d78f/*.webp '$stage'/rows.json && rmdir '$stage'/kentai13-1658d78f '$stage'"
+          exit 0
+          fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
           cp "$media/eyecatch.png" eyecatch.png
           cp "$media/lp.html" index.html
