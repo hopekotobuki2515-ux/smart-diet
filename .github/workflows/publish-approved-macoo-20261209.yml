@@ -26,7 +26,7 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
-          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Audit HOPE recent article thumbnail sources read only" ]]; then
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Locate recent HOPE card renderer and verify nine image files read only" ]]; then
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
@@ -39,13 +39,14 @@ jobs:
           if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new Exception('Data mismatch');
           $root='/home/rakudadou/www/hope-blog/';
           
-          foreach(glob($root.'*.php') as $p){
+          foreach(array_merge(glob($root.'*.php'),glob($root.'*/*.php'),glob($root.'*/*.html'),glob(DATA.'*.html'),glob(dirname(DATA).'/templates/*')) as $p){
+          if(!is_file($p)||filesize($p)>2500000)continue;
           $s=file_get_contents($p);
-          if(!preg_match('/recent-heading|recent_entry|recent-entry|recent_list|recent-list/',$s))continue;
-          echo basename($p),' ',hash('sha256',$s),"\n";
-          foreach(explode("\n",$s) as $i=>$l)if(preg_match('/recent-heading|thumb|eyecatch|recent_entry|recent-entry|recent_list|recent-list/i',$l))echo $i+1,' ',mb_substr($l,0,380),"\n";
+          if(!preg_match('/article-card|recent-heading|article-copy|\.thumb\b|template|eyecatch/i',$s))continue;
+          echo $p,' ',hash('sha256',$s),"\n";
+          foreach(explode("\n",$s) as $i=>$l)if(preg_match('/article-card|article-copy|recent-heading|template|eyecatch|function .*thumb|class=.thumb/i',$l,$m,PREG_OFFSET_CAPTURE))echo $i+1,' ',substr($l,max(0,$m[0][1]-90),410),"\n";
           }
-          foreach(loadj('articles.json') as $r)if(in_array($r['id'],[152,139,125,122,18])){echo 'ROW ',$r['id'],' ',implode(',',array_keys($r)),"\n";foreach($r as $k=>$v)if(preg_match('/image|thumb|eye|cover/',$k)&&is_string($v))echo $k,' ',substr($v,0,150),"\n";}
+          foreach(loadj('articles.json') as $r)if($r['id']>=144)echo $r['id'],' ',$r['eyecatch'],' ',is_file('/home/rakudadou/www'.$r['eyecatch'])?'OK':'MISSING',"\n";
           PHP
           exit 0
           fi
