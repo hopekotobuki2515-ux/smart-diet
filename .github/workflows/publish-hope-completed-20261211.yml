@@ -214,6 +214,74 @@ jobs:
           ssh-keygen -y -f hope_key | ssh-keygen -E sha256 -lf - | awk '{print "Deployment key fingerprint:", $2}'
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$(jq -r .head_commit.message "$GITHUB_EVENT_PATH")" = 'Preflight only HOPE trial home return link' ]; then
+            identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
+            test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
+            cat > locate.php <<'PHP'
+          <?php
+          define('PAGE_VIDEO_DEFINITIONS_ONLY', true);
+          require '/home/rakudadou/www/hope-blog/page-videos.php';
+          $path='/体験トレーニング/プール/ジム/スポーツクラブ/フィットネスクラブ/24時間/筋トレ/ダイエット/';
+          echo videoPublicationFile('hope',videoPublicStructure('hope',$path));
+          PHP
+            target=$(connect 'php -d display_errors=stderr -d log_errors=0' < locate.php)
+            test "$target" = /home/rakudadou/www/hope-mobile/preview-new-20261210-trial.html
+            connect "cat '$target'" > original.html
+            python3 -m pip install --quiet beautifulsoup4 playwright
+            python3 - <<'PY'
+          from pathlib import Path
+          from urllib.parse import quote
+          from urllib.request import Request,urlopen
+          from bs4 import BeautifulSoup
+          import re,hashlib
+          original=Path('original.html').read_bytes()
+          base='https://www.rakudadou.jp/'
+          url=base+quote('体験トレーニング/プール/ジム/スポーツクラブ/フィットネスクラブ/24時間/筋トレ/ダイエット/')
+          old=base+'hope-mobile/preview-new-20261210-home.html'
+          pattern='<a href="([^"]+)" data-hope-home-return="true"[^>]*>ホームに戻る</a>'.encode()
+          matches=list(re.finditer(pattern,original))
+          assert len(matches)==1 and matches[0].group(1)==old.encode()
+          m=matches[0]; start,end=m.span(1)
+          revised=original[:start]+base.encode()+original[end:]
+          assert revised[:start]+old.encode()+revised[start+len(base):]==original
+          assert BeautifulSoup(revised,'html.parser').select_one('[data-hope-home-return]')['href']==base
+          for ua in ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1'):
+              with urlopen(Request(url,headers={'User-Agent':ua,'Cache-Control':'no-cache'}),timeout=25) as r:
+                  assert r.status==200 and m.group() in r.read()
+              with urlopen(Request(base,headers={'User-Agent':ua}),timeout=25) as r:
+                  assert r.status==200 and r.geturl()==base
+          Path('revised.html').write_bytes(revised)
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import urlsplit
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel='chrome',headless=True,args=['--no-sandbox'])
+              for width in (390,1024,1366,1920):
+                  context=browser.new_context(viewport={'width':width,'height':900},is_mobile=width==390,has_touch=width==390)
+                  before=context.new_page(); after=context.new_page()
+                  before.route(url,lambda route:route.fulfill(status=200,content_type='text/html; charset=utf-8',body=original))
+                  after.route(url,lambda route:route.fulfill(status=200,content_type='text/html; charset=utf-8',body=revised))
+                  for page,dest in ((before,old),(after,base)):
+                      page.goto(url,wait_until='domcontentloaded',timeout=30000)
+                      a=page.locator('[data-hope-home-return]')
+                      assert a.count()==1 and a.get_attribute('href')==dest and a.is_visible()
+                  assert before.locator('[data-hope-home-return]').bounding_box()==after.locator('[data-hope-home-return]').bounding_box()
+                  after.locator('[data-hope-home-return]').click(timeout=10000)
+                  after.wait_for_url(base,timeout=25000)
+                  print('PASS home button',width,flush=True)
+                  context.close()
+              browser.close()
+          digest=lambda b:hashlib.sha256(b).hexdigest()
+          manifest='preview-new-20261210-trial.html '+digest(original)+' '+digest(revised)+'\n'
+          print('APPROVED_FILES candidate: preview-new-20261210-trial.html')
+          print('ORIGINAL SHA256',digest(original))
+          print('REVISED SHA256',digest(revised))
+          print('APPROVED_MANIFEST candidate:',digest(manifest.encode()))
+          PY
+            mkdir -p mockup
+            cp revised.html mockup/trial-link-candidate.html
+            echo 'PASS read-only preflight; production has not been changed'
+            exit 0
+          fi
           mkdir -p source revised
           connect 'sh -s' > source.tar <<'REMOTE'
           set -eu
