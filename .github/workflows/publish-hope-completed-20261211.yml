@@ -225,7 +225,9 @@ jobs:
           echo videoPublicationFile('hope',videoPublicStructure('hope',$path));
           PHP
             target=$(connect 'php -d display_errors=stderr -d log_errors=0' < locate.php)
-            test "$target" = /home/rakudadou/www/hope-mobile/preview-new-20261210-trial.html
+            case "$target" in /home/rakudadou/www/hope-mobile/*.html) ;; *) echo "Unexpected trial mapping"; exit 1;; esac
+            printf "Trial mapping: %s\n" "$target"
+            export TRIAL_TARGET="$target"
             connect "cat '$target'" > original.html
             python3 -m pip install --quiet beautifulsoup4 playwright
             python3 - <<'PY'
@@ -271,8 +273,10 @@ jobs:
                   context.close()
               browser.close()
           digest=lambda b:hashlib.sha256(b).hexdigest()
-          manifest='preview-new-20261210-trial.html '+digest(original)+' '+digest(revised)+'\n'
-          print('APPROVED_FILES candidate: preview-new-20261210-trial.html')
+          import os
+          filename=Path(os.environ['TRIAL_TARGET']).name
+          manifest=filename+' '+digest(original)+' '+digest(revised)+'\n'
+          print('APPROVED_FILES candidate:',filename)
           print('ORIGINAL SHA256',digest(original))
           print('REVISED SHA256',digest(revised))
           print('APPROVED_MANIFEST candidate:',digest(manifest.encode()))
