@@ -26,6 +26,27 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Inspect HOPE rice article listing link read only" ]]; then
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          connect php <<'PHP'
+          <?php
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new Exception('Data mismatch');
+          $root='/home/rakudadou/www/hope-blog/';
+          $needle='HOPEブログ｜新着記事一覧';
+          $slug='玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/';
+          
+          function inspectlink($p,$s){global $needle;echo $p,' ',hash('sha256',$s),' ',substr_count($s,$needle),"\n";if(strpos($s,$needle)!==false)echo mb_substr($s,max(0,mb_strpos($s,$needle)-125),180),"\n";}
+          foreach(loadj('articles.json') as $r)if(strpos($r['title']??'','玄米')!==false){echo $r['id'],' ',$r['title'],"\n";foreach($r as $k=>$v)if(is_string($v)&&strlen($v)>300)inspectlink($k,$v);}
+          foreach(array_merge(glob($root.'*.php'),glob($root.'*.html'),glob($root.$slug.'*'),glob($root.'*genmai*')) as $p)if(is_file($p)&&filesize($p)<3000000){$s=file_get_contents($p);if(strpos($s,$needle)!==false||strpos($p,'玄米')!==false||strpos($s,'玄米パックご飯おすすめ')!==false)inspectlink($p,$s);}
+          PHP
+          exit 0
+          fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
           cp "$media/eyecatch.png" eyecatch.png
           cp "$media/lp.html" index.html
