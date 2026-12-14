@@ -237,7 +237,6 @@ jobs:
           src=raw.decode()
           url='https://www.rakudadou.jp/hope-blog/blog-entry-18.html'
           photo='https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/lpn18-c665eee0.png'
-          for m in re.finditer('イチ押しアイテム|おすすめアイテム',src): print('FOUND',src[m.start()-108:m.end()+280])
           mobile=re.findall(r'<a [^>]*href="https://rakudadou.sakura.ne.jp/kurashi/"[^>]*>\s*<img [^>]*mobile-carousel/shop.webp[^>]*>.*?</a>',src,re.S)
           pc=[m for m in re.findall(r'<article [^>]*class="slide"[^>]*>.*?</article>',src,re.S) if '<h3>イチ押しアイテム</h3>' in m]
           print('FOUND counts',len(mobile),len(pc),src.count('class="item-art"'))
@@ -270,6 +269,7 @@ jobs:
           home=base+quote('宇部市/パーソナルジム/')
           url='https://www.rakudadou.jp/hope-blog/blog-entry-18.html'
           photo='https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/lpn18-c665eee0.png'
+          source=Path('current.html').read_bytes()
           revised=Path('revised.html').read_bytes()
           import sys
           live='--live' in sys.argv
@@ -298,7 +298,7 @@ jobs:
                   assert card.evaluate('e=>e.scrollWidth<=e.clientWidth+2')
                   def others(page):
                       return page.evaluate("""()=>[...document.links].filter(a=>!a.closest('.slide')?.querySelector('.item-art')&&!a.querySelector('small')?.textContent.includes('SELECT ITEMS')&&!a.querySelector('img[src$="/mobile-carousel/blog.webp"]')).map(a=>a.href)""")
-                  assert others(before)==others(after)
+                  assert others(before)==others(after),set(others(before))^set(others(after))
                   if width in (390,1366):
                       dest=context.new_page()
                       assert dest.goto(link.get_attribute('href'),wait_until='domcontentloaded',timeout=30000).ok and 'LPNストレッチポール' in dest.title()
