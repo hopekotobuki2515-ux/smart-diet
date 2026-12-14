@@ -26,28 +26,145 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
-          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Identify existing HOPE uncaptioned illustrations for missing cover slots" ]]; then
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Fix verified missing covers in HOPE all article listing only" ]]; then
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() {
             ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
           }
-          connect php <<'PHP'
+          connect php > expected.json <<'PHP'
           <?php
           require '/home/rakudadou/www/hope-blog/common.php';
           if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new Exception('Data mismatch');
           $root='/home/rakudadou/www/hope-blog/';
           
+          $p=$root.'index.php';
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new Exception('Lock failed');
+          if(is_link($p)||hash_file('sha256',$p)!=='17e8030060cddce5ec9f5ad2ce8d92c30396899a74d16bacdebe9374719bf72f')throw new Exception('Source changed');
+          $s=file_get_contents($p);
+          $find=<<<'ORIG'
+                          if(preg_match('~^https?://~i',$img)||preg_match('~^/hope-blog/assets/hope-blog-images/[A-Za-z0-9._-]+[.](?:jpg|jpeg|png|webp|gif)$~iD',$img)){
+          ORIG;
+          $replace=<<<'NEW'
+                          if($img==='')$img=([57=>'/hope-blog/assets/hope-blog-images/kaatsu14-3f5a0618/lifestyle-bedroom.webp',75=>'/hope-blog/assets/hope-blog-images/kaatsu14-3f5a0618/lifestyle-dumbbells.webp'])[(int)$a['id']]??'';
+                          if(preg_match('~^https?://~i',$img)||preg_match('~^/hope-blog/assets/hope-blog-images/[A-Za-z0-9._-]+[.](?:jpg|jpeg|png|webp|gif)$~iD',$img)||(preg_match('~^/hope-blog/assets/hope-blog-images/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+[.](?:jpg|jpeg|png|webp|gif)$~iD',$img)&&is_file('/home/rakudadou/www'.$img))){
+          NEW;
+          $new=str_replace($find,$replace,$s,$n);
+          if($n!==1||str_replace($replace,$find,$new)!==$s)throw new Exception('Diff failed');
+          $expected=[];
           foreach(publicrows(loadj('articles.json')) as $a){
-          if($a['id']<126)continue;
-          preg_match_all('/<img\b[^>]+>/i',$a['body'],$m);foreach($m[0] as $tag){
-          preg_match('/src="([^"]*)"/',$tag,$src);preg_match('/alt="([^"]*)"/',$tag,$alt);
-          if(!empty($src[1])&&str_starts_with($src[1],'/hope-blog/assets/'))$imgs[$src[1]]=mb_substr($alt[1]??'',0,48);
-          }}
-          foreach($imgs as $u=>$alt)echo 'IMG ',basename($u),' ',$alt,"\n";
-          foreach(glob($root.'assets/hope-blog-images/*') as $p)if(preg_match('/cold|hie|sleep|warm|dumbbell|winter|feet|socks|kaatsu/i',basename($p)))echo 'FILE ',basename($p),"\n";
+          $id=(int)$a['id'];
+          if($id<126&&!in_array($id,[57,75]))continue;
+          $img=trim((string)($a['eyecatch']??''));if($img==='')$img=trim((string)($a['image']??''));
+          if(in_array($id,[57,75])&&$img!=='')throw new Exception('Cover changed');
+          if(!$img)$img='/hope-blog/assets/hope-blog-images/kaatsu14-3f5a0618/lifestyle-'.($id===57?'bedroom':'dumbbells').'.webp';
+          if(!is_file('/home/rakudadou/www'.$img))throw new Exception('Asset absent '.$id);
+          $expected["/hope-blog/blog-entry-$id.html"]=$img;
+          }
+          if(count($expected)!==29)throw new Exception('Count changed');
+          
+          echo json_encode($expected);
           PHP
+          python -m pip -q install playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import shutil,sys,json
+          from urllib.parse import unquote,urlsplit
+          base='https://www.rakudadou.jp/hope-blog/'
+          with sync_playwright() as w:
+           b=w.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--no-sandbox'])
+           expected=json.load(open('expected.json'))
+           ctx=b.new_context()
+           for width in [390,1366]:
+            p=ctx.new_page()
+            p.set_viewport_size({'width':width,'height':850})
+            seen=[];bad=[];counts=[]
+            u=base+'?all='
+            for i in range(15):
+             if sys.argv[1]=="pre":
+              if i not in (0,1,2,7,9):continue
+              u=base+"?all&page="+str(i)
+             r=p.goto(u,wait_until='domcontentloaded',timeout=30000)
+             assert r.status==200
+             items=p.locator('.titlelist_item')
+             counts.append(items.count())
+             if sys.argv[1]=='pre':
+              items.evaluate_all("""(els,map)=>els.forEach(e=>{
+               let a=e.querySelector('.titlelist_item_title')
+               if(!e.querySelector('img')&&map[a.pathname]){
+                let c=document.createElement('a'),i=document.createElement('img')
+                c.href=a.href;c.className='hope-all-cover';i.src=map[a.pathname];i.width=640;i.height=426;c.append(i);e.prepend(c)
+               }
+              })""",expected)
+             data=items.evaluate_all("""async els=>Promise.all(els.map(async e=>{
+              let a=e.querySelector('.titlelist_item_title'),img=e.querySelector('img')
+              if(img){img.loading='eager';await Promise.race([img.decode().catch(()=>{}),new Promise(r=>setTimeout(r,12000))])}
+              return [a.pathname,img&&img.naturalWidth&&img.clientWidth&&img.clientHeight&&img.getBoundingClientRect().right<=innerWidth+1&&e.offsetHeight>0,img?.src]
+             }))""")
+             for path,ok,src in data:
+              seen.append(unquote(path))
+              if path in expected:assert urlsplit(src or '').path==expected[path],path
+              if not ok:bad.append([unquote(path),src])
+             print('PAGE',sys.argv[1],width,i+1,len(bad),flush=True)
+             nxt=p.locator('a').filter(has_text='次のページ')
+             if i<14:u=nxt.first.evaluate('a=>a.href')
+             else:assert not nxt.count()
+            print('RESULT',width,counts,len(set(seen)),len(bad),bad[:8],flush=True)
+            if sys.argv[1]=="pre":assert counts==[10]*5 and not bad and set(expected)<=set(seen)
+            else:assert counts==[10]*14+[8] and len(set(seen))==148 and not bad and set(expected)<=set(seen)
+            p.close()
+           b.close()
+          PY
+          python check.py pre
+          connect php > receipt <<'PHP'
+          <?php
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new Exception('Data mismatch');
+          $root='/home/rakudadou/www/hope-blog/';
+          
+          $p=$root.'index.php';
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new Exception('Lock failed');
+          if(is_link($p)||hash_file('sha256',$p)!=='17e8030060cddce5ec9f5ad2ce8d92c30396899a74d16bacdebe9374719bf72f')throw new Exception('Source changed');
+          $s=file_get_contents($p);
+          $find=<<<'ORIG'
+                          if(preg_match('~^https?://~i',$img)||preg_match('~^/hope-blog/assets/hope-blog-images/[A-Za-z0-9._-]+[.](?:jpg|jpeg|png|webp|gif)$~iD',$img)){
+          ORIG;
+          $replace=<<<'NEW'
+                          if($img==='')$img=([57=>'/hope-blog/assets/hope-blog-images/kaatsu14-3f5a0618/lifestyle-bedroom.webp',75=>'/hope-blog/assets/hope-blog-images/kaatsu14-3f5a0618/lifestyle-dumbbells.webp'])[(int)$a['id']]??'';
+                          if(preg_match('~^https?://~i',$img)||preg_match('~^/hope-blog/assets/hope-blog-images/[A-Za-z0-9._-]+[.](?:jpg|jpeg|png|webp|gif)$~iD',$img)||(preg_match('~^/hope-blog/assets/hope-blog-images/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+[.](?:jpg|jpeg|png|webp|gif)$~iD',$img)&&is_file('/home/rakudadou/www'.$img))){
+          NEW;
+          $new=str_replace($find,$replace,$s,$n);
+          if($n!==1||str_replace($replace,$find,$new)!==$s)throw new Exception('Diff failed');
+          $expected=[];
+          foreach(publicrows(loadj('articles.json')) as $a){
+          $id=(int)$a['id'];
+          if($id<126&&!in_array($id,[57,75]))continue;
+          $img=trim((string)($a['eyecatch']??''));if($img==='')$img=trim((string)($a['image']??''));
+          if(in_array($id,[57,75])&&$img!=='')throw new Exception('Cover changed');
+          if(!$img)$img='/hope-blog/assets/hope-blog-images/kaatsu14-3f5a0618/lifestyle-'.($id===57?'bedroom':'dumbbells').'.webp';
+          if(!is_file('/home/rakudadou/www'.$img))throw new Exception('Asset absent '.$id);
+          $expected["/hope-blog/blog-entry-$id.html"]=$img;
+          }
+          if(count($expected)!==29)throw new Exception('Count changed');
+          
+          $backup=tempnam(DATA,'before-all-covers-');
+          if(!$backup||!copy($p,$backup)||!chmod($backup,0600)||file_get_contents($backup)!==$s)throw new Exception('Backup failed');
+          $tmp=tempnam(DATA,'all-stage-');
+          if(file_put_contents($tmp,$new)!==strlen($new)||!chmod($tmp,fileperms($p)&0777))throw new Exception('Stage failed');
+          exec(escapeshellarg(PHP_BINARY).' -l '.escapeshellarg($tmp),$out,$rc);
+          if($rc!==0||file_get_contents($p)!==$s||file_get_contents($tmp)!==$new)throw new Exception('Lint/readback failed');
+          if(!rename($tmp,$p))throw new Exception('Rename failed');
+          echo basename($backup),' ',hash('sha256',$new),"\n";
+          PHP
+          cat receipt
+          sleep 4
+          if ! python check.py live; then
+          read -r backup digest < receipt
+          [[ "$backup" =~ ^before-all-covers-[a-zA-Z0-9]+$ && "$digest" =~ ^[a-f0-9]{64}$ ]]
+          connect "php -r 'chdir(\"/home/rakudadou/hope-blog-private/data\"); if(hash_file(\"sha256\",\"/home/rakudadou/www/hope-blog/index.php\")===\"$digest\" && hash_file(\"sha256\",\"$backup\")===\"17e8030060cddce5ec9f5ad2ce8d92c30396899a74d16bacdebe9374719bf72f\"){copy(\"$backup\",\"/home/rakudadou/www/hope-blog/index.php\");echo \"RESTORED\";}'"
+          exit 1
+          fi
           exit 0
           fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
