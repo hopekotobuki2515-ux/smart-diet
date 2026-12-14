@@ -26,6 +26,37 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Measure live HOPE 139 related article alignment" ]]; then
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          connect php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
+          foreach(loadj('articles.json') as $r)if($r['id']==139)echo "BODY ".hash('sha256',$r['body']).PHP_EOL;
+          PHP
+          python -m pip -q install playwright
+          python <<'PY'
+          from playwright.sync_api import sync_playwright
+          import shutil
+          with sync_playwright() as w:
+           b=w.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--no-sandbox'])
+           p=b.new_page()
+           p.goto('https://www.rakudadou.jp/hope-blog/blog-entry-139.html?v=check139'+str(__import__('time').time()),wait_until="domcontentloaded")
+           print('HTML',p.locator('.related-cards').first.evaluate('e=>e.outerHTML.slice(0,1150)'))
+           p.eval_on_selector_all('.related-card img','els=>els.forEach(i=>i.loading="eager")')
+           p.wait_for_function('()=>[...document.querySelectorAll(".related-card img")].every(i=>i.complete)')
+           for width in [390,1366]:
+            p.set_viewport_size(dict(width=width,height=860))
+            print('DATA',width,p.eval_on_selector_all('.related-card','''els=>els.map(e=>[e,e.querySelector("img"),e.querySelector(".related-text")].map(i=>{if(!i)return null;let r=i.getBoundingClientRect(),s=getComputedStyle(i);return [r.x,r.y-e.getBoundingClientRect().y,r.width,r.height,s.display,s.margin]}))'''))
+          PY
+          exit 0
+          fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
           cp "$media/eyecatch.png" eyecatch.png
           cp "$media/lp.html" index.html
