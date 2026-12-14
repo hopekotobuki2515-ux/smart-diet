@@ -26,34 +26,77 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
-          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Measure live HOPE 139 related article alignment" ]]; then
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Align only HOPE 139 related card image and text columns" ]]; then
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() {
             ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
           }
+          python -m pip -q install playwright
+          python <<'PY'
+          from playwright.sync_api import sync_playwright
+          import shutil
+          def check(pre):
+           with sync_playwright() as w:
+            b=w.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--no-sandbox'])
+            p=b.new_page()
+            res=p.goto('https://www.rakudadou.jp/hope-blog/blog-entry-139.html?v=align'+str(__import__('time').time()),wait_until="domcontentloaded")
+            assert res.status==200
+            css='.hope14 .related-cards a.related-card > img{margin-left:0!important;margin-right:0!important}'
+            if pre:p.add_style_tag(content=css)
+            else:assert css in res.text()
+            assert p.locator('.hope14 .related-card').count()==13
+            p.eval_on_selector_all('.related-card img','els=>els.forEach(i=>i.loading="eager")')
+            p.wait_for_function('()=>[...document.querySelectorAll(".related-card img")].every(i=>i.complete&&i.naturalWidth>0)')
+            for width in (360,390,768,1366):
+             p.set_viewport_size(dict(width=width,height=860))
+             data=p.eval_on_selector_all('.related-card','''els=>els.map(e=>{let a=e.querySelector("img").getBoundingClientRect(),b=e.querySelector(".related-text").getBoundingClientRect();return [a.left,b.left,b.left-a.right,e.scrollWidth-e.clientWidth,e.pathname]})''')
+             print("PASS" if not pre else "PASS preview",width,data[0],data[1])
+             assert len(set(x[0] for x in data))==len(set(x[1] for x in data))==1
+             assert all(x[2]>0 and x[3]<=1 and x[4]=='/hope-blog/blog-entry-%d.html'%(138-i) for i,x in enumerate(data))
+          check(True)
+          PY
           connect php <<'PHP'
           <?php
           $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
           require '/home/rakudadou/www/hope-blog/common.php';
           if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
-          foreach(loadj('articles.json') as $r)if($r['id']==139)echo "BODY ".hash('sha256',$r['body']).PHP_EOL;
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new Exception('Lock failed');
+          $rows=$old=loadj('articles.json');
+          $ids=array_keys(array_column(array_values($rows),'id'),139,true);
+          if(count($ids)!==1||array_values($rows)!==$rows)throw new Exception('Article index');
+          $i=$ids[0];$body=$rows[$i]['body'];
+          if(hash('sha256',$body)!=='c1e4fae2ef18e5adcfbd4fe5a2b3707b296ac2a8cd85822ef2af7590f2a56ddd'||substr_count($body,'</style>')!==1)throw new Exception('Body changed');
+          $rows[$i]['body']=str_replace('</style>','.hope14 .related-cards a.related-card > img{margin-left:0!important;margin-right:0!important}</style>',$body);
+          $backup=tempnam(DATA,'before-139-align-');
+          if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||json_decode(file_get_contents($backup),true)!==$old)throw new Exception('Backup failed');
+          try{writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new Exception('Readback failed');}
+          catch(Throwable $e){writej('articles.json',$old);throw $e;}
+          echo "DONE 139 ".count($rows).PHP_EOL;
           PHP
-          python -m pip -q install playwright
           python <<'PY'
           from playwright.sync_api import sync_playwright
           import shutil
-          with sync_playwright() as w:
-           b=w.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--no-sandbox'])
-           p=b.new_page()
-           p.goto('https://www.rakudadou.jp/hope-blog/blog-entry-139.html?v=check139'+str(__import__('time').time()),wait_until="domcontentloaded")
-           print('HTML',p.locator('.related-cards').first.evaluate('e=>e.outerHTML.slice(0,1150)'))
-           p.eval_on_selector_all('.related-card img','els=>els.forEach(i=>i.loading="eager")')
-           p.wait_for_function('()=>[...document.querySelectorAll(".related-card img")].every(i=>i.complete)')
-           for width in [390,1366]:
-            p.set_viewport_size(dict(width=width,height=860))
-            print('DATA',width,p.eval_on_selector_all('.related-card','''els=>els.map(e=>[e,e.querySelector("img"),e.querySelector(".related-text")].map(i=>{if(!i)return null;let r=i.getBoundingClientRect(),s=getComputedStyle(i);return [r.x,r.y-e.getBoundingClientRect().y,r.width,r.height,s.display,s.margin]}))'''))
+          def check(pre):
+           with sync_playwright() as w:
+            b=w.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--no-sandbox'])
+            p=b.new_page()
+            res=p.goto('https://www.rakudadou.jp/hope-blog/blog-entry-139.html?v=align'+str(__import__('time').time()),wait_until="domcontentloaded")
+            assert res.status==200
+            css='.hope14 .related-cards a.related-card > img{margin-left:0!important;margin-right:0!important}'
+            if pre:p.add_style_tag(content=css)
+            else:assert css in res.text()
+            assert p.locator('.hope14 .related-card').count()==13
+            p.eval_on_selector_all('.related-card img','els=>els.forEach(i=>i.loading="eager")')
+            p.wait_for_function('()=>[...document.querySelectorAll(".related-card img")].every(i=>i.complete&&i.naturalWidth>0)')
+            for width in (360,390,768,1366):
+             p.set_viewport_size(dict(width=width,height=860))
+             data=p.eval_on_selector_all('.related-card','''els=>els.map(e=>{let a=e.querySelector("img").getBoundingClientRect(),b=e.querySelector(".related-text").getBoundingClientRect();return [a.left,b.left,b.left-a.right,e.scrollWidth-e.clientWidth,e.pathname]})''')
+             print("PASS" if not pre else "PASS preview",width,data[0],data[1])
+             assert len(set(x[0] for x in data))==len(set(x[1] for x in data))==1
+             assert all(x[2]>0 and x[3]<=1 and x[4]=='/hope-blog/blog-entry-%d.html'%(138-i) for i,x in enumerate(data))
+          check(False)
           PY
           exit 0
           fi
