@@ -26,6 +26,84 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Add previous and next article controls only to HOPE rice page" ]]; then
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          python -m pip -q install playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import shutil,time,sys
+          from urllib.parse import urljoin
+          base='https://www.rakudadou.jp/hope-blog/'
+          url=base+'玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/'
+          with sync_playwright() as w:
+           b=w.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--no-sandbox'])
+           for width in (390,1366):
+            p=b.new_page(viewport=dict(width=width,height=850),is_mobile=width==390,has_touch=width==390)
+            if sys.argv[1]=='pre':
+             def preview(route):
+              r=route.fetch()
+              assert r.body().count(b'</article>')==1
+              route.fulfill(response=r,body=r.body().replace(b'</article>','</article><div class="pager hope-article-pager have_prev have_next" style="display:flex;justify-content:space-between;max-width:760px;margin:24px auto 48px;background:white;box-shadow:0 2px 17px #0002,0 -2px 11px #0001"><div class="pager_prev"><a class="pager_prev_link arrow" style="display:flex;align-items:center;color:#444;font-size:16px;text-decoration:none;padding:20px 12px;gap:6px" href="/hope-blog/blog-entry-122.html"><span aria-hidden="true">‹</span><span class="pager_prev_text">前の記事</span></a></div><div class="pager_next"><a class="pager_next_link arrow" style="display:flex;align-items:center;color:#444;font-size:16px;text-decoration:none;padding:20px 12px;gap:6px" href="/hope-blog/スクワット-自宅-家トレ-自宅トレ-ダイエット-おすすめ-補助台-シシースクワット/"><span class="pager_next_text">次の記事</span><span aria-hidden="true">›</span></a></div></div>'.encode()))
+             p.route(url,preview)
+            for side,title in [('prev','加圧トレーニングで美肌'),('next','スクワット器具')]:
+             res=p.goto(url,wait_until='domcontentloaded')
+             assert res.status==200 and '玄米' in p.title()
+             assert p.locator('header a').get_attribute('href')=='/hope-blog/?all='
+             a=p.locator('.hope-article-pager .pager_'+side+'_link')
+             assert a.count()==1 and a.is_visible()
+             assert a.evaluate('a=>{let r=a.getBoundingClientRect();return r.x>=0&&r.right<=innerWidth&&r.height>=44&&a.scrollWidth<=a.clientWidth+1}')
+             a.click(timeout=8000)
+             p.wait_for_load_state('domcontentloaded')
+             print("CHECK",sys.argv[1],width,side,p.title(),flush=True)
+             assert title in p.title()
+            p.close()
+           b.close()
+          PY
+          python check.py pre
+          connect php <<'PHP'
+          <?php
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new Exception('Data mismatch');
+          $root='/home/rakudadou/www/hope-blog/';
+          $needle='HOPEブログ｜新着記事一覧';
+          $slug='玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/';
+          
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new Exception('Lock failed');
+          $hash='5b9c91026ffb1b950b3cfdb5b8a1942ce47049cc204a09537ea39e32bf14d554';
+          $from='</article>';
+          $to=$from.'<div class="pager hope-article-pager have_prev have_next" style="display:flex;justify-content:space-between;max-width:760px;margin:24px auto 48px;background:white;box-shadow:0 2px 17px #0002,0 -2px 11px #0001"><div class="pager_prev"><a class="pager_prev_link arrow" style="display:flex;align-items:center;color:#444;font-size:16px;text-decoration:none;padding:20px 12px;gap:6px" href="/hope-blog/blog-entry-122.html"><span aria-hidden="true">‹</span><span class="pager_prev_text">前の記事</span></a></div><div class="pager_next"><a class="pager_next_link arrow" style="display:flex;align-items:center;color:#444;font-size:16px;text-decoration:none;padding:20px 12px;gap:6px" href="/hope-blog/スクワット-自宅-家トレ-自宅トレ-ダイエット-おすすめ-補助台-シシースクワット/"><span class="pager_next_text">次の記事</span><span aria-hidden="true">›</span></a></div></div>';
+          $paths=[$root.$slug.'index.html',$root.$slug.'index.php'];
+          foreach($paths as $p){
+           if(realpath($p)!==$p||hash_file('sha256',$p)!==$hash)throw new Exception('Source changed');
+           $old=file_get_contents($p);
+           $new=str_replace($from,$to,$old,$count);
+           if($count!==1||str_replace($to,$from,$new)!==$old)throw new Exception('Unexpected diff');
+           $backup=tempnam(DATA,'before-rice-pager-');
+           if(!$backup||!copy($p,$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==$hash)throw new Exception('Backup failed');
+           echo basename($p),' backup ',basename($backup),"\n";
+          }
+          function putrice($p,$s){
+           $tmp=tempnam(dirname($p),'rice-');
+           if(!$tmp||file_put_contents($tmp,$s)!==strlen($s)||!chmod($tmp,fileperms($p)&0777)||!rename($tmp,$p))throw new Exception('Write failed');
+          }
+          $done=[];
+          try{
+           foreach($paths as $p){
+            if(file_get_contents($p)!==$old)throw new Exception('Concurrent change');
+            putrice($p,$new);$done[]=$p;
+            if(file_get_contents($p)!==$new)throw new Exception('Readback failed');
+            echo 'UPDATED ',basename($p),' ',hash('sha256',$new),"\n";
+           }
+          }catch(Throwable $e){foreach($done as $p)putrice($p,$old);throw $e;}
+          PHP
+          python check.py live
+          exit 0
+          fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
           cp "$media/eyecatch.png" eyecatch.png
           cp "$media/lp.html" index.html
