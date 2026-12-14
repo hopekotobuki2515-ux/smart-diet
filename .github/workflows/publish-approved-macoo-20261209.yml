@@ -26,13 +26,40 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
-          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Inspect HOPE rice article listing link read only" ]]; then
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Fix only HOPE rice article return link to verified all articles list" ]]; then
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() {
             ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
           }
+          python -m pip -q install playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import shutil,time,sys
+          from urllib.parse import urljoin
+          base='https://www.rakudadou.jp/hope-blog/'
+          url=base+'玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/'
+          with sync_playwright() as w:
+           b=w.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--no-sandbox'])
+           for width in (390,1366):
+            p=b.new_page(viewport=dict(width=width,height=850),is_mobile=width==390,has_touch=width==390)
+            res=p.goto(url,wait_until='domcontentloaded')
+            assert res.status==200 and '玄米' in p.title()
+            a=p.get_by_text('HOPEブログ｜新着記事一覧',exact=True)
+            assert a.count()==1 and a.is_visible()
+            if sys.argv[1]=='pre':
+             assert a.get_attribute('href')=='/hope-blog/'
+             a.evaluate("(a)=>a.setAttribute('href','/hope-blog/?all=')")
+            assert a.get_attribute('href')=='/hope-blog/?all='
+            a.click(timeout=7000)
+            p.wait_for_url(base+'?all=',wait_until='domcontentloaded',timeout=10000)
+            assert '全記事一覧' in p.title() and p.locator('a[href*="blog-entry-"]').count()>0
+            print('PASS',sys.argv[1],width,p.url,p.title())
+            p.close()
+           b.close()
+          PY
+          python check.py pre
           connect php <<'PHP'
           <?php
           require '/home/rakudadou/www/hope-blog/common.php';
@@ -41,10 +68,35 @@ jobs:
           $needle='HOPEブログ｜新着記事一覧';
           $slug='玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/';
           
-          function inspectlink($p,$s){global $needle;echo $p,' ',hash('sha256',$s),' ',substr_count($s,$needle),"\n";if(strpos($s,$needle)!==false)echo mb_substr($s,max(0,mb_strpos($s,$needle)-125),180),"\n";}
-          foreach(loadj('articles.json') as $r)if(strpos($r['title']??'','玄米')!==false){echo $r['id'],' ',$r['title'],"\n";foreach($r as $k=>$v)if(is_string($v)&&strlen($v)>300)inspectlink($k,$v);}
-          foreach(array_merge(glob($root.'*.php'),glob($root.'*.html'),glob($root.$slug.'*'),glob($root.'*genmai*')) as $p)if(is_file($p)&&filesize($p)<3000000){$s=file_get_contents($p);if(strpos($s,$needle)!==false||strpos($p,'玄米')!==false||strpos($s,'玄米パックご飯おすすめ')!==false)inspectlink($p,$s);}
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new Exception('Lock failed');
+          $hash='d4f436951843ce487dd4c8a78c56415d47f84d8a27e06b89534db357bbaf2cee';
+          $from='<a href="/hope-blog/">'.$needle.'</a>';
+          $to='<a href="/hope-blog/?all=">'.$needle.'</a>';
+          $paths=[$root.$slug.'index.html',$root.$slug.'index.php'];
+          foreach($paths as $p){
+           if(realpath($p)!==$p||hash_file('sha256',$p)!==$hash)throw new Exception('Source changed');
+           $old=file_get_contents($p);
+           $new=str_replace($from,$to,$old,$count);
+           if($count!==1||str_replace($to,$from,$new)!==$old)throw new Exception('Unexpected diff');
+           $backup=tempnam(DATA,'before-rice-list-');
+           if(!$backup||!copy($p,$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==$hash)throw new Exception('Backup failed');
+           echo basename($p),' backup ',basename($backup),"\n";
+          }
+          function putrice($p,$s){
+           $tmp=tempnam(dirname($p),'rice-');
+           if(!$tmp||file_put_contents($tmp,$s)!==strlen($s)||!chmod($tmp,fileperms($p)&0777)||!rename($tmp,$p))throw new Exception('Write failed');
+          }
+          $done=[];
+          try{
+           foreach($paths as $p){
+            if(file_get_contents($p)!==$old)throw new Exception('Concurrent change');
+            putrice($p,$new);$done[]=$p;
+            if(file_get_contents($p)!==$new)throw new Exception('Readback failed');
+            echo 'UPDATED ',basename($p),' ',hash('sha256',$new),"\n";
+           }
+          }catch(Throwable $e){foreach($done as $p)putrice($p,$old);throw $e;}
           PHP
+          python check.py live
           exit 0
           fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
