@@ -26,7 +26,7 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
-          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Cross check archived HOPE covers and public listing image loads read only" ]]; then
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Identify existing HOPE uncaptioned illustrations for missing cover slots" ]]; then
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
@@ -39,48 +39,15 @@ jobs:
           if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new Exception('Data mismatch');
           $root='/home/rakudadou/www/hope-blog/';
           
-          foreach(glob(DATA.'*') as $p){
-          if(!is_file($p)||filesize($p)>16000000||!preg_match('/^(original-backup|before-|articles\.json)/',basename($p)))continue;
-          $f=fopen($p,'r');$start=fread($f,120);fclose($f);if(!str_starts_with(ltrim($start),'[')&&!str_starts_with(ltrim($start),'{'))continue;
-          $r=json_decode(file_get_contents($p),true);if(!is_array($r))continue;
-          if(str_contains($p,'original-backup'))echo 'ORIGINAL ',implode(',',array_slice(array_keys($r),0,10)),"\n";
-          foreach(($r['articles']??$r) as $a)if(is_array($a)&&in_array($a['id']??0,[57,75])){
-          $im=$a['eyecatch']??'';$im=$im?:($a['image']??'');if($im&&!isset($seen[$im])){echo 'OLD ',basename($p),' ',$a['id'],' ',$a['title'],' ',$im,"\n";$seen[$im]=1;}
-          if(str_contains($p,'articles.json'))echo 'DETAIL ',$a['id'],' ',strip_tags(mb_substr($a['body'],0,160)),' ',($a['eyecatch_alt']??''),"\n";
+          foreach(publicrows(loadj('articles.json')) as $a){
+          if($a['id']<126)continue;
+          preg_match_all('/<img\b[^>]+>/i',$a['body'],$m);foreach($m[0] as $tag){
+          preg_match('/src="([^"]*)"/',$tag,$src);preg_match('/alt="([^"]*)"/',$tag,$alt);
+          if(!empty($src[1])&&str_starts_with($src[1],'/hope-blog/assets/'))$imgs[$src[1]]=mb_substr($alt[1]??'',0,48);
           }}
+          foreach($imgs as $u=>$alt)echo 'IMG ',basename($u),' ',$alt,"\n";
+          foreach(glob($root.'assets/hope-blog-images/*') as $p)if(preg_match('/cold|hie|sleep|warm|dumbbell|winter|feet|socks|kaatsu/i',basename($p)))echo 'FILE ',basename($p),"\n";
           PHP
-          python -m pip -q install playwright
-          python <<'PY'
-          from playwright.sync_api import sync_playwright
-          import shutil,sys,json
-          from urllib.parse import unquote,urlsplit
-          base='https://www.rakudadou.jp/hope-blog/'
-          with sync_playwright() as w:
-           b=w.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--no-sandbox'])
-           for width in [390]:
-            p=b.new_page(viewport={'width':width,'height':850},is_mobile=width==390,has_touch=width==390)
-            seen=[];bad=[];counts=[]
-            u=base+'?all='
-            for i in range(15):
-             r=p.goto(u,wait_until='domcontentloaded',timeout=30000)
-             assert r.status==200
-             items=p.locator('.titlelist_item')
-             counts.append(items.count())
-             data=items.evaluate_all("""async els=>Promise.all(els.map(async e=>{
-              let a=e.querySelector('.titlelist_item_title'),img=e.querySelector('img')
-              if(img){img.loading='eager';await Promise.race([img.decode().catch(()=>{}),new Promise(r=>setTimeout(r,12000))])}
-              return [a.pathname,img&&img.naturalWidth&&img.clientWidth&&img.clientHeight&&img.getBoundingClientRect().right<=innerWidth+1&&e.offsetHeight>0,img?.src]
-             }))""")
-             for path,ok,src in data:
-              seen.append(unquote(path))
-              if src and not ok:bad.append([unquote(path),src])
-             nxt=p.locator('a').filter(has_text='次のページ')
-             if i<14:u=nxt.first.evaluate('a=>a.href')
-             else:assert not nxt.count()
-            print('RESULT',width,counts,len(set(seen)),len(bad),bad[:8],flush=True)
-            p.close()
-           b.close()
-          PY
           exit 0
           fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
