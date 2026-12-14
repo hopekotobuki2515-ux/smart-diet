@@ -214,7 +214,8 @@ jobs:
           ssh-keygen -y -f hope_key | ssh-keygen -E sha256 -lf - | awk '{print "Deployment key fingerprint:", $2}'
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$(jq -r .head_commit.message "$GITHUB_EVENT_PATH")" = 'Preflight only HOPE trial home return link' ]; then
+          trial_message=$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")
+          if [ "$GITHUB_EVENT_NAME" = push ] && { [ "$trial_message" = 'Preflight only HOPE trial home return link' ] || [ "$trial_message" = 'Publish verified HOPE trial home return link' ]; }; then
             identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
             test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
             cat > locate.php <<'PHP'
@@ -287,6 +288,89 @@ jobs:
           PY
             mkdir -p mockup
             cp revised.html mockup/trial-link-candidate.html
+            if [ "$trial_message" = 'Publish verified HOPE trial home return link' ]; then
+              test "$GITHUB_REF" = refs/heads/main
+              test "$target" = "/home/rakudadou/www/hope-mobile/体験トレーニング/index.html"
+              python3 - <<'TRIAL_GATE'
+          from pathlib import Path
+          import hashlib
+          d=lambda b:hashlib.sha256(b).hexdigest()
+          original=d(Path('original.html').read_bytes())
+          revised=d(Path('revised.html').read_bytes())
+          assert original=='198d3b64d134dfd4d49716d64ce1cad17af3b5a376689769aec73fc699500a50'
+          assert revised=='3c92aa4e14a887ffb9b87bb4b33aa118532d6588535f15e5df010c03f34f30f2'
+          assert d(('体験トレーニング/index.html '+original+' '+revised+'\n').encode())=='a6b562563b3e2e5994fa3a10b97db72b61c8c841854e9f47ab16d74beac7801d'
+          print('PASS exact approved trial file and fingerprint')
+          TRIAL_GATE
+              stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+              case "$stage" in /home/rakudadou/hope-publish.*) ;; *) exit 1;; esac
+              case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+              tar -cf - revised.html | connect "tar -xf - -C '$stage'"
+              connect "sh -s -- '$stage'" <<'TRIAL_WRITE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          f='体験トレーニング/index.html'
+          test -f "$f" && test ! -L "$f" && test ! -L '体験トレーニング'
+          test "$(sha256 -q "$f")" = 198d3b64d134dfd4d49716d64ce1cad17af3b5a376689769aec73fc699500a50
+          test "$(sha256 -q "$stage/revised.html")" = 3c92aa4e14a887ffb9b87bb4b33aa118532d6588535f15e5df010c03f34f30f2
+          cp -p "$f" "$stage/original.html"
+          chmod "$(stat -f %Lp "$f")" "$stage/revised.html"
+          trap 'cp -p "$stage/original.html" "$f"' EXIT
+          mv "$stage/revised.html" "$f"
+          test "$(sha256 -q "$f")" = 3c92aa4e14a887ffb9b87bb4b33aa118532d6588535f15e5df010c03f34f30f2
+          trap - EXIT
+          echo 'PASS published approved trial file only'
+          TRIAL_WRITE
+              if ! (
+                connect "cat '$target'" > trial-after.html &&
+                cmp revised.html trial-after.html &&
+                python3 - <<'TRIAL_LIVE'
+          from pathlib import Path
+          from urllib.parse import quote,unquote
+          from urllib.request import Request,urlopen
+          from bs4 import BeautifulSoup
+          from playwright.sync_api import sync_playwright
+          base='https://www.rakudadou.jp/'
+          canonical=base+'宇部市/パーソナルジム/'
+          url=base+quote('体験トレーニング/プール/ジム/スポーツクラブ/フィットネスクラブ/24時間/筋トレ/ダイエット/')
+          for ua in ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1'):
+              with urlopen(Request(url,headers={'User-Agent':ua,'Cache-Control':'no-cache'}),timeout=25) as r:
+                  assert r.status==200
+                  links=BeautifulSoup(r.read(),'html.parser').select('[data-hope-home-return]')
+                  assert len(links)==1 and links[0].get('href')==base
+              with urlopen(Request(base,headers={'User-Agent':ua,'Cache-Control':'no-cache'}),timeout=25) as r:
+                  assert r.status==200 and unquote(r.geturl()) in (base,canonical) and r.read()==Path('home-current.html').read_bytes()
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel='chrome',headless=True,args=['--no-sandbox'])
+              for width in (390,1024,1366,1920):
+                  context=browser.new_context(viewport={'width':width,'height':900},is_mobile=width==390,has_touch=width==390)
+                  page=context.new_page()
+                  page.goto(url,wait_until='domcontentloaded',timeout=30000)
+                  a=page.locator('[data-hope-home-return]')
+                  assert a.count()==1 and a.get_attribute('href')==base and a.is_visible()
+                  a.click(timeout=10000)
+                  page.wait_for_url(lambda dest:unquote(dest) in (base,canonical),timeout=25000)
+                  print('PASS live home button',width,flush=True)
+                  context.close()
+              browser.close()
+          TRIAL_LIVE
+              ); then
+                connect "sh -s -- '$stage'" <<'TRIAL_ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          f='体験トレーニング/index.html'
+          test "$(sha256 -q "$f")" = 3c92aa4e14a887ffb9b87bb4b33aa118532d6588535f15e5df010c03f34f30f2
+          cp -p "$stage/original.html" "$f"
+          test "$(sha256 -q "$f")" = 198d3b64d134dfd4d49716d64ce1cad17af3b5a376689769aec73fc699500a50
+          echo 'Rolled back: trial public verification failed'
+          TRIAL_ROLLBACK
+                exit 1
+              fi
+              echo 'PASS trial home return published and verified'
+              exit 0
+            fi
             echo 'PASS read-only preflight; production has not been changed'
             exit 0
           fi
