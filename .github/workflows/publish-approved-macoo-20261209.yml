@@ -26,6 +26,29 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Measure live Kentai Amazon card text contrast and typography" ]]; then
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          python -m pip -q install playwright
+          python <<'PY'
+          from playwright.sync_api import sync_playwright
+          import shutil,time
+          with sync_playwright() as w:
+           b=w.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--no-sandbox'])
+           p=b.new_page()
+           for i in [152,147]:
+            res=p.goto('https://www.rakudadou.jp/hope-blog/blog-entry-%d.html?v='%i+str(time.time()),wait_until="domcontentloaded")
+            assert res.status==200
+            for width in (390,1366):
+             p.set_viewport_size(dict(width=width,height=860))
+             print(i,width,p.eval_on_selector_all('.kentai13 a.button','''els=>els.map(e=>{let s=getComputedStyle(e);return [e.innerText,s.color,s.backgroundColor,s.fontSize,s.fontWeight,s.textDecoration,s.lineHeight,e.clientWidth,e.clientHeight]})'''))
+          PY
+          exit 0
+          fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
           cp "$media/eyecatch.png" eyecatch.png
           cp "$media/lp.html" index.html
