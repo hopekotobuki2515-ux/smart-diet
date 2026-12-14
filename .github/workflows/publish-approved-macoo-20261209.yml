@@ -26,7 +26,7 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
-          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Verify Kentai article category mapping and duplicate titles" ]]; then
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Confirm category IDs from existing HOPE nutrition articles" ]]; then
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
@@ -90,8 +90,8 @@ jobs:
           if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
           $rows=loadj('articles.json');$new=json_decode(file_get_contents('rows.json'),true);
           echo "STATE ".count($rows)." ".max(array_column($rows,'id'))." ".hash_file('sha256',DATA.'articles.json').PHP_EOL;
-          echo "CATEGORIES ".substr(json_encode(loadj('categories.json'),JSON_UNESCAPED_UNICODE),0,2200).PHP_EOL;
-          foreach($rows as $r)if(preg_match('/プロテイン|栄養補給|たんぱく質/u',$r['title']))echo "RELATED ".$r['id']." ".json_encode($r['category']).PHP_EOL;
+          foreach($rows as $r)if(preg_match('/プロテイン|栄養|たんぱく質|サプリ|食事|筋肥大/u',$r['title'])&&$r['status']==='public')echo "RELATED ".$r['id']." ".json_encode($r['category'])." ".$r['title'].PHP_EOL;
+          echo "CATEGORY FILES ".json_encode(array_map("basename",glob(DATA."*cat*.json"))).PHP_EOL;
           echo "MATCH ".count(array_intersect(array_column($rows,'title'),array_column($new,'title'))).PHP_EOL;
           PHP
           connect "rm -f '$stage'/kentai13-1658d78f/*.webp '$stage'/rows.json && rmdir '$stage'/kentai13-1658d78f '$stage'"
