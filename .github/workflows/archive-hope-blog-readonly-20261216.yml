@@ -1,0 +1,72 @@
+name: Read-only HOPE public article HTML archive
+on:
+  push:
+    branches: [archive-hope-blog-readonly-20261216]
+    paths: ['.github/workflows/archive-hope-blog-readonly-20261216.yml']
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Read published HTML only
+        run: |
+          set -euo pipefail
+          python3 -m pip -q install beautifulsoup4
+          python3 - <<'PY'
+          from urllib.request import Request,urlopen
+          from urllib.parse import urljoin,urlsplit,quote,unquote
+          from bs4 import BeautifulSoup
+          from concurrent.futures import ThreadPoolExecutor
+          import re,json,base64,hashlib,os
+          base='https://www.rakudadou.jp/hope-blog/'
+          def get(url):
+              p=urlsplit(url); url=p._replace(path=quote(unquote(p.path),safe='/')).geturl()
+              with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=40) as r:
+                  return r.status,r.geturl(),r.read().decode('utf-8')
+          status,final,index=get(base+'?all')
+          soup=BeautifulSoup(index,'html.parser')
+          assert status==200 and '全記事一覧' in soup.get_text(' ',strip=True)
+          links={}
+          for a in soup.select('a[href]'):
+              u=urljoin(final,a['href']).split('#')[0]; p=urlsplit(u)
+              if p.netloc=='www.rakudadou.jp' and re.fullmatch(r'/hope-blog/blog-entry-\d+\.html',p.path):
+                  links[p.path]=u
+          assert links
+          print('ARCHIVE_INDEX_COUNT',len(links),flush=True)
+          def fetch(item):
+              path,url=item
+              try:
+                  status,final,raw=get(url)
+                  assert status==200 and urlsplit(final).path==path
+                  s=BeautifulSoup(raw,'html.parser')
+                  ident=int(re.search(r'blog-entry-(\d+)',path).group(1))
+                  h=s.select_one('article h1,main h1,h1')
+                  title=h.get_text(' ',strip=True) if h else s.title.get_text(' ',strip=True)
+                  assert title
+                  data={'id':ident,'title':title,'url':final,'html':raw}
+                  return ident,data,None
+              except Exception as e: return path,None,str(e)
+          with ThreadPoolExecutor(max_workers=6) as pool:
+              results=list(pool.map(fetch,links.items()))
+          os.makedirs('archive',exist_ok=True)
+          ok=[]
+          for ident,data,error in results:
+              if error: print('ARCHIVE_ERROR',ident,error,flush=True); continue
+              ok.append(data)
+          ok.sort(key=lambda d:d['id'])
+          with open('archive/public-articles.json','w',encoding='utf-8') as f: json.dump(ok,f,ensure_ascii=False)
+          for d in ok:
+              b=json.dumps(d,ensure_ascii=False,separators=(',',':')).encode('utf-8')
+              print('ARCHIVE_RECORD',d['id'],len(b),hashlib.sha256(b).hexdigest(),flush=True)
+              z=base64.b64encode(b).decode()
+              for i in range(0,len(z),6000): print('ARCHIVE_CHUNK',d['id'],i//6000,z[i:i+6000],flush=True)
+          print('ARCHIVE_END',len(ok),len(links),flush=True)
+          assert len(ok)==len(links)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hope-public-html-20261216
+          path: archive/public-articles.json
+          retention-days: 1
