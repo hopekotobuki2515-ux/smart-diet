@@ -1,0 +1,107 @@
+name: Diagnose editor over actual HTTPS
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/diagnose-hope-editor-https-20261216.yml']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Test live editor with isolated disposable server-admin session
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          remote="$SAKURA_USER@$SAKURA_HOST"
+          opts=(-i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15)
+          root=/home/rakudadou/www/hope-blog
+          private=/home/rakudadou/hope-blog-private/data
+          # Create a disposable session under the already-authorized server account.
+          # Never print session credentials, never edit articles, configuration or existing sessions.
+          cat > session-create.php <<'PHP'
+          <?php
+          require '/home/rakudadou/www/hope-blog/common.php';
+          $_SERVER['HTTPS']='on';
+          $_SERVER['REQUEST_URI']='/hope-blog/admin.php?new=1';
+          $_SERVER['SCRIPT_NAME']='/hope-blog/admin.php';
+          session_start_safe();
+          if (!session_regenerate_id(true)) exit(1);
+          $config=loadj('config.json');
+          if(empty($config['admin_hash']))exit(1);
+          $_SESSION['admin']=hash('sha256',(string)$config['admin_hash']);
+          csrf();
+          $result=['name'=>session_name(),'id'=>session_id()];
+          session_write_close();
+          echo json_encode($result,JSON_THROW_ON_ERROR);
+          PHP
+          cat > session-clean.php <<'PHP'
+          <?php
+          $id=trim(stream_get_contents(STDIN));
+          if(!preg_match('/^[a-zA-Z0-9,-]{20,128}$/D',$id))exit(1);
+          session_id($id);
+          ini_set('session.use_strict_mode','1');
+          session_start();
+          if(session_id()===$id){$_SESSION=[];session_destroy();}else{session_destroy();}
+          PHP
+          npm install --no-audit --no-fund --silent playwright
+          npx playwright install chromium
+          sidfile="$RUNNER_TEMP/editor-session.json"
+          cleanup(){
+            if test -s "$sidfile"; then
+              python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$sidfile" | ssh "${opts[@]}" "$remote" 'php -r '\''$id=trim(stream_get_contents(STDIN)); if(!preg_match("/^[a-zA-Z0-9,-]{20,128}$/D",$id))exit(1); session_id($id); ini_set("session.use_strict_mode","1"); session_start(); $_SESSION=[]; session_destroy();'\''' >/dev/null 2>&1 || echo 'WARNING: disposable session cleanup could not be confirmed'
+              rm -f "$sidfile"
+            fi
+          }
+          trap cleanup EXIT
+          ssh "${opts[@]}" "$remote" 'php' < session-create.php > "$sidfile"
+          python3 -c 'import json,sys; o=json.load(open(sys.argv[1])); assert len(o["id"])>=20 and o["name"]; print("Disposable session created")' "$sidfile"
+          cat > live.cjs <<'JS'
+          const {chromium}=require('playwright');
+          const fs=require('node:fs');
+          const base='https://www.rakudadou.jp/hope-blog/admin.php?new=1';
+          (async()=>{
+            const session=JSON.parse(fs.readFileSync('editor-session.json','utf8'));
+            const browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+            try{
+              for(const host of ['www.rakudadou.jp','rakudadou.jp','rakudadou.sakura.ne.jp']){
+                const context=await browser.newContext({viewport:{width:1366,height:768}});
+                await context.addCookies([{name:session.name,value:session.id,domain:host,path:'/hope-blog/',secure:true,httpOnly:true}]);
+                const page=await context.newPage();
+                const errors=[];
+                page.on('pageerror',e=>errors.push(e.message.slice(0,200)));
+                page.on('console',m=>{if(m.type()==='error'||m.type()==='warning')errors.push(m.text().slice(0,200))});
+                const response=await page.goto(base.replace('www.rakudadou.jp',host),{waitUntil:'domcontentloaded'});
+                const headers=await response.allHeaders();
+                const security={};
+                for(const key of ['content-security-policy','content-security-policy-report-only','x-frame-options','content-type','cross-origin-embedder-policy','cross-origin-opener-policy'])if(headers[key])security[key]=headers[key];
+                const editor=await page.locator('#hope-editor-form').count();
+                console.log('HTTPS',JSON.stringify({host,status:response.status(),editor,security}));
+                if(editor){
+                  await page.locator('#body').fill('テスト');
+                  await page.waitForTimeout(400);
+                  const state=await page.evaluate(()=>{const f=document.querySelector('#preview');return {functionType:typeof window.preview,srcdocLength:f.srcdoc.length,srcdocHasTest:f.srcdoc.includes('テスト'),bodyLength:document.querySelector('#body').value.length,frameWidth:f.getBoundingClientRect().width,frameHeight:f.getBoundingClientRect().height};});
+                  let rendered=false;try{rendered=(await page.frameLocator('#preview').locator('body').innerText({timeout:3000})).includes('テスト')}catch(e){errors.push('preview frame body unavailable')}
+                  console.log('RESULT',JSON.stringify({host,...state,rendered,errors}));
+                }
+                await context.close();
+              }
+            }finally{await browser.close();}
+          })().catch(e=>{console.error('Diagnostic failed:',e.message.slice(0,200));process.exit(1)});
+          JS
+          node live.cjs
