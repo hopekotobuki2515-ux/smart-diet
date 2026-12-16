@@ -492,6 +492,135 @@ jobs:
             fi
             exit 0
           fi
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Replace verified images in genmai 153 and 154 only" ]]; then
+            base64 -d "$GITHUB_WORKSPACE/hope-blog-media/genmai-20261216-42bffd30/replacement-153-154.zip.b64" > replacement.zip
+            echo '21166b7ff6ad1dcc10901971115b771b57d1ea67b4fbbc7a1759ef3a720efd91  replacement.zip' | sha256sum -c -
+            python3 -m pip -q install pillow beautifulsoup4 playwright
+            python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          from PIL import Image
+          import io,hashlib
+          names={f'{i}-{s}.jpg' for i in (153,154) for s in ('cover','section')}
+          out=Path('genmai153-154-21166b7f');out.mkdir()
+          with ZipFile('replacement.zip') as z:
+              assert set(z.namelist())==names and len(z.namelist())==4
+              for n in names:
+                  d=z.read(n);im=Image.open(io.BytesIO(d));assert im.size==(640,426) and im.format=='JPEG';im.verify();(out/n).write_bytes(d)
+          Path('manifest.sha256').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in sorted(out.iterdir())))
+          PY
+            printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+            ssh-keygen -y -f hope_key >/dev/null
+            ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+            connect() { ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+            stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-genmai-replace.XXXXXXXX')
+            [[ "$stage" =~ ^/home/rakudadou/hope-genmai-replace\.[a-zA-Z0-9]+$ ]]
+            tar -cf - manifest.sha256 genmai153-154-21166b7f | connect "tar -xf - -C '$stage'"
+            connect "cd '$stage' && php" <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+            $rows=loadj('articles.json');$before=$rows;
+            $base='https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/';
+            $old=$base.'genmai11-20261216-e460dd0b/';
+            $folder='genmai153-154-21166b7f';$new=$base.$folder.'/';
+            $map=[
+              153=>['title'=>'玄米と発芽玄米の違い｜味・食感・手軽さで選ぶ方法','images'=>['genmai-01-01.png'=>['153-cover.jpg','玄米と発芽玄米の比較写真'],'genmai-01-02.png'=>['153-section.jpg','発芽玄米・玄米・白米の比較イメージ']]],
+              154=>['title'=>'玄米の保存方法｜袋のままでいい？保存期間と品質管理','images'=>['genmai-02-01.png'=>['154-cover.jpg','密閉容器に入れた玄米'],'genmai-02-03.png'=>['154-section.jpg','玄米の保存容器と保管場所のイメージ']]]
+            ];
+            $parent='/home/rakudadou/www/hope-blog/玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ';
+            $paths=[$parent.'/index.html',$parent.'/index.php'];
+            $parentBefore=[];
+            foreach($paths as $p){if(!is_file($p)||is_link($p))throw new RuntimeException('Parent path mismatch');$parentBefore[$p]=file_get_contents($p);}
+            if(count(array_unique($parentBefore))!==1||substr_count(reset($parentBefore),'id="genmai-child-contents"')!==1)throw new RuntimeException('Parent source mismatch');
+            $parentAfter=reset($parentBefore);
+            $changed=0;
+            foreach($rows as $k=>$row){
+              $id=(int)$row['id'];if(!isset($map[$id]))continue;
+              $spec=$map[$id];if($row['title']!==$spec['title']||$row['status']!=='public'||!str_contains($row['body'],'class="genmai11"'))throw new RuntimeException('Article identity mismatch');
+              $body=$row['body'];
+              foreach($spec['images'] as $oldName=>[$newName,$alt]){
+                $oldUrl=$old.$oldName;
+                $body=preg_replace_callback('/<img\b[^>]*>/i',function($m)use($oldUrl,$new,$newName,$alt){
+                  if(!str_contains($m[0],'src="'.$oldUrl.'"'))return $m[0];
+                  return '<img src="'.$new.$newName.'" alt="'.htmlspecialchars($alt,ENT_QUOTES,'UTF-8').'" width="640" height="426" loading="lazy" style="display:block;width:100%;max-width:640px;height:auto;margin:0 auto">';
+                },$body);
+                if(substr_count($row['body'],'src="'.$oldUrl.'"')!==1||substr_count($body,'src="'.$new.$newName.'"')!==1||str_contains($body,$oldUrl))throw new RuntimeException('Image count mismatch '.$id);
+                if(str_contains($newName,'cover')){
+                  if(($row['image']??'')!==$oldUrl||($row['eyecatch']??'')!==$oldUrl)throw new RuntimeException('Eyecatch mismatch');
+                  $row['image']=$new.$newName;$row['eyecatch']=$new.$newName;$row['eyecatch_alt']=$alt;
+                  $parentAfter=str_replace('src="'.$oldUrl.'"','src="'.$new.$newName.'"',$parentAfter,$n);
+                  if($n!==1)throw new RuntimeException('Parent thumbnail mismatch');
+                }
+              }
+              if(strip_tags($body)!==strip_tags($row['body']))throw new RuntimeException('Body text changed');
+              $row['body']=$body;$rows[$k]=$row;$changed++;
+            }
+            if($changed!==2)throw new RuntimeException('Target count mismatch');
+            $root='/home/rakudadou/www/hope-blog/assets/hope-blog-images';$dest=$root.'/'.$folder;
+            if(realpath($root)!==$root||file_exists($dest)||is_link($dest))throw new RuntimeException('Asset destination mismatch');
+            $manifest=file('manifest.sha256',FILE_IGNORE_NEW_LINES|FILE_SKIP_EMPTY_LINES);
+            if(count($manifest)!==4||count(glob($folder.'/*.jpg'))!==4)throw new RuntimeException('Manifest count');
+            foreach($manifest as $line){if(!preg_match('/^([a-f0-9]{64})  (15[34]-(?:cover|section)\.jpg)$/',$line,$m))throw new RuntimeException('Manifest invalid');$f=$folder.'/'.$m[2];$s=getimagesize($f);if(!$s||$s[0]!==640||$s[1]!==426||hash_file('sha256',$f)!==$m[1]||!chmod($f,0644))throw new RuntimeException('Bad image');}
+            chmod($folder,0755);
+            $backup=tempnam(DATA,'before-genmai153-154-');if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new RuntimeException('Backup failed');
+            foreach($paths as $p){if(file_get_contents($p)!==$parentBefore[$p])throw new RuntimeException('Parent concurrently modified');if(!file_put_contents('backup-'.basename($p),$parentBefore[$p]))throw new RuntimeException('Parent backup failed');}
+            if(!rename($folder,$dest))throw new RuntimeException('Asset move failed');
+            try{
+              writej('articles.json',$rows);
+              if(loadj('articles.json')!==$rows)throw new RuntimeException('Article readback failed');
+              foreach($paths as $p){if(file_get_contents($p)!==$parentBefore[$p])throw new RuntimeException('Parent concurrently modified');$tmp=tempnam(dirname($p),'.genmai-');if(!$tmp||file_put_contents($tmp,$parentAfter)!==strlen($parentAfter)||!chmod($tmp,fileperms($p)&0777)||!rename($tmp,$p))throw new RuntimeException('Parent update failed');}
+              foreach($paths as $p){if(file_get_contents($p)!==$parentAfter)throw new RuntimeException('Parent readback failed');}
+            }catch(Throwable $e){writej('articles.json',$before);foreach($paths as $p){if(file_get_contents($p)===$parentAfter)file_put_contents($p,$parentBefore[$p]);}rename($dest,$folder);throw $e;}
+            echo 'PASS 153 and 154 four image replacements, two parent thumbnails; all other rows unchanged'.PHP_EOL;
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          PHP
+            python3 - <<'PY'
+          from pathlib import Path
+          from bs4 import BeautifulSoup
+          from playwright.sync_api import sync_playwright
+          import urllib.request,shutil
+          root='https://www.rakudadou.jp'
+          base=root+'/hope-blog/assets/hope-blog-images/genmai153-154-21166b7f/'
+          def get(u):
+              with urllib.request.urlopen(urllib.request.Request(u,headers={'Cache-Control':'no-cache','User-Agent':'Mozilla/5.0'}),timeout=30) as r:
+                  assert r.status==200
+                  return r.read()
+          for f in Path('genmai153-154-21166b7f').glob('*.jpg'):
+              assert get(base+f.name)==f.read_bytes(),f.name
+          parent=root+'/hope-blog/玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/'
+          from urllib.parse import quote
+          parent=quote(parent,safe=':/')
+          for i in (153,154):
+              url=root+'/hope-blog/blog-entry-%d.html'%i
+              s=BeautifulSoup(get(url),'html.parser')
+              body=s.select_one('.genmai11')
+              assert len(body.select('img'))==(5 if i==153 else 6)
+              for n in ('cover','section'):assert len(body.select('img[src="'+base+str(i)+'-'+n+'.jpg"]'))==1
+              print('PASS live article',i,flush=True)
+          s=BeautifulSoup(get(parent),'html.parser')
+          assert len(s.select('#genmai-child-contents li'))==11
+          for i in (153,154):assert s.select_one('#genmai-child-contents a[href="'+root+'/hope-blog/blog-entry-%d.html'%i+'"] img')['src']==base+str(i)+'-cover.jpg'
+          with sync_playwright() as w:
+              b=w.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--no-sandbox'])
+              p=b.new_page()
+              for width in (390,1366):
+                  p.set_viewport_size({'width':width,'height':850})
+                  for url,sel in [(root+'/hope-blog/blog-entry-153.html','.genmai11'),(root+'/hope-blog/blog-entry-154.html','.genmai11'),(parent,'#genmai-child-contents')]:
+                      assert p.goto(url,wait_until='domcontentloaded',timeout=35000).status==200
+                      section=p.locator(sel)
+                      section.locator('img').evaluate_all("(es)=>es.forEach(e=>e.loading='eager')")
+                      p.wait_for_function("(sel)=>Array.from(document.querySelectorAll(sel+' img')).every(i=>i.complete&&i.naturalWidth>0)",arg=sel,timeout=25000)
+                      assert section.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+                  print('PASS live width',width,flush=True)
+              b.close()
+          print('PASS all 4 new images and parent thumbnails verified',flush=True)
+          PY
+            exit 0
+          fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
           cp "$media/eyecatch.png" eyecatch.png
           cp "$media/lp.html" index.html
