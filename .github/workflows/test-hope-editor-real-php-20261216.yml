@@ -34,7 +34,7 @@ jobs:
           private=/home/rakudadou/hope-blog-private/data
           mkdir -p fixture/www/hope-blog fixture/data fixture/sessions
           for f in admin.php common.php; do
-            ssh "DOLLAR{opts[@]}" "$remote" "cat '$root/$f'" > "fixture/www/hope-blog/$f"
+            ssh "${opts[@]}" "$remote" "cat '$root/$f'" > "fixture/www/hope-blog/$f"
           done
           echo '27408c8569e61cb25082d3057c1201dd6020c1a083a299dfd9fbf38525311ccd  fixture/www/hope-blog/admin.php' | sha256sum -c -
           python3 - <<'PY'
