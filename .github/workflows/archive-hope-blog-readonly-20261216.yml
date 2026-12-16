@@ -9,8 +9,14 @@ jobs:
   archive:
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    env:
+      PART: ${{ matrix.part }}
     steps:
-      - name: Read published HTML only
+      - name: Read all paginated published article bodies
         run: |
           set -euo pipefail
           python3 -m pip -q install beautifulsoup4
@@ -18,6 +24,7 @@ jobs:
           from urllib.request import Request,urlopen
           from urllib.parse import urljoin,urlsplit,quote,unquote
           from bs4 import BeautifulSoup
+          from html.parser import HTMLParser
           from concurrent.futures import ThreadPoolExecutor
           import re,json,base64,hashlib,os
           base='https://www.rakudadou.jp/hope-blog/'
@@ -25,48 +32,92 @@ jobs:
               p=urlsplit(url); url=p._replace(path=quote(unquote(p.path),safe='/')).geturl()
               with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=40) as r:
                   return r.status,r.geturl(),r.read().decode('utf-8')
-          status,final,index=get(base+'?all')
-          soup=BeautifulSoup(index,'html.parser')
-          assert status==200 and '全記事一覧' in soup.get_text(' ',strip=True)
-          links={}
-          for a in soup.select('a[href]'):
-              u=urljoin(final,a['href']).split('#')[0]; p=urlsplit(u)
-              if p.netloc=='www.rakudadou.jp' and re.fullmatch(r'/hope-blog/blog-entry-\d+\.html',p.path):
-                  links[p.path]=u
-          assert links
-          print('ARCHIVE_INDEX_COUNT',len(links),flush=True)
-          def fetch(item):
-              path,url=item
+          links={}; seen=set()
+          for page in range(100):
+              status,final,raw=get(base+'?all&page='+str(page))
+              soup=BeautifulSoup(raw,'html.parser')
+              assert status==200 and '全記事一覧' in soup.get_text(' ',strip=True)
+              items=soup.select('.titlelist_list li')
+              assert items, ('no listing items',page)
+              urls=[]
+              for item in items:
+                  a=item.select_one('a.hope-all-cover[href]') or item.select_one('a.titlelist_item_title[href]') or item.select_one('a[href]')
+                  assert a, ('missing link',page)
+                  u=urljoin(final,a['href']).split('#')[0]
+                  assert urlsplit(u).netloc=='www.rakudadou.jp' and urlsplit(u).path.startswith('/hope-blog/'),u
+                  urls.append(u)
+              fingerprint=tuple(urls)
+              if fingerprint in seen: break
+              seen.add(fingerprint)
+              for u in urls: links[u]=None
+              print('ARCHIVE_PAGE',page,len(urls),flush=True)
+          else: raise RuntimeError('pagination limit reached')
+          assert len(links)>100, len(links)
+          urls=list(links)
+          digest=hashlib.sha256('\n'.join(urls).encode()).hexdigest()
+          print('ARCHIVE_MANIFEST',len(urls),digest,flush=True)
+          part=int(os.environ['PART'])
+          class Span(HTMLParser):
+              def __init__(self,raw):
+                  super().__init__(convert_charrefs=False); self.raw=raw; self.offset=[0]
+                  for m in re.finditer('\n',raw):self.offset.append(m.end())
+                  self.stack=[];self.out=[]
+              def pos(self):
+                  l,c=self.getpos();return self.offset[l-1]+c
+              def handle_starttag(self,tag,attrs):
+                  if tag not in ('div','article','main'):return
+                  d=dict(attrs);cl=(d.get('class') or '').split()
+                  self.stack.append((tag,self.pos(),self.pos()+len(self.get_starttag_text()),cl,d.get('id')))
+              def handle_endtag(self,tag):
+                  if tag not in ('div','article','main'):return
+                  if not self.stack or self.stack[-1][0]!=tag:return
+                  t,start,inner,cl,i=self.stack.pop()
+                  end=self.raw.find('>',self.pos())+1
+                  if 'blog_entry_body' in cl or tag in ('article','main'):
+                      self.out.append((start,end,cl,tag,inner,self.pos()))
+          def fetch(x):
+              idx,url=x
               try:
                   status,final,raw=get(url)
-                  assert status==200 and urlsplit(final).path==path
+                  assert status==200 and urlsplit(final).netloc=='www.rakudadou.jp'
                   s=BeautifulSoup(raw,'html.parser')
-                  ident=int(re.search(r'blog-entry-(\d+)',path).group(1))
-                  h=s.select_one('article h1,main h1,h1')
+                  h=s.select_one('.blog_entry_title,article h1,main h1,h1')
                   title=h.get_text(' ',strip=True) if h else s.title.get_text(' ',strip=True)
                   assert title
-                  data={'id':ident,'title':title,'url':final,'html':raw}
-                  return ident,data,None
-              except Exception as e: return path,None,str(e)
-          with ThreadPoolExecutor(max_workers=6) as pool:
-              results=list(pool.map(fetch,links.items()))
+                  p=Span(raw);p.feed(raw)
+                  b=[v for v in p.out if 'blog_entry_body' in v[2]]
+                  if b:
+                      assert len(b)==1
+                      v=b[0]; html=raw[v[4]:v[5]]; kind='blog_entry_body'
+                  else:
+                      b=[v for v in p.out if v[3]=='article'] or [v for v in p.out if v[3]=='main']
+                      if b:
+                          v=max(b,key=lambda v:v[1]-v[0]);html=raw[v[0]:v[1]];kind=v[3]
+                      else:html=raw;kind='full_page'
+                  assert len(html)>50
+                  m=re.search(r'blog-entry-(\d+)\.html',urlsplit(final).path)
+                  data={'index':idx,'id':m.group(1) if m else '', 'title':title,'url':final,'html':html,'kind':kind}
+                  return idx,data,None
+              except Exception as e: return idx,None,str(e)
+          selected=[(i,u) for i,u in enumerate(urls) if i%4==part]
+          with ThreadPoolExecutor(max_workers=5) as pool:
+              results=list(pool.map(fetch,selected))
           os.makedirs('archive',exist_ok=True)
           ok=[]
-          for ident,data,error in results:
-              if error: print('ARCHIVE_ERROR',ident,error,flush=True); continue
+          for idx,data,error in results:
+              if error:print('ARCHIVE_ERROR',idx,error,flush=True);continue
               ok.append(data)
-          ok.sort(key=lambda d:d['id'])
-          with open('archive/public-articles.json','w',encoding='utf-8') as f: json.dump(ok,f,ensure_ascii=False)
+          with open('archive/public-articles.json','w',encoding='utf-8') as f:json.dump(ok,f,ensure_ascii=False)
           for d in ok:
               b=json.dumps(d,ensure_ascii=False,separators=(',',':')).encode('utf-8')
-              print('ARCHIVE_RECORD',d['id'],len(b),hashlib.sha256(b).hexdigest(),flush=True)
+              print('ARCHIVE_RECORD',d['index'],len(b),hashlib.sha256(b).hexdigest(),flush=True)
               z=base64.b64encode(b).decode()
-              for i in range(0,len(z),6000): print('ARCHIVE_CHUNK',d['id'],i//6000,z[i:i+6000],flush=True)
-          print('ARCHIVE_END',len(ok),len(links),flush=True)
-          assert len(ok)==len(links)
+              for i in range(0,len(z),6000):print('ARCHIVE_CHUNK',d['index'],i//6000,z[i:i+6000],flush=True)
+          print('ARCHIVE_END',part,len(ok),len(selected),flush=True)
+          assert len(ok)==len(selected)
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: hope-public-html-20261216
+          name: hope-public-html-part-${{ matrix.part }}
           path: archive/public-articles.json
           retention-days: 1
