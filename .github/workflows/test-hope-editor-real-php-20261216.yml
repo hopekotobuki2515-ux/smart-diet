@@ -1,0 +1,164 @@
+name: Diagnose real PHP editor rendering without production writes
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/test-hope-editor-real-php-20261216.yml']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Read production code and test isolated PHP application
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          remote="$SAKURA_USER@$SAKURA_HOST"
+          opts=(-i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15)
+          root=/home/rakudadou/www/hope-blog
+          private=/home/rakudadou/hope-blog-private/data
+          mkdir -p fixture/www/hope-blog fixture/data fixture/sessions
+          for f in admin.php common.php; do
+            ssh "DOLLAR{opts[@]}" "$remote" "cat '$root/$f'" > "fixture/www/hope-blog/$f"
+          done
+          echo '27408c8569e61cb25082d3057c1201dd6020c1a083a299dfd9fbf38525311ccd  fixture/www/hope-blog/admin.php' | sha256sum -c -
+          python3 - <<'PY'
+          import pathlib,re,json
+          p=pathlib.Path('fixture/www/hope-blog/common.php')
+          s=p.read_text()
+          s,n=re.subn(r'\bconst\s+DATA\s*=\s*[^;]+;', "const DATA=__DIR__.'/../../data/';",s)
+          assert n==1,'Expected one DATA definition'
+          p.write_text(s)
+          data=pathlib.Path('fixture/data')
+          (data/'articles.json').write_text('[]')
+          (data/'fragments.json').write_text('{}')
+          (data/'config.json').write_text(json.dumps(dict(admin_hash='',restricted_hash='',cats={'0':'未分類'},preview=False)))
+          PY
+          php -r '$p="fixture/data/config.json";$c=json_decode(file_get_contents($p),true);$c["admin_hash"]=password_hash("local-fixture-only-20261216",PASSWORD_DEFAULT);file_put_contents($p,json_encode($c));'
+          php -d session.save_path="$PWD/fixture/sessions" -S 127.0.0.1:8765 -t "$PWD/fixture/www" > php-fixture.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 10); do if curl -fsS http://127.0.0.1:8765/hope-blog/admin.php?new=1 > /dev/null; then break; fi; sleep 1; done
+          npm install --no-audit --no-fund --silent playwright
+          npx playwright install chromium
+          cat > actual-article.html <<'ARTICLE'
+          <article>
+          <h1>玄米パックご飯はまずい？硬さ・においが気になる人に試してほしい7つの工夫</h1>
+          <p>健康のために玄米を食べてみたいと思って買ったのに、一口食べて「やっぱり白米の方がおいしい」と感じたことはありませんか。玄米の独特な風味や粒の硬さが苦手で、買ったパックが棚に残っている人もいるでしょう。けれど、玄米パックご飯はすべて同じ食感ではありません。苦手な理由を分けて考えれば、無理に我慢して食べなくても、自分に合う一膳を探せます。この記事では、玄米をおいしく食べるための工夫を、買う前と温めた後の両方から紹介します。</p>
+          <nav aria-label="目次"><h2>目次</h2><ol>
+          <li><a href="#sec-1">1. 玄米がまずいと感じる理由を、香りと食感に分けてみよう</a></li>
+          <li><a href="#sec-2">2. 粒が硬いなら、白米とのブレンドから試す</a></li>
+          <li><a href="#sec-3">3. 発芽玄米やロウカット玄米という選択肢もある</a></li>
+          <li><a href="#sec-4">4. レンジの加熱方法を見直すだけで、食べやすくなることも</a></li>
+          <li><a href="#sec-5">5. 香りが苦手な人には、カレーや丼がおすすめ</a></li>
+          <li><a href="#sec-6">6. 一度にまとめ買いせず、同じおかずで食べ比べる</a></li>
+          <li><a href="#sec-7">7. 玄米を無理なく続けるための、食べる量と頻度の決め方</a></li>
+          <li><a href="#sec-8">まとめ：自分に合う玄米は、我慢するより選び直す</a></li>
+          </ol></nav>
+          <section aria-labelledby="sec-1">
+          <h2 id="sec-1">1. 玄米がまずいと感じる理由を、香りと食感に分けてみよう</h2>
+          <p>白米と玄米は同じ稲からできていますが、精米の程度が違います。玄米にはぬか層や胚芽が残るため、白米とは風味も口当たりも異なります。粒を噛んだときに外側が残るように感じたり、穀物らしい香りが強いと感じたりするのは、その違いが関係しています。</p>
+          <p>まず思い出してほしいのは、前に食べた玄米の何が苦手だったかです。口に入れた瞬間の香りでしょうか。それとも噛むたびに気になる硬さでしょうか。飲み込むときのパサつきでしょうか。香りが好きで硬さだけが苦手なら、香りを消す工夫より、粒の食感を選び直す方が役に立ちます。反対に、やわらかくても香りが苦手なら、おかずとの組み合わせを変える方法があります。好みを無視して健康のために我慢する必要はありません。</p>
+          <p>参考：<a href="https://www.maff.go.jp/j/syouan/keikaku/soukatu/okome_summary/04/functio_nality_08.html">農林水産省・玄米と玄米粉の加工適性</a>。</p>
+          </section>
+          <section aria-labelledby="sec-2">
+          <h2 id="sec-2">2. 粒が硬いなら、白米とのブレンドから試す</h2>
+          <p>玄米100％のご飯は、玄米の個性を楽しみたい人に向いています。一方、普段からやわらかい白米を食べ慣れている人にとっては、突然すべてを玄米にすると差が大きく感じられるかもしれません。そこで、白米と玄米を混ぜて作られたパックご飯を候補にしてください。白米の慣れ親しんだ口当たりと玄米の粒感を一度に楽しめるので、好みを確かめる入り口になります。</p>
+          <p>商品によって玄米の配合割合は異なります。表面の「玄米入り」という文字だけで判断せず、原材料名や割合が表示されていれば確認しましょう。自宅に白米があるなら、別々に表示どおり温めてから、茶碗の中で少量の玄米を混ぜる方法もあります。最初から玄米の割合を増やすことを目標にせず、おいしく食べ切れる組み合わせを見つけることが大切です。家族で好みが違う場合にも、一人ずつ調整できるのがパックご飯の利点です。</p>
+          </section>
+          <section aria-labelledby="sec-3">
+          <h2 id="sec-3">3. 発芽玄米やロウカット玄米という選択肢もある</h2>
+          <p>玄米だけのご飯を食べたいけれど、普通の玄米の硬さが気になる。そんなときは、発芽玄米やロウカット玄米を比較してみましょう。発芽玄米は玄米を発芽させたものです。ロウカット玄米は表面のロウ層を除去する加工を施したもので、メーカーは吸水しやすくすることで食べやすさを目指しています。どちらも玄米を使った食品ですが、加工の方法が違うため、同じような食感になるとは限りません。</p>
+          <p>また、発芽玄米という名前でも、白米を混ぜた商品があります。玄米だけなのか、ブレンドなのかは原材料を見れば判断できます。もち麦や小豆などを合わせたタイプも、具材によって噛み心地や香りが変わります。食感を改善したいのか、いろいろな穀物の味を楽しみたいのかを先に決めておくと選びやすくなります。加工されているというだけで必ず好みに合うわけではないので、まず少数パックから。</p>
+          <p>参考：<a href="https://www.toyorice.jp/f/about_genmai">東洋ライス・金芽ロウカット玄米について</a>。</p>
+          </section>
+          <section aria-labelledby="sec-4">
+          <h2 id="sec-4">4. レンジの加熱方法を見直すだけで、食べやすくなることも</h2>
+          <p>パックご飯が冷たいままだったり、一部分だけ乾いたようになっていたりすると、米の本来の食感を楽しみにくくなります。商品を替える前に、パッケージの温め方を確認してください。電子レンジの出力と加熱時間、フィルムをどこまで開けるかは製品ごとに違います。袋のまま加熱するタイプもあるので、容器入りのご飯と同じように扱わないことが大切です。</p>
+          <p>加熱後は蒸気に注意して開封し、清潔な箸で粒を軽くほぐします。塊のまま口に入れるより、粒の食感を確かめやすくなります。加熱不足が疑われるときは製品の案内に従って調整し、最初から長時間加熱して水分を飛ばさないようにしましょう。説明書にない加水や加熱方法を無理に試す必要はありません。温めたご飯と冷めたご飯では感じ方が変わることもあるので、まずは加熱直後に食べて判断するのがおすすめです。</p>
+          </section>
+          <section aria-labelledby="sec-5">
+          <h2 id="sec-5">5. 香りが苦手な人には、カレーや丼がおすすめ</h2>
+          <p>玄米の香りが気になるなら、ご飯を単独で食べるのではなく、おかずと一緒に味わってみてください。例えば、いつも食べているカレーを玄米パックご飯に合わせる方法です。カレーの香りやとろみがご飯と一緒に口に入るため、白米との違いだけに意識が向きにくくなります。鶏肉と玉ねぎの煮物、きのこと豚肉のあんかけ、卵を使った丼なども候補です。</p>
+          <p>ただし、玄米の風味を消すために調味料を大量に使う必要はありません。食塩の摂りすぎにも気を付けながら、だしや生姜、きのこなどのうま味を生かしてみましょう。汁気のあるおかずは、パサついた口当たりが苦手な人にも試しやすい組み合わせです。いつもの献立のご飯だけ替えれば、新しいレシピを覚える負担もありません。カレーなどで食べられたら、次は焼き魚や味噌汁など、玄米の風味が分かりやすい献立でも好みを確かめてみてください。</p>
+          </section>
+          <section aria-labelledby="sec-6">
+          <h2 id="sec-6">6. 一度にまとめ買いせず、同じおかずで食べ比べる</h2>
+          <p>ネット通販では複数食入りのセットが見つかりますが、初めての玄米なら数量にも注意したいところです。価格が安く見えても、苦手な味が何食も残れば、食べ切る負担になります。可能なら少ない食数から購入し、普通の玄米、白米ブレンド、加工玄米のうち気になる二種類を別の日に試してみましょう。</p>
+          <p>その際、同じおかずを合わせると、ご飯そのものの違いを考えやすくなります。例えば、焼き鮭と味噌汁の昼食で二種類を食べ、温めた直後の香り、粒の硬さ、噛んだ後の残り方、食べ終わったときの満足感を覚えておく方法です。口コミを読む場合も、「おいしい」という評価だけでなく、やわらかさや香りに言及している感想を探すと、自分の好みと照らし合わせやすくなります。口コミは他人の体験であり、自分に同じ印象が生じる保証はありません。購入後に初めて好みが分かることもあります。</p>
+          </section>
+          <section aria-labelledby="sec-7">
+          <h2 id="sec-7">7. 玄米を無理なく続けるための、食べる量と頻度の決め方</h2>
+          <p>健康を意識するあまり、毎食のご飯を全部玄米にしようとすると、味への抵抗感だけでなく、献立を考えることまで負担になりかねません。白米が好きなら、週に何度か、玄米が合いそうなおかずの日だけ選ぶ方法で十分です。例えば、昼はいつもの白米、休日のカレーは玄米にすると決めておけば、食べたいときにパックを一つ温められます。</p>
+          <p>食物繊維の多い食品に慣れていない方では、お腹の張りなどが気になることもあります。食べる量を急に増やさず、体調に合わせて調整しましょう。消化器の病気や医療上の食事制限がある方は、自己判断で変更せず担当医や管理栄養士に相談してください。食べられる食品の種類は人それぞれです。玄米が合わなくても、白米を食べながら野菜、豆、海藻などを組み合わせる選択肢があります。食事の時間が苦痛にならないことも、長く続けるうえで大切な判断基準です。</p>
+          </section>
+          <section aria-labelledby="sec-8">
+          <h2 id="sec-8">まとめ：自分に合う玄米は、我慢するより選び直す</h2>
+          <p>玄米パックご飯がおいしくないと感じたら、まず苦手な理由を整理しましょう。硬さが気になるならブレンドや加工玄米、香りならおかずとの組み合わせ、パサつきなら加熱方法を確認するという順番がおすすめです。一度食べた商品の印象だけで、すべての玄米を諦める必要はありません。</p>
+          <p>どのタイプから試すか迷った方は、親記事で玄米100％、発芽玄米、ロウカット玄米、白米ブレンドなどを含む10商品を紹介しています。一食の量や原材料も見比べて、いつもの食卓に合いそうなものを選んでみてください。おいしく食べられる一膳が見つかれば、忙しい日の食事にも取り入れやすくなります。</p>
+          </section>
+          <p><a href="https://www.rakudadou.jp/hope-blog/%E7%8E%84%E7%B1%B3/%E3%81%8A%E3%81%84%E3%81%97%E3%81%84/%E3%81%BE%E3%81%9A%E3%81%84/%E3%83%AC%E3%83%B3%E3%82%B8/%E7%B0%A1%E5%8D%98/%E3%81%84%E3%81%A4%E3%81%A7%E3%82%82/%E3%81%94%E3%81%AF%E3%82%93/%E5%A5%BD%E3%81%8D/%E5%AB%8C%E3%81%84/%E3%81%8A%E3%81%99%E3%81%99%E3%82%81/">玄米パックご飯おすすめランキング10選｜商品を比較する</a></p>
+          </article>
+          ARTICLE
+          cat > actual.cjs <<'JS'
+          const {chromium}=require('playwright');
+          const fs=require('node:fs');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+            try{
+              const page=await browser.newPage({viewport:{width:1366,height:768}});
+              page.on('pageerror',e=>console.log('PAGEERROR',e.message));
+              page.on('console',m=>{if(m.type()==='error'||m.type()==='warning')console.log('CONSOLE',m.type(),m.text().slice(0,300))});
+              page.on('requestfailed',r=>console.log('REQUEST_FAILED',r.url().slice(0,150),r.failure()?.errorText));
+              const base='http://127.0.0.1:8765/hope-blog/admin.php';
+              await page.goto(base+'?new=1');
+              assert.equal(await page.locator('input[type=password]').count(),1,'Fixture must require login');
+              await page.locator('input[type=password]').fill('local-fixture-only-20261216');
+              await Promise.all([page.waitForNavigation(),page.locator('form button').click()]);
+              await page.goto(base+'?new=1');
+              assert.equal(await page.locator('#hope-editor-form').count(),1,'Actual PHP must render editor after login');
+              const report=async(label)=>{
+                const info=await page.evaluate(()=>{
+                  const el=document.querySelector('#preview'),b=document.querySelector('#body');
+                  const r=el.getBoundingClientRect();
+                  return {bodyLength:b.value.length,srcdocLength:el.srcdoc.length,srcdocHasTest:el.srcdoc.includes('テスト'),frameWidth:r.width,frameHeight:r.height,previewFunction:typeof window.preview};
+                });
+                const frame=page.frameLocator('#preview');
+                let rendered=null;try{rendered=await frame.locator('body').innerText({timeout:3000})}catch(e){}
+                console.log('RESULT',JSON.stringify({label,...info,renderedLength:rendered?.length??0,renderedHasTest:rendered?.includes('テスト')??false}));
+                return {info,rendered};
+              };
+              await page.locator('#body').fill('テスト');
+              await page.waitForTimeout(250);
+              let r=await report('plain text');
+              assert.ok(r.rendered?.includes('テスト'),'plain input not rendered');
+              await page.locator('#body').fill('テスト\n'+fs.readFileSync('actual-article.html','utf8'));
+              await page.waitForTimeout(350);
+              r=await report('actual article');
+              assert.ok(r.rendered?.includes('健康のために玄米を食べてみたい'),'actual article not rendered');
+              await page.locator('#body').press('End');
+              await page.locator('#body').pressSequentially('TEST123',{delay:30});
+              await page.waitForTimeout(250);
+              r=await report('typing');
+              assert.ok(r.rendered?.includes('TEST123'),'typing not rendered');
+              console.log('PASS: actual PHP-rendered authenticated fixture, plain Japanese, exact saved article and keyboard input.');
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node actual.cjs || { tail -15 php-fixture.log; exit 1; }
