@@ -725,6 +725,32 @@ jobs:
             fi
             exit 0
           fi
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Inspect article 23 SEO read only" ]]; then
+            printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+            ssh-keygen -y -f hope_key >/dev/null
+            ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+            connect() { ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+            connect php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
+          $rows=loadj('articles.json');
+          $matches=array_values(array_filter($rows,fn($r)=>(int)$r['id']===23));
+          if(count($matches)!==1)throw new RuntimeException('Article 23 not unique');
+          $r=$matches[0];
+          echo 'ARTICLE23='.json_encode($r,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES).PHP_EOL;
+          echo 'ROW_HASH='.hash('sha256',json_encode($r,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)).PHP_EOL;
+          PHP
+            curl -fsSL --max-time 30 'https://www.rakudadou.jp/hope-blog/blog-entry-23.html' -o live.html
+            python3 - <<'PY'
+          import re,pathlib
+          s=pathlib.Path('live.html').read_text()
+          print('LIVE_TITLE',re.findall(r'<title[^>]*>(.*?)</title>',s,re.S))
+          print('LIVE_META',[m for m in re.findall(r'<meta\b[^>]+>',s,re.I) if 'description' in m or 'keyword' in m])
+          PY
+            exit 0
+          fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
           cp "$media/eyecatch.png" eyecatch.png
           cp "$media/lp.html" index.html
