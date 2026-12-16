@@ -36,8 +36,15 @@ jobs:
           test -f "$f" && test ! -L "$f"
           php -l "$f"
           sha256 "$f"
+          echo SECURITY_HEADERS
+          for f2 in "$root/admin.php" "$root/common.php" "$root/.htaccess"; do
+            grep -inE 'Content-Security-Policy|X-Frame-Options|frame-ancestors|frame-src|script-src|<style>|<meta.*Content-Security' "$f2" | cut -c1-2000 | head -15 || true
+          done
+          echo EDITOR_MARKUP
+          sed -n '55,78p' "$f" | cut -c1-3000
           echo PREVIEW_SOURCE
           grep -inE 'リアルタイムプレビュー|id="(body|more|title|preview)[^"]*"|<script|</script>|function preview|srcdoc|addEventListener|preview\(\)|<iframe' "$f" | cut -c1-3500 | head -100
           echo PREVIEW_STYLE
           grep -inE 'iframe|\.preview|#preview|\.admin' "$root/assets/style.css" | cut -c1-500 | head -20 || true
           REMOTE
+          curl -fsS -D - -o /dev/null 'https://www.rakudadou.jp/hope-blog/admin.php?new=1' | grep -iE 'HTTP/|content-security-policy|x-frame-options|content-type' || true
