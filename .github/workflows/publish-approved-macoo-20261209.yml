@@ -26,6 +26,71 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Deploy verified genmai photo assets only 20261216" ]]; then
+            base64 -d "$GITHUB_WORKSPACE/hope-blog-media/genmai-20261216-42bffd30/photos.zip.b64" > photos.zip
+            echo '42bffd30e81787a8d0c28fc593f0541c229bd64401d9317c7a0f807e00f281a8  photos.zip' | sha256sum -c -
+            python3 -m pip -q install pillow
+            python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          from PIL import Image
+          import io,hashlib
+          names={f'assets/genmai-{i:02d}-{s}.jpg' for i in range(1,10) for s in ('cover','section')}
+          out=Path('genmai-20261216-42bffd30'); out.mkdir()
+          with ZipFile('photos.zip') as z:
+              assert len(z.namelist())==18 and set(z.namelist())==names
+              for n in sorted(names):
+                  d=z.read(n); im=Image.open(io.BytesIO(d)); im.verify()
+                  assert im.format=='JPEG' and im.size==(640,426),n
+                  (out/Path(n).name).write_bytes(d)
+          Path('manifest.sha256').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in sorted(out.iterdir())))
+          print('PASS 18 original JPEG files, 640x426')
+          PY
+            printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+            ssh-keygen -y -f hope_key >/dev/null
+            ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+            connect() { ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+            stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-genmai.XXXXXXXX')
+            [[ "$stage" =~ ^/home/rakudadou/hope-genmai\.[a-zA-Z0-9]+$ ]]
+            tar -cf - manifest.sha256 genmai-20261216-42bffd30 | connect "tar -xf - -C '$stage'"
+            connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          parent=/home/rakudadou/www/hope-blog/assets/hope-blog-images
+          folder=genmai-20261216-42bffd30
+          dest="$parent/$folder"
+          test -d "$parent" && test ! -L "$parent"
+          test ! -L "$dest"
+          test "$(find "$stage/$folder" -type f | wc -l | tr -d " ")" = 18
+          while read -r hash file; do
+            test -f "$stage/$folder/$file" && test ! -L "$stage/$folder/$file"
+            test "$(sha256 -q "$stage/$folder/$file")" = "$hash"
+            chmod 644 "$stage/$folder/$file"
+          done < "$stage/manifest.sha256"
+          chmod 755 "$stage/$folder"
+          if test -e "$dest"; then
+            test -d "$dest"
+            test "$(find "$dest" -type f | wc -l | tr -d " ")" = 18
+            while read -r hash file; do test -f "$dest/$file" && test ! -L "$dest/$file" && test "$(sha256 -q "$dest/$file")" = "$hash"; done < "$stage/manifest.sha256"
+          else
+            mv "$stage/$folder" "$dest"
+          fi
+          echo "PASS asset directory only; no article or home files modified"
+          REMOTE
+            python3 - <<'PY'
+          import hashlib,urllib.request,concurrent.futures
+          from pathlib import Path
+          base='https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/genmai-20261216-42bffd30/'
+          def verify(p):
+              with urllib.request.urlopen(urllib.request.Request(base+p.name,headers={'Cache-Control':'no-cache'}),timeout=25) as r:
+                  assert r.status==200 and r.headers.get_content_type()=='image/jpeg' and r.read()==p.read_bytes(),p.name
+              print('PASS',base+p.name,flush=True)
+          with concurrent.futures.ThreadPoolExecutor(4) as e: list(e.map(verify,sorted(Path('genmai-20261216-42bffd30').glob('*.jpg'))))
+          print('PASS ALL 18 PUBLIC IMAGES VERIFIED')
+          PY
+            connect "rm -f '$stage'/manifest.sha256; if test -d '$stage'/genmai-20261216-42bffd30; then rm -f '$stage'/genmai-20261216-42bffd30/genmai-*.jpg; rmdir '$stage'/genmai-20261216-42bffd30; fi; rmdir '$stage'"
+            exit 0
+          fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
           cp "$media/eyecatch.png" eyecatch.png
           cp "$media/lp.html" index.html
