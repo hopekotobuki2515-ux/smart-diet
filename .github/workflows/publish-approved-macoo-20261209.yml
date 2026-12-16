@@ -291,6 +291,54 @@ jobs:
           PY
             exit 0
           fi
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Verify published genmai 153 through 163 read only" ]]; then
+            python3 -m pip -q install playwright beautifulsoup4
+            python3 - <<'PY'
+          import json, re, pathlib, urllib.request, urllib.parse, concurrent.futures, shutil
+          from bs4 import BeautifulSoup
+          from playwright.sync_api import sync_playwright
+          root='https://www.rakudadou.jp'
+          ids=set(range(153,164))
+          def get(u):
+              with urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=30) as r:
+                  assert r.status==200,(u,r.status)
+                  return r.read()
+          seen=set();found=set();queue=[root+'/hope-blog/?all=',root+'/hope-blog/']
+          while queue and len(seen)<20 and found!=ids:
+              u=queue.pop(0)
+              if u in seen:continue
+              seen.add(u)
+              soup=BeautifulSoup(get(u),'html.parser')
+              links=[urllib.parse.urljoin(u,a['href']) for a in soup.select('a[href]')]
+              here={int(m) for v in links for m in re.findall(r'/hope-blog/blog-entry-(\d+)\.html',v)}
+              found|=here&ids
+              print('LIST',u,'new',sorted(here&ids),'all IDs',sorted(here),flush=True)
+              for a in soup.select('a[href]'):
+                  v=urllib.parse.urljoin(u,a['href'])
+                  p=urllib.parse.urlsplit(v)
+                  q=urllib.parse.parse_qs(p.query,keep_blank_values=True)
+                  if p.netloc=='www.rakudadou.jp' and p.path=='/hope-blog/' and q and any(k in q for k in ('page','p','all','offset','start')) and v not in seen and v not in queue:
+                      queue.append(v)
+          print('LIST FOUND',sorted(found),'MISSING',sorted(ids-found),flush=True)
+          with sync_playwright() as w:
+              b=w.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--no-sandbox'])
+              p=b.new_page()
+              for width in (390,1366):
+                  p.set_viewport_size({'width':width,'height':850})
+                  for i in sorted(ids):
+                      u=root+'/hope-blog/blog-entry-%d.html'%i
+                      res=p.goto(u,wait_until='domcontentloaded',timeout=35000)
+                      assert res.status==200
+                      p.locator('.genmai11 img').evaluate_all("(imgs)=>imgs.forEach(i=>i.loading='eager')")
+                      p.wait_for_function("Array.from(document.querySelectorAll('.genmai11 img')).every(i=>i.complete&&i.naturalWidth>0)",timeout=25000)
+                      assert p.locator('.genmai11').evaluate('e=>e.scrollWidth<=e.clientWidth+1'),(width,u)
+                      print('DISPLAY',width,i,p.locator('.genmai11 img').count(),flush=True)
+                  print('PASS live display',width,flush=True)
+              b.close()
+          print('PASS all 11 published article displays',flush=True)
+          PY
+            exit 0
+          fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
           cp "$media/eyecatch.png" eyecatch.png
           cp "$media/lp.html" index.html
