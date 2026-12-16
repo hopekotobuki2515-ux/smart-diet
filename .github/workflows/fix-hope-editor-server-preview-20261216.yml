@@ -1,0 +1,243 @@
+name: Repair editor preview via authenticated server rendering
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fix-hope-editor-server-preview-20261216.yml']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Test and install authenticated server preview only
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          test -n "$SSH_KEY"
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          remote="$SAKURA_USER@$SAKURA_HOST"
+          opts=(-i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15)
+          root=/home/rakudadou/www/hope-blog
+          private=/home/rakudadou/hope-blog-private/data
+          expected=27408c8569e61cb25082d3057c1201dd6020c1a083a299dfd9fbf38525311ccd
+          ssh "${opts[@]}" "$remote" "test -f '$root/admin.php' && test ! -L '$root/admin.php' && cat '$root/admin.php'" > admin.original.php
+          echo "$expected  admin.original.php" | sha256sum -c -
+          cat > patch.py <<'PY'
+          import re,pathlib
+          original=pathlib.Path('admin.original.php').read_text(encoding='utf-8')
+          s=original
+          def once(old,new):
+              global s
+              assert s.count(old)==1, 'Unexpected source anchor: '+old[:100]
+              s=s.replace(old,new,1)
+          anchor="$error='';$action=$_POST['action']??'';"
+          endpoint=r'''
+          if(isset($_GET['hope_live_preview'])){
+            header('Content-Type: text/html; charset=UTF-8');
+            header("Content-Security-Policy: sandbox; default-src 'none'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; style-src 'unsafe-inline' https: http:; img-src https: http: data:; media-src https: http: data:; font-src https: http: data:");
+            header('Referrer-Policy: no-referrer');
+            header('X-Content-Type-Options: nosniff');
+            if($_SERVER['REQUEST_METHOD']!=='POST'){http_response_code(405);exit('プレビューにはPOSTが必要です。');}
+            if(empty($_SESSION['admin'])){http_response_code(403);exit('ログインが必要です。');}
+            verifycsrf();
+            session_write_close();
+            foreach(['title','body','more','hope_cover','hope_cover_alt'] as $key){
+              if(isset($_POST[$key])&&!is_string($_POST[$key])){http_response_code(400);exit('入力形式を確認してください。');}
+            }
+            $pt=$_POST['title']??'';$pb=$_POST['body']??'';$pm=$_POST['more']??'';$pc=$_POST['hope_cover']??'';$pa=$_POST['hope_cover_alt']??'';
+            echo '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{overflow-wrap:anywhere}img,video{max-width:100%;height:auto}</style></head><body>';
+            if($pt!=='')echo '<h1>'.e($pt).'</h1>';
+            if($pc!==''&&!str_contains($pb,$pc))echo '<img src="'.e($pc).'" alt="'.e($pa).'" style="max-width:100%;height:auto">';
+            if($pt===''&&$pb===''&&$pm===''&&$pc==='')echo '<p style="color:#666">ここに記事のプレビューが表示されます。</p>';
+            echo $pb.$pm.'</body></html>';
+            exit;
+          }
+          '''
+          once(anchor,anchor+endpoint)
+          once('<h3>リアルタイムプレビュー</h3><iframe sandbox="" id="preview" title="記事プレビュー"></iframe>','<h3>リアルタイムプレビュー</h3><button type="submit" id="hope-preview-refresh" formaction="admin.php?hope_live_preview=1" formmethod="post" formtarget="hope-live-preview" formnovalidate>プレビューを更新</button><p id="hope-preview-status" role="status" style="font-size:13px;margin:4px 0">入力内容を表示します（記事は保存されません）。</p><iframe sandbox="" id="preview" name="hope-live-preview" title="記事プレビュー"></iframe>')
+          once('height:calc(100vh - 68px);min-height:300px','height:calc(100vh - 135px);min-height:250px')
+          pattern=r'<script>\s*function preview\(\)\{.*?</script>'
+          matches=re.findall(pattern,s,re.S)
+          assert len(matches)==1,'Expected exactly one preview script'
+          new=r'''<script>
+          let hopePreviewTimer;
+          function preview(){
+            clearTimeout(hopePreviewTimer);
+            hopePreviewTimer=setTimeout(()=>{
+              const form=document.getElementById('hope-editor-form');
+              const status=document.getElementById('hope-preview-status');
+              try{
+                let transport=document.getElementById('hope-preview-transport');
+                if(!transport){
+                  transport=document.createElement('form');
+                  transport.id='hope-preview-transport';
+                  transport.method='post';
+                  transport.action='admin.php?hope_live_preview=1';
+                  transport.target='hope-live-preview';
+                  transport.hidden=true;
+                  for(const key of ['csrf','title','body','more','hope_cover','hope_cover_alt']){
+                    const field=document.createElement('textarea');field.name=key;transport.appendChild(field);
+                  }
+                  document.body.appendChild(transport);
+                }
+                for(const field of transport.elements){field.value=form.elements.namedItem(field.name).value;}
+                HTMLFormElement.prototype.submit.call(transport);
+                status.textContent='入力内容をプレビューへ送信しました（保存はしていません）。';
+              }catch(e){status.textContent='自動更新に失敗しました。「プレビューを更新」を押してください。';console.error('HOPE preview:',e);}
+            },350);
+          }
+          (()=>{
+            const form=document.getElementById('hope-editor-form');
+            const update=e=>{if(['title','body','more','hope_cover','hope_cover_alt'].includes(e.target.name))preview();};
+            form.addEventListener('input',update);
+            form.addEventListener('change',update);
+            form.addEventListener('submit',e=>{if(e.submitter&&e.submitter.id==='hope-preview-refresh')clearTimeout(hopePreviewTimer);});
+            preview();
+          })();
+          </script>'''
+          once(matches[0],new)
+          pathlib.Path('admin.patched.php').write_text(s,encoding='utf-8')
+          PY
+          python3 patch.py
+          php -l admin.patched.php
+          mkdir -p fixture/www/hope-blog fixture/data fixture/sessions
+          cp admin.patched.php fixture/www/hope-blog/admin.php
+          ssh "${opts[@]}" "$remote" "cat '$root/common.php'" > fixture/www/hope-blog/common.php
+          python3 - <<'PY'
+          import pathlib,re,json
+          p=pathlib.Path('fixture/www/hope-blog/common.php')
+          s,n=re.subn(r'\bconst\s+DATA\s*=\s*[^;]+;', "const DATA=__DIR__.'/../../data/';",p.read_text())
+          assert n==1
+          p.write_text(s)
+          d=pathlib.Path('fixture/data')
+          (d/'articles.json').write_text('[]')
+          (d/'fragments.json').write_text('{}')
+          (d/'config.json').write_text(json.dumps(dict(admin_hash='',restricted_hash='',cats={'0':'未分類'},preview=False)))
+          PY
+          php -r '$p="fixture/data/config.json";$c=json_decode(file_get_contents($p),true);$c["admin_hash"]=password_hash("fixture-only",PASSWORD_DEFAULT);file_put_contents($p,json_encode($c));'
+          sha256sum fixture/data/*.json > fixture.before
+          php -d session.save_path="$PWD/fixture/sessions" -S 127.0.0.1:8765 -t "$PWD/fixture/www" > php-fixture.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 10); do if curl -fsS http://127.0.0.1:8765/hope-blog/admin.php?new=1 > /dev/null; then break; fi; sleep 1; done
+          npm install --no-audit --no-fund --silent playwright
+          npx playwright install chromium
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+            const base='http://127.0.0.1:8765/hope-blog/admin.php';
+            const endpoint=base+'?hope_live_preview=1';
+            try{
+              const guest=await browser.newContext();
+              assert.equal((await guest.request.get(endpoint)).status(),405);
+              assert.equal((await guest.request.post(endpoint,{form:{body:'must not render'}})).status(),403);
+              await guest.close();
+              for(const [width,js] of [[1366,true],[390,true],[1366,false]]){
+                const context=await browser.newContext({viewport:{width,height:768},javaScriptEnabled:js});
+                const page=await context.newPage();
+                const errors=[];page.on('pageerror',e=>errors.push(e.message));
+                await page.goto(base+'?new=1');
+                await page.locator('input[type=password]').fill('fixture-only');
+                await Promise.all([page.waitForNavigation(),page.locator('form button').click()]);
+                await page.goto(base+'?new=1');
+                assert.equal(await page.locator('#hope-editor-form').count(),1);
+                const invalid=await context.request.post(endpoint,{form:{csrf:'invalid',body:'blocked'}});
+                assert.ok(invalid.status()>=400,'CSRF rejection required');
+                const frame=page.frameLocator('#preview');
+                const body=page.locator('#body'),title=page.locator('input[name=title]'),more=page.locator('#more');
+                if(js)await frame.getByText('ここに記事のプレビューが表示されます。').waitFor({timeout:12000});
+                await title.fill('タイトル <安全>');
+                await body.fill('<article><p id="test-body">日本語テスト</p><script>document.body.innerHTML="unsafe-script-ran";</script></article>');
+                await more.fill('<p id="test-more">追記テスト</p>');
+                if(!js)await page.locator('#hope-preview-refresh').click();
+                await frame.locator('#test-body').waitFor({timeout:12000});
+                assert.equal(await frame.locator('#test-body').innerText(),'日本語テスト');
+                assert.equal(await frame.locator('#test-more').innerText(),'追記テスト');
+                assert.equal(await frame.locator('h1').innerText(),'タイトル <安全>');
+                assert.equal(await page.locator('#preview').getAttribute('sandbox'),'');
+                assert.equal(await frame.getByText('unsafe-script-ran',{exact:true}).count(),0);
+                assert.equal(await page.locator('button[type=submit]').count(),2);
+                assert.ok(page.url().endsWith('?new=1'),'preview must not navigate the editor');
+                if(js){
+                  await page.locator('#hope-cover').evaluate(n=>{n.value='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';n.dispatchEvent(new Event('change',{bubbles:true}));});
+                  await page.locator('#hope-cover-alt').fill('画像テスト');
+                  await frame.locator('img[alt="画像テスト"]').waitFor({timeout:12000});
+                  const cover=await page.locator('#hope-cover').inputValue();
+                  await body.fill('<img src="'+cover+'" alt="本文画像"><p id="updated">再入力</p>');
+                  await frame.locator('#updated').waitFor({timeout:12000});
+                  assert.equal(await frame.locator('img').count(),1);
+                  const layout=await page.evaluate(()=>{const a=document.querySelector('.hope-editor-fields').getBoundingClientRect(),b=document.querySelector('.hope-editor-preview').getBoundingClientRect();return {side:b.x>=a.right,scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}});
+                  assert.equal(layout.side,width>=900);
+                  assert.ok(layout.scroll<=layout.client+1);
+                }
+                await body.fill('<p id="manual">手動更新確認</p>');
+                const response=page.waitForResponse(r=>r.url()===endpoint&&r.request().method()==='POST');
+                await page.locator('#hope-preview-refresh').click();
+                const res=await response;
+                assert.equal(res.status(),200);
+                assert.ok(res.headers()['content-security-policy'].includes('sandbox'));
+                await frame.locator('#manual').waitFor({timeout:12000});
+                assert.ok(page.url().endsWith('?new=1'));
+                assert.deepEqual(errors,[]);
+                console.log('PASS width='+width+' JS='+js+' preview, no-save manual fallback, sandbox, CSRF and authentication');
+                await context.close();
+              }
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node verify.cjs || { tail -20 php-fixture.log; exit 1; }
+          sha256sum -c fixture.before
+          kill "$server"
+          trap - EXIT
+          patched=$(sha256sum admin.patched.php | cut -d' ' -f1)
+          stage=$(ssh "${opts[@]}" "$remote" "umask 077; mktemp -d '$private/editor-preview-stage.XXXXXXXX'")
+          case "$stage" in "$private"/editor-preview-stage.*) ;; *) exit 1;; esac
+          trap 'ssh "${opts[@]}" "$remote" "rm -f \"$stage/admin.php\"; rmdir \"$stage\"" || true' EXIT
+          scp "${opts[@]}" admin.patched.php "$remote:$stage/admin.php"
+          ssh "${opts[@]}" "$remote" "sh -s -- '$stage' '$expected' '$patched'" <<'REMOTE'
+          set -eu
+          stage=$1
+          expected=$2
+          patched=$3
+          P=/home/rakudadou/www/hope-blog
+          D=/home/rakudadou/hope-blog-private/data
+          test -f "$P/admin.php" && test ! -L "$P/admin.php"
+          test "$(sha256 -q "$P/admin.php")" = "$expected"
+          test "$(sha256 -q "$stage/admin.php")" = "$patched"
+          php -l "$stage/admin.php"
+          before=$(sha256 -q "$P/index.php" "$P/common.php" "$P/assets/style.css" "$P/.htaccess" "$D/articles.json" "$D/config.json" "$D/fragments.json")
+          umask 077
+          backup=$(mktemp -d "$D/editor-preview-backup.XXXXXXXX")
+          cp "$P/admin.php" "$backup/admin.php"
+          chmod 600 "$backup/admin.php"
+          chmod 644 "$stage/admin.php"
+          mv "$stage/admin.php" "$P/admin.php"
+          if ! php -l "$P/admin.php" || test "$(sha256 -q "$P/admin.php")" != "$patched" || test "$(sha256 -q "$P/index.php" "$P/common.php" "$P/assets/style.css" "$P/.htaccess" "$D/articles.json" "$D/config.json" "$D/fragments.json")" != "$before"; then
+            cp "$backup/admin.php" "$P/admin.php"
+            chmod 644 "$P/admin.php"
+            echo 'FAIL: original admin restored'
+            exit 1
+          fi
+          echo "PASS: only admin.php updated; existing articles, configuration, index, common.php, .htaccess and CSS unchanged."
+          echo "Backup: $backup/admin.php"
+          REMOTE
+          curl -fsS --max-time 30 'https://www.rakudadou.jp/hope-blog/admin.php?new=1' -o login.html
+          grep -q 'ログイン' login.html
+          curl -fsS --max-time 30 'https://www.rakudadou.jp/hope-blog/' -o public.html
+          test -s public.html
+          echo 'PASS: admin login and public blog respond over HTTPS.'
