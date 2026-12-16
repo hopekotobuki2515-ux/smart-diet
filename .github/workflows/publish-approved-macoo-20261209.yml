@@ -621,6 +621,110 @@ jobs:
           PY
             exit 0
           fi
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Move existing genmai contents to bottom of parent article only" ]]; then
+            printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+            ssh-keygen -y -f hope_key >/dev/null
+            ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+            connect() { ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+            parent='/home/rakudadou/www/hope-blog/玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ'
+            connect "test -f '$parent/index.html' && test ! -L '$parent/index.html' && cat '$parent/index.html'" > original-html
+            connect "test -f '$parent/index.php' && test ! -L '$parent/index.php' && cat '$parent/index.php'" > original-php
+            python3 -m pip -q install beautifulsoup4 playwright
+            python3 - <<'PY'
+          import pathlib,re,hashlib,urllib.request,urllib.parse
+          from bs4 import BeautifulSoup
+          P=pathlib.Path
+          url='https://www.rakudadou.jp/hope-blog/'+urllib.parse.quote('玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/',safe='/')
+          original=P('original-html').read_bytes()
+          assert original==P('original-php').read_bytes()
+          with urllib.request.urlopen(urllib.request.Request(url,headers={'Cache-Control':'no-cache'}),timeout=30) as r:
+              assert r.status==200 and r.read()==original
+          text=original.decode('utf-8')
+          matches=list(re.finditer(r'<section id="genmai-child-contents"[^>]*>[\s\S]*?</section>',text))
+          assert len(matches)==1
+          m=matches[0];block=m[0]
+          soup=BeautifulSoup(block,'html.parser')
+          assert [a['href'] for a in soup.select('li a')]==['https://www.rakudadou.jp/hope-blog/blog-entry-%d.html'%i for i in range(153,164)]
+          assert len(soup.select('img'))==11
+          without=text[:m.start()]+text[m.end():]
+          assert without.count('</article>')==1
+          pos=without.rindex('</article>')
+          assert pos>m.start()
+          revised=without[:pos]+block+without[pos:]
+          assert revised.replace(block,'',1)==without
+          assert revised.count(block)==1
+          doc=BeautifulSoup(revised,'html.parser')
+          section=doc.select_one('#genmai-child-contents')
+          assert section.parent.name=='article' and section.find_next_sibling() is None
+          assert str(section)==str(soup.select_one('#genmai-child-contents'))
+          P('revised.html').write_bytes(revised.encode('utf-8'))
+          P('old.sha').write_text(hashlib.sha256(original).hexdigest())
+          P('new.sha').write_text(hashlib.sha256(revised.encode('utf-8')).hexdigest())
+          P('url.txt').write_text(url)
+          print('PASS moved existing contents unchanged to last element of article; all 11 links and images preserved')
+          PY
+            stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-genmai-bottom.XXXXXXXX')
+            [[ "$stage" =~ ^/home/rakudadou/hope-genmai-bottom\.[a-zA-Z0-9]+$ ]]
+            tar -cf - revised.html old.sha new.sha | connect "tar -xf - -C '$stage'"
+            connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          parent='/home/rakudadou/www/hope-blog/玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ'
+          test -d "$parent" && test ! -L "$parent"
+          old=$(cat "$stage/old.sha"); new=$(cat "$stage/new.sha")
+          for f in index.html index.php; do
+            test -f "$parent/$f" && test ! -L "$parent/$f"
+            test "$(sha256 -q "$parent/$f")" = "$old"
+            cp -p "$parent/$f" "$stage/original-$f"
+            cp -p "$parent/$f" "$stage/candidate-$f"
+            cat "$stage/revised.html" > "$stage/candidate-$f"
+            test "$(sha256 -q "$stage/candidate-$f")" = "$new"
+          done
+          php -l "$stage/candidate-index.php"
+          trap 'cp -p "$stage/original-index.html" "$parent/index.html"; cp -p "$stage/original-index.php" "$parent/index.php"' EXIT
+          mv "$stage/candidate-index.html" "$parent/index.html"
+          mv "$stage/candidate-index.php" "$parent/index.php"
+          for f in index.html index.php; do test "$(sha256 -q "$parent/$f")" = "$new"; done
+          trap - EXIT
+          echo 'PASS parent files only updated'
+          REMOTE
+            if ! python3 - <<'PY'
+          import pathlib,urllib.request,shutil
+          from playwright.sync_api import sync_playwright
+          P=pathlib.Path
+          url=P('url.txt').read_text()
+          with urllib.request.urlopen(urllib.request.Request(url,headers={'Cache-Control':'no-cache'}),timeout=30) as r:
+              assert r.status==200 and r.read()==P('revised.html').read_bytes()
+          with sync_playwright() as w:
+              b=w.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--no-sandbox'])
+              p=b.new_page()
+              for width in (390,1366):
+                  p.set_viewport_size({'width':width,'height':850})
+                  assert p.goto(url,wait_until='domcontentloaded',timeout=35000).status==200
+                  s=p.locator('#genmai-child-contents')
+                  assert s.evaluate("e=>e.parentElement.tagName==='ARTICLE'&&e.nextElementSibling===null")
+                  assert s.locator('li a').evaluate_all("(es)=>es.map(e=>e.href)")==['https://www.rakudadou.jp/hope-blog/blog-entry-%d.html'%i for i in range(153,164)]
+                  s.locator('img').evaluate_all("(es)=>es.forEach(e=>e.loading='eager')")
+                  p.wait_for_function("Array.from(document.querySelectorAll('#genmai-child-contents img')).every(i=>i.complete&&i.naturalWidth>0)",timeout=25000)
+                  assert s.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+                  print('PASS live contents at article bottom',width,flush=True)
+              b.close()
+          print('PASS all 11 links and images at bottom; original design preserved')
+          PY
+            then
+              connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          parent='/home/rakudadou/www/hope-blog/玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ'
+          new=$(cat "$stage/new.sha")
+          for f in index.html index.php; do test "$(sha256 -q "$parent/$f")" = "$new"; done
+          for f in index.html index.php; do cp -p "$stage/original-$f" "$parent/$f"; done
+          echo 'Rolled back parent because live verification failed'
+          ROLLBACK
+              exit 1
+            fi
+            exit 0
+          fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
           cp "$media/eyecatch.png" eyecatch.png
           cp "$media/lp.html" index.html
