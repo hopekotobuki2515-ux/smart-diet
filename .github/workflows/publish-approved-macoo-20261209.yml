@@ -751,6 +751,67 @@ jobs:
           PY
             exit 0
           fi
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Publish article 23 verified SEO description only" ]]; then
+            printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+            ssh-keygen -y -f hope_key >/dev/null
+            ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+            connect() { ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+            curl -fsSL --max-time 30 'https://www.rakudadou.jp/hope-blog/blog-entry-23.html' -o before.html
+            connect php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
+          $lock=fopen(DATA.'write.lock','c');
+          if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+            $rows=loadj('articles.json');$before=$rows;$keys=[];
+            foreach($rows as $k=>$r)if((int)$r['id']===23)$keys[]=$k;
+            if(count($keys)!==1)throw new RuntimeException('Article 23 not unique');
+            $k=$keys[0];$r=$rows[$k];
+            if($r['title']!=='スライドボードで自宅ダイエット｜痩せる？痩せない？人目を気にせず運動したい方へ'||$r['status']!=='public'||hash('sha256',json_encode($r,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES))!=='6d38b06c1f07d42c3d5d3ad1c6ed623a42bd15ed5593294ee1551b11f3fc13e2')throw new RuntimeException('Article changed since inspection; no write');
+            $r['description']='スライドボードでは痩せない？自宅で使うとうるさい？人目を気にせずダイエットしたい方へ、有酸素運動としての活用法や初心者向けの始め方、マンションでの音・振動の注意点を解説。使い方やおすすめ商品を紹介する関連記事もご案内します。';
+            $rows[$k]=$r;
+            $backup=tempnam(DATA,'before-seo23-');
+            if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new RuntimeException('Backup failed');
+            try{
+              writej('articles.json',$rows);
+              $check=loadj('articles.json');
+              if($check!==$rows)throw new RuntimeException('Readback mismatch');
+              $check[$k]['description']=$before[$k]['description'];
+              if($check!==$before)throw new RuntimeException('Unexpected change');
+              echo 'PASS only article 23 description changed'.PHP_EOL;
+              echo 'BACKUP='.basename($backup).PHP_EOL;
+              echo 'NEW_HASH='.hash('sha256',json_encode($r,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)).PHP_EOL;
+            }catch(Throwable $e){writej('articles.json',$before);throw $e;}
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          PHP
+            curl -fsSL --max-time 30 'https://www.rakudadou.jp/hope-blog/blog-entry-23.html' -o after.html
+            python3 - <<'PY'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          class Check(HTMLParser):
+              def __init__(self):
+                  super().__init__();self.desc=[];self.title=[];self.in_title=False;self.h=[];self.img=[];self.links=[]
+              def handle_starttag(self,t,attrs):
+                  a=dict(attrs)
+                  if t=='meta' and a.get('name','').lower()=='description':self.desc.append(a.get('content'))
+                  if t=='title':self.in_title=True
+                  if t=='img':self.img.append(a)
+                  if t=='a':self.links.append(a)
+              def handle_endtag(self,t):
+                  if t=='title':self.in_title=False
+              def handle_data(self,d):
+                  if self.in_title:self.title.append(d)
+          a,b=Check(),Check()
+          a.feed(Path('before.html').read_text());b.feed(Path('after.html').read_text())
+          assert b.desc==['スライドボードでは痩せない？自宅で使うとうるさい？人目を気にせずダイエットしたい方へ、有酸素運動としての活用法や初心者向けの始め方、マンションでの音・振動の注意点を解説。使い方やおすすめ商品を紹介する関連記事もご案内します。'],b.desc
+          assert a.title==b.title and a.img==b.img and a.links==b.links
+          print('PASS public meta description exact, title/images/links unchanged')
+          print('DESCRIPTION',b.desc[0])
+          PY
+            exit 0
+          fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
           cp "$media/eyecatch.png" eyecatch.png
           cp "$media/lp.html" index.html
