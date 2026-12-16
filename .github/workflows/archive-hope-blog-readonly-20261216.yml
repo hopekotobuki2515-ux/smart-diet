@@ -59,11 +59,11 @@ jobs:
           part=int(os.environ['PART'])
           class Span(HTMLParser):
               def __init__(self,raw):
-                  super().__init__(convert_charrefs=False); self.raw=raw; self.offset=[0]
-                  for m in re.finditer('\n',raw):self.offset.append(m.end())
+                  super().__init__(convert_charrefs=False); self.raw=raw; self.line_offsets=[0]
+                  for m in re.finditer('\n',raw):self.line_offsets.append(m.end())
                   self.stack=[];self.out=[]
               def pos(self):
-                  l,c=self.getpos();return self.offset[l-1]+c
+                  l,c=self.getpos();return self.line_offsets[l-1]+c
               def handle_starttag(self,tag,attrs):
                   if tag not in ('div','article','main'):return
                   d=dict(attrs);cl=(d.get('class') or '').split()
