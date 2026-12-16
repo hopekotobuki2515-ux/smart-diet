@@ -91,18 +91,21 @@ jobs:
           python3 patch.py
           php -l admin.patched.php
           npm install --no-audit --no-fund --silent playwright
+          npx playwright install chromium
           cat > verify.cjs <<'JS'
           const {chromium}=require('playwright');
           const fs=require('fs');
+          const {pathToFileURL}=require('node:url');
+          const path=require('node:path');
           const assert=require('node:assert/strict');
           (async()=>{
-            const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});
+            const browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
             try{
               for(const variant of ['before','after']){
                 for(const width of [1366,390]){
                   const page=await browser.newPage({viewport:{width,height:900}});
                   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-                  await page.setContent(fs.readFileSync(variant+'.html','utf8'));
+                  await page.goto(pathToFileURL(path.resolve(variant+'.html')).href,{waitUntil:'domcontentloaded',timeout:20000});
                   const body=page.locator('#body'),more=page.locator('#more'),title=page.locator('input[name=title]'),frame=page.frameLocator('#preview');
                   await body.fill('<p id="body-test">本文テスト</p>');
                   await more.fill('<p id="more-test">追記テスト</p>');
