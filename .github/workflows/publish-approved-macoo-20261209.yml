@@ -91,6 +91,347 @@ jobs:
             connect "rm -f '$stage'/manifest.sha256; if test -d '$stage'/genmai-20261216-42bffd30; then rm -f '$stage'/genmai-20261216-42bffd30/genmai-*.jpg; rmdir '$stage'/genmai-20261216-42bffd30; fi; rmdir '$stage'"
             exit 0
           fi
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Publish approved 11 genmai articles 20261216" ]]; then
+            source="$GITHUB_WORKSPACE/hope-blog-media/genmai-20261216-42bffd30/articles-approved.json"
+            test "$(git hash-object "$source")" = e460dd0b1b2a505cf7f302fabbd132c6346fbca2
+            cp "$source" approved.json
+            python3 -m pip -q install pillow playwright beautifulsoup4
+            python3 - <<'PY'
+          import json,re,html,pathlib,hashlib,io,shutil,urllib.request,concurrent.futures
+          from PIL import Image
+          from bs4 import BeautifulSoup
+          from playwright.sync_api import sync_playwright
+          P=pathlib.Path
+          root='https://www.rakudadou.jp'
+          folder='genmai11-20261216-e460dd0b'
+          base=root+'/hope-blog/assets/hope-blog-images/'+folder+'/'
+          out=P(folder);out.mkdir()
+          source=json.loads(P('approved.json').read_text())
+          rows=source['rows']
+          assert len(rows)==11 and len({r['title'] for r in rows})==11
+          def get(u):
+              with urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=25) as res:
+                  assert res.status==200,(u,res.status)
+                  return res.read()
+          assert '玄米パックご飯おすすめランキング10選' in get(source['parent']).decode('utf-8')
+          originals={u for r in rows for u in re.findall(r'<img\b[^>]*src="([^"]+)"',r['body'])}
+          assert len(originals)==18 and all(u.startswith(root+'/hope-blog/assets/hope-blog-images/genmai-20261216-42bffd30/') for u in originals)
+          def photo(u):
+              data=get(u)
+              im=Image.open(io.BytesIO(data));assert im.size==(640,426),u
+              im.verify()
+              return u,data
+          with concurrent.futures.ThreadPoolExecutor(6) as e: assets=dict(e.map(photo,sorted(originals)))
+          with sync_playwright() as pw:
+              browser=pw.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--no-sandbox'])
+              page=browser.new_page(device_scale_factor=1)
+              for n,r in enumerate(rows,1):
+                  original=r['body']
+                  assert source['parent'] in original
+                  assert original.count('<h1>')==1 and original.count('</h1>')==1
+                  assert not re.search(r'<(?:script|iframe|object|embed)\b',original,re.I)
+                  original_text=BeautifulSoup(re.sub(r'<svg\b[\s\S]*?</svg>','',original),'html.parser').get_text()
+                  def image(m):
+                      svg=m[0]
+                      v=re.search(r'viewBox="0 0 (\d+) (\d+)"',svg)
+                      assert v,('viewBox',n)
+                      width,height=map(int,v.groups())
+                      assert width==640 and 0<height<=426,(width,height)
+                      label=re.search(r'aria-label="([^"]*)"',svg)
+                      alt=html.unescape(label[1]) if label else r['title']+'の説明図'
+                      name=f'genmai-{n:02d}-{image.count:02d}.png';image.count+=1
+                      page.set_viewport_size({'width':width,'height':height})
+                      page.set_content('<!doctype html><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:#fff}svg{display:block!important;width:'+str(width)+'px!important;height:'+str(height)+'px!important}</style>'+svg)
+                      page.evaluate('document.fonts.ready')
+                      page.locator('svg').screenshot(path=str(out/name),animations='disabled')
+                      data=(out/name).read_bytes()
+                      im=Image.open(io.BytesIO(data));assert im.size==(width,height);im.verify()
+                      assets[base+name]=data
+                      return f'<img src="{base+name}" alt="{html.escape(alt,quote=True)}" width="{width}" height="{height}" loading="lazy" style="display:block;width:100%;max-width:640px;height:auto;margin:0 auto">'
+                  image.count=1
+                  body=re.sub(r'<svg\b[\s\S]*?</svg>',image,original)
+                  assert BeautifulSoup(body,'html.parser').get_text()==original_text
+                  assert '<svg' not in body
+                  soup=BeautifulSoup(body,'html.parser')
+                  ids=[t['id'] for t in soup.select('[id]')]
+                  assert len(ids)==len(set(ids)),r['title']
+                  assert all(a['href'][1:] in ids for a in soup.select('a[href^="#"]')),r['title']
+                  imgs=soup.select('img')
+                  assert len(imgs)==original.count('<figure') and all(i.get('alt') and i['src'] in assets for i in imgs),r['title']
+                  text=''.join(soup.stripped_strings)
+                  assert len(text)>=3000,r['title']
+                  r['image']=imgs[0]['src'];r['eyecatch']=r['image'];r['eyecatch_alt']=imgs[0]['alt']
+                  r['expected_images']=len(imgs)
+                  # Use the native blog title, as in the successful Kentai publication.
+                  body=re.sub(r'^\s*<article>\s*<h1>[\s\S]*?</h1>','',body,count=1)
+                  body=re.sub(r'</article>\s*
+          cp "$media/eyecatch.png" eyecatch.png
+          cp "$media/lp.html" index.html
+          cp "$media/body.html" body.html
+          test "$(find "$media" -name 'video-part-*.bin' | wc -l)" -eq 9
+          cat "$media"/video-part-*.bin > macoo-video.mp4
+          sha256sum -c <<'HASHES'
+          11e3fbd94257feb764a4e06940aa3286aca45ebfc464b268b7de8acba9222786  eyecatch.png
+          81b54f4fd01dcd6d10e4e759f56b065cb069f1acf93fc1a5c81eafd91935a833  index.html
+          8292e78846ed366bf0171c36c654d075caa79b9dbd73fd7efa3721a1f3a724b5  macoo-video.mp4
+          d92e2ca19950b325b3accb7f37668b57259545c1430fae2581e804eb7844854a  body.html
+          HASHES
+          lp='https://rakudadou.sakura.ne.jp/kurashi/%E9%81%8B%E5%8B%95%E4%BC%9A-%E3%82%B9%E3%83%9E%E3%83%9B%E6%92%AE%E5%BD%B1-%E3%82%B9%E3%83%9E%E3%83%9B%E3%82%B9%E3%82%BF%E3%83%B3%E3%83%89/'
+          image='https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/macoo-eyecatch-20261209.png'
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() {
+            ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"
+          }
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-macoo.XXXXXXXX')
+          case "$stage" in /home/rakudadou/hope-macoo.*) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          tar -cf - eyecatch.png index.html macoo-video.mp4 body.html | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          root=/home/rakudadou/www
+          dir="$root/kurashi/運動会-スマホ撮影-スマホスタンド"
+          pic="$root/hope-blog/assets/hope-blog-images/macoo-eyecatch-20261209.png"
+          test -d "$root/kurashi" && test ! -L "$root/kurashi"
+          test -d "$root/hope-blog/assets/hope-blog-images" && test ! -L "$root/hope-blog/assets/hope-blog-images"
+          test "$(sha256 -q "$stage/eyecatch.png")" = 11e3fbd94257feb764a4e06940aa3286aca45ebfc464b268b7de8acba9222786
+          test "$(sha256 -q "$stage/index.html")" = 81b54f4fd01dcd6d10e4e759f56b065cb069f1acf93fc1a5c81eafd91935a833
+          test "$(sha256 -q "$stage/macoo-video.mp4")" = 8292e78846ed366bf0171c36c654d075caa79b9dbd73fd7efa3721a1f3a724b5
+          test "$(sha256 -q "$stage/body.html")" = d92e2ca19950b325b3accb7f37668b57259545c1430fae2581e804eb7844854a
+          test ! -L "$dir" && test ! -L "$pic"
+          if test -e "$dir"; then
+            test -d "$dir" && test ! -L "$dir/index.html" && test ! -L "$dir/macoo-video.mp4"
+            cmp -s "$stage/index.html" "$dir/index.html"
+            cmp -s "$stage/macoo-video.mp4" "$dir/macoo-video.mp4"
+          fi
+          if test -e "$pic"; then test -f "$pic" && cmp -s "$stage/eyecatch.png" "$pic"; fi
+          if ! test -e "$dir"; then
+            mkdir "$stage/lp"
+            cp "$stage/index.html" "$stage/macoo-video.mp4" "$stage/lp/"
+            chmod 755 "$stage/lp"
+            chmod 644 "$stage/lp/index.html" "$stage/lp/macoo-video.mp4"
+            mv "$stage/lp" "$dir"
+          fi
+          if ! test -e "$pic"; then
+            chmod 644 "$stage/eyecatch.png"
+            ln "$stage/eyecatch.png" "$pic"
+          fi
+          REMOTE
+          curl -fsSL --max-time 40 "$lp" -o live-lp.html
+          cmp index.html live-lp.html
+          curl -fsSL --max-time 40 "$lp"macoo-video.mp4 -o live-video.mp4
+          cmp macoo-video.mp4 live-video.mp4
+          curl -fsSL --max-time 40 "$image" -o live-eyecatch.png
+          cmp eyecatch.png live-eyecatch.png
+          echo "PASS exact approved LP, video and eyecatch publicly available"
+          connect "sh -s -- '$stage'" <<'REMOTE' | tee result.txt
+          set -eu
+          stage=$1
+          cat > "$stage/publish.php" <<'PHP'
+          <?php
+          try {
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
+          $title='子どもの運動会、スマホの画面越しに見ていませんか？';
+          $body=file_get_contents($argv[1].'/body.html');
+          $lp='https://rakudadou.sakura.ne.jp/kurashi/%E9%81%8B%E5%8B%95%E4%BC%9A-%E3%82%B9%E3%83%9E%E3%83%9B%E6%92%AE%E5%BD%B1-%E3%82%B9%E3%83%9E%E3%83%9B%E3%82%B9%E3%82%BF%E3%83%B3%E3%83%89/';
+          $image='/hope-blog/assets/hope-blog-images/macoo-eyecatch-20261209.png';
+          $cta='<strong>MACOOの立て方と収納サイズを実物動画で見る</strong>';
+          if(substr_count($body,'<h2 id="section-')!==10||substr_count($body,'href="#section-')!==10||stripos($body,'<img')!==false||substr_count($body,$cta)!==1)throw new RuntimeException('Approved body mismatch');
+          $body=str_replace($cta,'<a href="'.$lp.'" style="display:block;text-align:center;background:#994006;color:#fff;border-radius:8px;padding:14px 12px;text-decoration:none;font-weight:bold;">MACOOの立て方と収納サイズを実物動画で見る</a>',$body);
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $rows=loadj('articles.json');$before=$rows;
+           $exact=[];$related=[];
+           foreach($rows as $i=>$r){
+             $t=(string)($r['title']??'');$b=(string)($r['body']??'').(string)($r['more']??'');
+             if($t===$title)$exact[]=$i;
+             if(stripos($t,'MACOO')!==false||(str_contains($t,'運動会')&&str_contains($t,'スマホ')&&stripos($b,'MACOO')!==false))$related[]=$i;
+           }
+           $keys=count($exact)>0?$exact:$related;
+           if(count($keys)!==1||count($related)>1){
+             foreach($rows as $r){$t=(string)($r['title']??'');if((int)$r['id']===124||str_contains($t,'運動会')||stripos($t,'MACOO')!==false)echo 'CANDIDATE: '.(int)$r['id'].' | '.$t.' | '.($r['status']??'').PHP_EOL;}
+             throw new RuntimeException('Cannot identify a unique existing MACOO article; no article changed');
+           }
+           $k=$keys[0];$row=$rows[$k];
+           if(!in_array($row['status']??'',['draft','public'],true))throw new RuntimeException('Unexpected existing status');
+           $id=(int)$row['id'];
+           $row['title']=$title;$row['body']=$body;$row['more']='';$row['convert_breaks']=false;
+           $row['image']=$image;$row['eyecatch']=$image;$row['eyecatch_alt']=$title;$row['status']='public';
+           $rows[$k]=$row;
+           if($rows!==$before){
+             $backup=tempnam(DATA,'before-macoo-publication-');if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600))throw new RuntimeException('Backup failed');
+             try{writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new RuntimeException('Readback mismatch');}
+             catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           }
+           echo 'PUBLISHED_ID='.$id.PHP_EOL;
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          }catch(Throwable $e){fwrite(STDERR,'MACOO PUBLISH ERROR: '.$e->getMessage().PHP_EOL);exit(1);}
+          PHP
+          php -l "$stage/publish.php"
+          php "$stage/publish.php" "$stage"
+          REMOTE
+          id=$(sed -n 's/^PUBLISHED_ID=//p' result.txt)
+          case "$id" in ''|*[!0-9]*) exit 1;; esac
+          url="https://www.rakudadou.jp/hope-blog/blog-entry-$id.html"
+          echo "PUBLIC_ARTICLE=$url"
+          echo "PUBLIC_LP=$lp"
+          echo "PUBLIC_IMAGE=$image"
+          curl -fsSL --max-time 35 "$url?v=$GITHUB_RUN_ID" -o article-live.html
+          curl -fsSL --max-time 35 "https://www.rakudadou.jp/hope-blog/?v=$GITHUB_RUN_ID" -o home-live.html
+          export lp
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          from html.parser import HTMLParser
+          class Check(HTMLParser):
+              def __init__(self):
+                  super().__init__();self.ids=set();self.hrefs=[];self.images=[]
+              def handle_starttag(self,t,a):
+                  a=dict(a)
+                  if t=='h2' and a.get('id'): self.ids.add(a['id'])
+                  if t=='a': self.hrefs.append(a.get('href',''))
+                  if t=='img': self.images.append(a.get('src',''))
+          p=Check();s=Path('article-live.html').read_text();p.feed(s)
+          assert '子どもの運動会、スマホの画面越しに見ていませんか？' in s
+          assert all('section-'+str(i) in p.ids and '#section-'+str(i) in p.hrefs for i in range(1,11))
+          assert os.environ['lp'] in p.hrefs
+          assert sum('macoo-eyecatch-20261209.png' in i for i in p.images)==1
+          assert 'https://link.amazon/B04GQY9jX' not in s
+          assert '子どもの運動会、スマホの画面越しに見ていませんか？' in Path('home-live.html').read_text(), 'Listing must be checked'
+          print('PASS public article, 10 anchors, exact eyecatch, LP CTA, home listing')
+          PY
+          connect "rm -rf '$stage'"
+,'',body,count=1)
+                  r['body']='<div class="genmai11">'+body+'</div>'
+                  assert '<h1>' not in r['body']
+                  print('READY manuscript',n,r['title'],'images',len(imgs),flush=True)
+              assert len(list(out.glob('*.png')))==91 and len(assets)==109
+              for width in (390,1366):
+                  page.set_viewport_size({'width':width,'height':850})
+                  for r in rows:
+                      page.route('**/*',lambda route:route.fulfill(body=assets[route.request.url],content_type='image/png' if route.request.url.endswith('.png') else 'image/jpeg') if route.request.url in assets else route.abort())
+                      page.set_content('<!doctype html><html lang="ja"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:12px;font-family:sans-serif;overflow-wrap:anywhere}main{max-width:760px;margin:auto}figure{max-width:100%}img{max-width:100%;height:auto}</style><main><h1>'+html.escape(r['title'])+'</h1>'+r['body'].replace('loading="lazy"','loading="eager"')+'</main>',wait_until='load')
+                      assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),(width,r['title'])
+                      assert page.evaluate('Array.from(document.images).every(i=>i.complete&&i.naturalWidth>0)'),r['title']
+                      page.unroute('**/*')
+                  print('PASS preflight width',width,flush=True)
+              browser.close()
+          P('rows.json').write_text(json.dumps(rows,ensure_ascii=False))
+          P('manifest.sha256').write_text(''.join(hashlib.sha256(f.read_bytes()).hexdigest()+'  '+f.name+'\n' for f in sorted(out.iterdir())))
+          print('PASS 11 articles, 91 diagrams, 18 original photos')
+          PY
+            printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+            ssh-keygen -y -f hope_key >/dev/null
+            ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+            connect() { ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+            stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-genmai11.XXXXXXXX')
+            [[ "$stage" =~ ^/home/rakudadou/hope-genmai11\.[a-zA-Z0-9]+$ ]]
+            tar -cf - rows.json manifest.sha256 genmai11-20261216-e460dd0b | connect "tar -xf - -C '$stage'"
+            connect "cd '$stage' && php" <<'PHP' | tee published.txt
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+            $rows=loadj('articles.json');$before=$rows;
+            $new=json_decode(file_get_contents('rows.json'),true,512,JSON_THROW_ON_ERROR);
+            if(count($new)!==11||count(array_unique(array_column($new,'title')))!==11||array_intersect(array_column($rows,'title'),array_column($new,'title')))throw new RuntimeException('Duplicate or source mismatch; no article changed');
+            $existingIds=array_column($rows,'id');
+            if(count($existingIds)!==count(array_unique($existingIds))||!count($existingIds))throw new RuntimeException('Existing IDs invalid');
+            $max=max(array_map('intval',$existingIds));
+            $root='/home/rakudadou/www/hope-blog/assets/hope-blog-images';
+            $folder='genmai11-20261216-e460dd0b';$dest=$root.'/'.$folder;
+            if(realpath($root)!==$root||is_link($dest)||file_exists($dest))throw new RuntimeException('Asset destination already exists or invalid');
+            $manifest=file('manifest.sha256',FILE_IGNORE_NEW_LINES|FILE_SKIP_EMPTY_LINES);
+            if(count($manifest)!==91||count(glob($folder.'/*.png'))!==91)throw new RuntimeException('Diagram count mismatch');
+            foreach($manifest as $line){
+              if(!preg_match('/^([a-f0-9]{64})  (genmai-[0-9]{2}-[0-9]{2}\.png)$/',$line,$m))throw new RuntimeException('Manifest invalid');
+              $f=$folder.'/'.$m[2];
+              if(!is_file($f)||is_link($f)||hash_file('sha256',$f)!==$m[1]||!getimagesize($f)||!chmod($f,0644))throw new RuntimeException('Bad image');
+            }
+            if(!chmod($folder,0755))throw new RuntimeException('Permissions');
+            $cat=null;
+            foreach($rows as $r){if(str_contains((string)($r['title']??''),'玄米')&&isset($r['category'])&&(int)$r['category']>0){$cat=(int)$r['category'];break;}}
+            if($cat===null){foreach($rows as $r){if((int)($r['category']??0)===24&&str_contains((string)($r['title']??''),'プロテイン')){$cat=24;break;}}}
+            if($cat===null)throw new RuntimeException('Existing nutrition category could not be verified');
+            date_default_timezone_set('Asia/Tokyo');
+            $published=[];
+            foreach($new as $i=>$item){
+              $expected=$item['expected_images'];unset($item['expected_images']);
+              $item['id']=$max+$i+1;
+              $item+=['date'=>date('Y-m-d H:i:s',time()-$i),'category'=>$cat,'status'=>'public','more'=>'','excerpt'=>'','comments'=>[],'allow_comments'=>true,'convert_breaks'=>false,'titlelist_description'=>''];
+              $rows[]=$item;$published[]=['id'=>$item['id'],'title'=>$item['title'],'images'=>$expected];
+            }
+            $backup=tempnam(DATA,'before-genmai11-');
+            if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new RuntimeException('Backup failed');
+            file_put_contents('backup-path.txt',$backup);
+            if(!rename($folder,$dest))throw new RuntimeException('Image transfer failed');
+            try{
+              writej('articles.json',$rows);
+              $read=loadj('articles.json');
+              if($read!==$rows||array_slice($read,0,count($before))!==$before)throw new RuntimeException('Readback mismatch');
+              file_put_contents('published-sha.txt',hash_file('sha256',DATA.'articles.json'));
+              file_put_contents('published.json',json_encode($published,JSON_UNESCAPED_UNICODE));
+            }catch(Throwable $e){writej('articles.json',$before);rename($dest,$folder);throw $e;}
+            echo 'CATEGORY='.$cat.PHP_EOL;
+            echo 'PUBLISHED_JSON='.json_encode($published,JSON_UNESCAPED_UNICODE).PHP_EOL;
+            echo 'PASS existing '.$max.' and earlier records preserved; 11 new public articles'.PHP_EOL;
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          PHP
+            sed -n 's/^PUBLISHED_JSON=//p' published.txt > published.json
+            python3 - <<'PY'
+          import json,urllib.request,pathlib,concurrent.futures,re,html,shutil
+          from bs4 import BeautifulSoup
+          from playwright.sync_api import sync_playwright
+          P=pathlib.Path;root='https://www.rakudadou.jp'
+          rows=json.loads(P('rows.json').read_text());published=json.loads(P('published.json').read_text())
+          assert len(published)==len(rows)==11
+          def get(u):
+              with urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=30) as r:
+                  assert r.status==200,(u,r.status)
+                  return r.read()
+          def verify(pair):
+              r,item=pair
+              url=root+'/hope-blog/blog-entry-%d.html'%item['id']
+              soup=BeautifulSoup(get(url),'html.parser')
+              assert r['title'] in soup.get_text(),url
+              body=soup.select_one('.genmai11')
+              assert body is not None,url
+              assert len(body.select('img'))==item['images'],url
+              assert [i['src'] for i in body.select('img')]==[i['src'] for i in BeautifulSoup(r['body'],'html.parser').select('img')],url
+              assert all(a['href'][1:] in {t['id'] for t in soup.select('[id]')} for a in body.select('a[href^="#"]')),url
+              assert any(a.get('href')==json.loads(P('approved.json').read_text())['parent'] for a in body.select('a')),url
+              print('PUBLIC',item['id'],r['title'],url,flush=True)
+          with concurrent.futures.ThreadPoolExecutor(5) as e:list(e.map(verify,zip(rows,published)))
+          folder='genmai11-20261216-e460dd0b'
+          def diagram(p):
+              assert get(root+'/hope-blog/assets/hope-blog-images/'+folder+'/'+p.name)==p.read_bytes(),p.name
+          with concurrent.futures.ThreadPoolExecutor(6) as e:list(e.map(diagram,P(folder).glob('*.png')))
+          listing=get(root+'/hope-blog/?all=').decode()
+          assert all('blog-entry-%d.html'%p['id'] in listing for p in published),'Listing incomplete'
+          with sync_playwright() as w:
+              b=w.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--no-sandbox'])
+              p=b.new_page()
+              for width in (390,1366):
+                  p.set_viewport_size({'width':width,'height':850})
+                  for item in published:
+                      u=root+'/hope-blog/blog-entry-%d.html'%item['id']
+                      response=p.goto(u,wait_until='domcontentloaded',timeout=35000)
+                      assert response.status==200
+                      p.locator('.genmai11 img').evaluate_all("(imgs)=>imgs.forEach(i=>i.loading='eager')")
+                      p.wait_for_function("Array.from(document.querySelectorAll('.genmai11 img')).every(i=>i.complete&&i.naturalWidth>0)",timeout=25000)
+                      assert p.locator('.genmai11').evaluate('e=>e.scrollWidth<=e.clientWidth+1'),(width,u)
+                  print('PASS live display',width,flush=True)
+              b.close()
+          print('PASS ALL 11 LIVE ARTICLES, 109 IMAGES, PARENT LINKS AND LISTING',flush=True)
+          PY
+            exit 0
+          fi
           media="$GITHUB_WORKSPACE/hope-blog-media/macoo-approved-20261209"
           cp "$media/eyecatch.png" eyecatch.png
           cp "$media/lp.html" index.html
