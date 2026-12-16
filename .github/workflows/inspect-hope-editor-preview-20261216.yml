@@ -36,6 +36,9 @@ jobs:
           test -f "$f" && test ! -L "$f"
           php -l "$f"
           sha256 "$f"
+          echo SESSION_SETUP
+          sed -n '1,12p' "$f" | cut -c1-1000
+          grep -inE 'session_start|session_set|session_save|session_name|session_regenerate|function csrf|function loadj|function url\(' "$root/common.php" | cut -c1-1000 | head -20 || true
           echo SECURITY_HEADERS
           for f2 in "$root/admin.php" "$root/common.php" "$root/.htaccess"; do
             grep -inE 'Content-Security-Policy|X-Frame-Options|frame-ancestors|frame-src|script-src|<style>|<meta.*Content-Security' "$f2" | cut -c1-2000 | head -15 || true
