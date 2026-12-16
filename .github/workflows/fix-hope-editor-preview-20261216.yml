@@ -33,7 +33,7 @@ jobs:
           root=/home/rakudadou/www/hope-blog
           private=/home/rakudadou/hope-blog-private/data
           expected=55610b113ef26cf41f50de66f34db281b1ba930630316570311502fda4508cbd
-          ssh "{opts[@]}" "$remote" "test -f '$root/admin.php' && test ! -L '$root/admin.php' && cat '$root/admin.php'" > admin.original.php
+          ssh "${opts[@]}" "$remote" "test -f '$root/admin.php' && test ! -L '$root/admin.php' && cat '$root/admin.php'" > admin.original.php
           echo "$expected  admin.original.php" | sha256sum -c -
           cat > patch.py <<'PY'
           import re, pathlib
@@ -140,11 +140,11 @@ jobs:
           JS
           node verify.cjs
           patched=$(sha256sum admin.patched.php | cut -d' ' -f1)
-          stage=$(ssh "{opts[@]}" "$remote" "umask 077; mktemp -d '$private/editor-preview-stage.XXXXXXXX'")
+          stage=$(ssh "${opts[@]}" "$remote" "umask 077; mktemp -d '$private/editor-preview-stage.XXXXXXXX'")
           case "$stage" in "$private"/editor-preview-stage.*) ;; *) exit 1;; esac
-          trap 'ssh "{opts[@]}" "$remote" "rm -f \"$stage/admin.php\"; rmdir \"$stage\"" || true' EXIT
-          scp "{opts[@]}" admin.patched.php "$remote:$stage/admin.php"
-          ssh "{opts[@]}" "$remote" "sh -s -- '$stage' '$expected' '$patched'" <<'REMOTE'
+          trap 'ssh "${opts[@]}" "$remote" "rm -f \"$stage/admin.php\"; rmdir \"$stage\"" || true' EXIT
+          scp "${opts[@]}" admin.patched.php "$remote:$stage/admin.php"
+          ssh "${opts[@]}" "$remote" "sh -s -- '$stage' '$expected' '$patched'" <<'REMOTE'
           set -eu
           stage=$1
           expected=$2
