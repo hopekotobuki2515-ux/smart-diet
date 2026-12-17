@@ -26,6 +26,37 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Inspect article 125 button mapping and measurement read only" ]]; then
+            printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+            ssh-keygen -y -f hope_key >/dev/null
+            ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+            connect() { ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+            connect php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
+          $rows=array_values(array_filter(loadj('articles.json'),fn($r)=>(int)$r['id']===125));
+          if(count($rows)!==1||$rows[0]['status']!=='public')throw new RuntimeException('Article mismatch');
+          echo 'ARTICLE125_SHA='.hash('sha256',json_encode($rows[0],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)).PHP_EOL;
+          preg_match_all('~<a\\b[^>]*href=["\']https://link\\.amazon/(?:B06zK9Adi|B09g5L3VF)["\'][^>]*>~i',$rows[0]['body'],$m);
+          echo json_encode($m[0],JSON_UNESCAPED_SLASHES).PHP_EOL;
+          if(count($m[0])!==4)throw new RuntimeException('Unexpected button count');
+          PHP
+            curl -fsSL --max-time 25 'https://www.rakudadou.jp/hope-blog/blog-entry-125.html' -o inspected.html
+            python3 - <<'PY'
+          from pathlib import Path
+          import re
+          s=Path('inspected.html').read_text()
+          for m in list(re.finditer(r'dataset\.productName|data-product-name|amazon_click',s,re.I))[:12]:
+              print(s[max(0,m.start()-95):m.end()+125].replace('\n',' ')[:230])
+          PY
+            for code in B06zK9Adi B09g5L3VF; do
+              printf '%s ' "$code"
+              curl -sSI --max-time 15 "https://link.amazon/$code" | tr -d '\r' | sed -nE 's~^[Ll]ocation: (https://[^?# ]+).*~\1~p'
+            done
+            exit 0
+          fi
           if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Deploy verified genmai photo assets only 20261216" ]]; then
             base64 -d "$GITHUB_WORKSPACE/hope-blog-media/genmai-20261216-42bffd30/photos.zip.b64" > photos.zip
             echo '42bffd30e81787a8d0c28fc593f0541c229bd64401d9317c7a0f807e00f281a8  photos.zip' | sha256sum -c -
