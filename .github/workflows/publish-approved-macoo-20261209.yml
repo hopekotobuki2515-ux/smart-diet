@@ -26,6 +26,69 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Fix verified EX MX destinations and measurement on article 125 only" ]]; then
+            printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+            ssh-keygen -y -f hope_key >/dev/null
+            ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+            connect() { ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+            connect php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data mismatch');
+          $lock=fopen(DATA.'write.lock','c');
+          if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+            $rows=loadj('articles.json'); $before=$rows; $keys=[];
+            foreach($rows as $k=>$row)if((int)$row['id']===125)$keys[]=$k;
+            if(count($keys)!==1)throw new RuntimeException('Article not unique');
+            $k=$keys[0]; $r=$rows[$k];
+            if($r['status']!=='public'||hash('sha256',json_encode($r,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES))!=='53e0d59e6868892ff5e0ffd7bf1e8ce42633102aaa8743c235b411b1dc72fa36')throw new RuntimeException('Article changed; no write');
+            $old=['MX'=>'B06zK9Adi','EX'=>'B09g5L3VF'];
+            $new=['MX'=>'B09g5L3VF','EX'=>'B06zK9Adi'];
+            $next=$r['body']; $pairs=[];
+            foreach($old as $model=>$code){
+              $cta=$model==='MX'?'Amazonで価格・口コミを見る':'Amazonで価格・在庫を見る';
+              $pattern='~<a href="https://link\.amazon/'.preg_quote($code,'~').'"[^>]*>(?=\s*'.preg_quote($cta,'~').'\s*</a>)~u';
+              $n=preg_match_all($pattern,$r['body'],$m);
+              if($n!==2||count(array_unique($m[0]))!==1||str_contains($m[0][0],'data-product-name'))throw new RuntimeException('Button shape changed');
+              $a=$m[0][0];
+              $b=str_replace('href="https://link.amazon/'.$code.'"','href="https://link.amazon/'.$new[$model].'" data-product-name="LPN ストレッチポール '.$model.'"',$a,$attr);
+              if($attr!==1||isset($pairs[$a])||in_array($b,$pairs,true))throw new RuntimeException('Invalid patch');
+              $pairs[$a]=$b;
+            }
+            $next=strtr($next,$pairs);
+            if($next===$r['body']||strtr($next,array_flip($pairs))!==$r['body'])throw new RuntimeException('Unexpected body diff');
+            $r['body']=$next;$rows[$k]=$r;
+            $backup=tempnam(DATA,'before-affiliate125-');
+            if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new RuntimeException('Backup failed');
+            try {
+              writej('articles.json',$rows);
+              if(loadj('articles.json')!==$rows)throw new RuntimeException('Readback mismatch');
+              echo 'PASS saved four article 125 button attributes only'.PHP_EOL;
+            }catch(Throwable $e){writej('articles.json',$before);throw $e;}
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          PHP
+            curl -fsSL --retry 2 --max-time 25 'https://www.rakudadou.jp/hope-blog/blog-entry-125.html' -o live125.html
+            python3 - <<'PY'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          class Check(HTMLParser):
+              def __init__(self):
+                  super().__init__();self.items=[]
+              def handle_starttag(self,t,a):
+                  if t!='a':return
+                  x=dict(a);url=x.get('href','')
+                  if url in ('https://link.amazon/B09g5L3VF','https://link.amazon/B06zK9Adi'):
+                      self.items.append((url,x.get('data-product-name')))
+          p=Check(); s=Path('live125.html').read_text(); p.feed(s)
+          expected=[('https://link.amazon/B09g5L3VF','LPN ストレッチポール MX'),('https://link.amazon/B06zK9Adi','LPN ストレッチポール EX')]*2
+          assert p.items==expected,p.items
+          assert 'link.dataset.productName' in s and "gtag('event', 'amazon_click'" in s
+          print('PASS live 4 of 4 href and GA4 product labels')
+          PY
+            exit 0
+          fi
           if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Inspect article 125 button mapping and measurement read only" ]]; then
             printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
             ssh-keygen -y -f hope_key >/dev/null
