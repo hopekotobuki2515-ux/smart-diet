@@ -26,6 +26,141 @@ jobs:
           test -n "$SSH_KEY"
           cd "$RUNNER_TEMP"
           umask 077
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Preflight the remaining four HOPE blog CTA layout improvements" || "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Publish the remaining four verified HOPE blog CTA layout improvements" ]]; then
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() { ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          CTAF_APPROVED=""
+          cat > amz-ctaf.json <<'CTAF_PLAN'
+          [{"id":80,"title":"トレーニングベンチおすすめ5選｜初心者・自宅用・折りたたみタイプを比較","url":"https://www.rakudadou.jp/hope-blog/blog-entry-80.html","ops":[["<p><a href=\"https://link.amazon/B05jG3QpY\">気になる方は、Amazonで商品の価格や詳しい内容をチェックしてみてください。</a></p>","<p>\nフラットだけでなく角度を変えたトレーニングも行いやすいため、最初は基本種目から始めて、少しずつトレーニングの種類を増やしたい方にも向いています。\n</p>","\n<style>.blog_entry#e80 .hope-ranked-amazon a{display:block;padding:12px 14px;min-height:44px;box-sizing:border-box;text-align:center;border:1px solid #e7c8a6;border-radius:8px;background:#fff5e8;color:#783710;font-weight:700;line-height:1.6;overflow-wrap:anywhere;}</style>\n<div class=\"hope-ranked-amazon\" style=\"margin:12px 0 18px;\">","</div>\n"],["<p><a href=\"https://link.amazon/B0d3FicnA\">自分に合った商品かどうか、Amazonで使い方や購入者の評価を確かめてみてください。</a></p>","<p>\n「自宅で筋トレを始めたいけれど、大型器具を置きっぱなしにしたくない」という方は比較してみるとよいでしょう。\n</p>","\n<div class=\"hope-ranked-amazon\" style=\"margin:12px 0 18px;\">","</div>\n"],["<p><a href=\"https://link.amazon/B08cKTblk\">「これなら使ってみたい」と思った方は、Amazonで現在の価格や商品詳細をご覧ください。</a></p>","<p>\n初めて購入する場合は、本体サイズや設置スペースを確認してから選びましょう。\n</p>","\n<div class=\"hope-ranked-amazon\" style=\"margin:12px 0 18px;\">","</div>\n"],["<p><a href=\"https://link.amazon/B0eh3Nikw\">「これなら使ってみたい」と思った方は、Amazonで現在の価格や商品詳細をご覧ください。</a></p>","<p>\n頻繁に移動するよりも、決まった場所へ置いて使うことを考えている方に選びやすいタイプです。\n</p>","\n<div class=\"hope-ranked-amazon\" style=\"margin:12px 0 18px;\">","</div>\n"],["<p><a href=\"https://link.amazon/B03f0RM3H\">気になる方は、Amazonで商品の価格や詳しい内容をチェックしてみてください。</a></p>","<p>\n一方で、「最初から本格的なホームジムを作りたい」という方であれば比較候補になります。\n</p>","\n<div class=\"hope-ranked-amazon\" style=\"margin:12px 0 18px;\">","</div>\n"]],"amz":["https://link.amazon/B05jG3QpY","https://link.amazon/B0d3FicnA","https://link.amazon/B08cKTblk","https://link.amazon/B0eh3Nikw","https://link.amazon/B03f0RM3H"],"move_image":false},{"id":14,"title":"ダンベルおすすめランキング10選｜初心者・可変式・女性向けまで比較","url":"https://www.rakudadou.jp/hope-blog/blog-entry-14.html","ops":[["<a href=\"https://link.amazon/B09xPGkEC\" data-product-name=\"FLEXBELL 可変式ダンベル\" data-amazon-link-type=\"product\" data-cta-position=\"rank-1\" data-cta-id=\"dumbbell10-rank-1\" target=\"_blank\" rel=\"nofollow sponsored noopener\" style=\"display:block;background:#fff0f0;color:#b42323;text-align:center;padding:14px 12px;border:1px solid #efb5b5;border-radius:9px;text-decoration:none;font-weight:bold;margin-bottom:12px;\">\nFLEXBELLの重量と価格を見る ›\n</a>","<p style=\"line-height:1.9;margin-bottom:24px;\">\nアームカールやショルダープレスなどの上半身種目だけでなく、スクワットやランジなど、大きな筋肉を使うトレーニングにも対応しやすくなります。\n</p>","\n\n","\n"],["<a href=\"https://link.amazon/B06Eomff2\" data-product-name=\"Unzpew 3WAY可変式ダンベル\" data-amazon-link-type=\"product\" data-cta-position=\"rank-2\" data-cta-id=\"dumbbell10-rank-2\" target=\"_blank\" rel=\"nofollow sponsored noopener\" style=\"display:block;background:#fff0f0;color:#b42323;text-align:center;padding:14px 12px;border:1px solid #efb5b5;border-radius:9px;text-decoration:none;font-weight:bold;margin-bottom:12px;\">\nUnzpew 3WAYの使い方と口コミを見る ›\n</a>","<p style=\"line-height:1.9;margin-bottom:24px;\">\n1種類の器具だけで、腕・肩などの上半身トレーニングから、スクワットなどの下半身トレーニングまで幅広く使いやすいのが特徴です。\n</p>","\n\n","\n"],["<a href=\"https://link.amazon/B06tztUA0\" data-product-name=\"BARWING 可変式ダンベル\" data-amazon-link-type=\"product\" data-cta-position=\"rank-3\" data-cta-id=\"dumbbell10-rank-3\" target=\"_blank\" rel=\"nofollow sponsored noopener\" style=\"display:block;background:#fff0f0;color:#b42323;text-align:center;padding:14px 12px;border:1px solid #efb5b5;border-radius:9px;text-decoration:none;font-weight:bold;margin-bottom:12px;\">\nBARWINGの重量と価格を見る ›\n</a>","<p style=\"line-height:1.9;margin-bottom:24px;\">\nダンベルカールのような比較的軽い負荷から、スクワットやダンベルローイングなど負荷を高めたい種目まで使いやすくなります。\n</p>","\n\n","\n"],["<a href=\"https://link.amazon/B01nlJqk0\" data-product-name=\"TOP FILM 可変式ダンベル\" data-amazon-link-type=\"product\" data-cta-position=\"rank-4\" data-cta-id=\"dumbbell10-rank-4\" target=\"_blank\" rel=\"nofollow sponsored noopener\" style=\"display:block;background:#fff0f0;color:#b42323;text-align:center;padding:14px 12px;border:1px solid #efb5b5;border-radius:9px;text-decoration:none;font-weight:bold;margin-bottom:12px;\">\nTOP FILMの商品仕様を見る ›\n</a>","<p style=\"line-height:1.9;margin-bottom:24px;\">\nダイヤル式などの可変タイプは、種目を切り替えるときにプレートを1枚ずつ付け替える手間を減らしやすいのがメリットです。\n</p>","\n\n","\n"],["<a href=\"https://link.amazon/B0iCkECWy\" data-product-name=\"PROIRON ダンベル\" data-amazon-link-type=\"product\" data-cta-position=\"rank-5\" data-cta-id=\"dumbbell10-rank-5\" target=\"_blank\" rel=\"nofollow sponsored noopener\" style=\"display:block;background:#fff0f0;color:#b42323;text-align:center;padding:14px 12px;border:1px solid #efb5b5;border-radius:9px;text-decoration:none;font-weight:bold;margin-bottom:12px;\">\nPROIRONのセット内容を見る ›\n</a>","<p style=\"line-height:1.9;margin-bottom:24px;\">\n固定式は重量変更ができない代わりに、手に取ってすぐトレーニングを始められるシンプルさがあります。\n</p>","\n\n","\n"],["<a href=\"https://link.amazon/B06KWT5FK\" data-product-name=\"IROTEC ラバーダンベル\" data-amazon-link-type=\"product\" data-cta-position=\"rank-6\" data-cta-id=\"dumbbell10-rank-6\" target=\"_blank\" rel=\"nofollow sponsored noopener\" style=\"display:block;background:#fff0f0;color:#b42323;text-align:center;padding:14px 12px;border:1px solid #efb5b5;border-radius:9px;text-decoration:none;font-weight:bold;margin-bottom:12px;\">\nIROTECの仕様と口コミを見る ›\n</a>","<p style=\"line-height:1.9;margin-bottom:24px;\">\n重量を細かく調整したい人や、本格的に筋力トレーニングを続けたい人に候補となります。\n</p>","\n\n","\n"],["<a href=\"https://link.amazon/B0cRaEHbe\" data-product-name=\"Amazon Brand - Umi ダンベル\" data-amazon-link-type=\"product\" data-cta-position=\"rank-10\" data-cta-id=\"dumbbell10-rank-10\" target=\"_blank\" rel=\"nofollow sponsored noopener\" style=\"display:block;background:#fff0f0;color:#b42323;text-align:center;padding:14px 12px;border:1px solid #efb5b5;border-radius:9px;text-decoration:none;font-weight:bold;margin-bottom:12px;\">\nAmazon Brand - Umiの価格を見る ›\n</a>","<p style=\"line-height:1.9;margin-bottom:24px;\">\n確認した商品では、1kg・2kg・3kg・4kg・5kg・8kg・10kgなど複数の重量展開があります。\n</p>","\n\n","\n"]],"amz":["https://link.amazon/B09xPGkEC","https://link.amazon/B06Eomff2","https://link.amazon/B06tztUA0","https://link.amazon/B01nlJqk0","https://link.amazon/B0iCkECWy","https://link.amazon/B06KWT5FK","https://link.amazon/B0cRaEHbe"],"move_image":false},{"id":117,"title":"可変式ダンベルとプレート式はどちらがおすすめ？IVANKOを選ぶ理由","url":"https://www.rakudadou.jp/hope-blog/blog-entry-117.html","ops":[["<div style=\"width:100%;max-width:640px;margin:20px auto;\">\n\n  <div style=\"position:relative;width:100%;line-height:0;font-size:0;\">\n\n    <img src=\"https://blog-imgs-187.fc2.com/h/o/p/hopekaatuparsonaru/52e1df23-92cc-4be5-bf6c-a1c3f00b1b56.png\" alt=\"IVANKOプレートとダンベルバーのCTAカード\" style=\"display:block;width:100%;height:auto;border:0;border-radius:12px;\">\n\n    <a href=\"https://link.amazon/B09TjuSYB\" target=\"_blank\" rel=\"nofollow sponsored noopener noreferrer\" aria-label=\"IVANKO 1.25kgプレートをAmazonで見る\" style=\"position:absolute;left:77.4%;top:32.1%;width:20.8%;height:8.2%;display:block;z-index:10;\"></a>\n\n    <a href=\"https://link.amazon/B07Jgn9jp\" target=\"_blank\" rel=\"nofollow sponsored noopener noreferrer\" aria-label=\"IVANKO 2.5kgプレートをAmazonで見る\" style=\"position:absolute;left:77.4%;top:47%;width:20.8%;height:8.2%;display:block;z-index:10;\"></a>\n\n    <a href=\"https://link.amazon/B0d6wXsyo\" target=\"_blank\" rel=\"nofollow sponsored noopener noreferrer\" aria-label=\"IVANKO 5kg・10kg・20kgプレートをAmazonで見る\" style=\"position:absolute;left:77.4%;top:62.2%;width:20.8%;height:8.2%;display:block;z-index:10;\"></a>\n\n    <a href=\"https://link.amazon/B0fuEzeNk\" target=\"_blank\" rel=\"nofollow sponsored noopener noreferrer\" aria-label=\"Sunny Health &amp; Fitness 36cmダンベルバーセットをAmazonで見る\" style=\"position:absolute;left:77.4%;top:77.6%;width:20.8%;height:8.2%;display:block;z-index:10;\"></a>\n\n  </div>\n\n</div>","<p><font dir=\"auto\" style=\"vertical-align: inherit;\"><font dir=\"auto\" style=\"vertical-align: inherit;\">ただし「だから落としても大丈夫」という意味ではありません。 プレート式も乱暴な落下や取り換えな使用を避け、毎回カラーの固定状態を確認する必要があります。</font></font></p>","\n<p style=\"font-size:13px;color:#555;margin:12px 0 0;\">広告｜画像内のボタンからAmazonの商品ページを確認できます。</p>\n","\n"]],"amz":["https://link.amazon/B07Jgn9jp","https://link.amazon/B09TjuSYB","https://link.amazon/B0d6wXsyo","https://link.amazon/B0fuEzeNk"],"move_image":true},{"id":114,"title":"ダイエット中のコンビニ食事メニュー｜朝・昼・夜のおすすめの選び方","url":"https://www.rakudadou.jp/hope-blog/blog-entry-114.html","ops":[["<div style=\"background:#fff4e6;border:1px solid #f6d6ad;border-radius:14px;padding:24px 20px;margin:24px auto;max-width:640px;box-sizing:border-box;text-align:center;line-height:1.9;color:#333;\">\n\n  <p style=\"font-size:20px;font-weight:bold;margin:0 0 16px;\">\n    毎日の食事をもっと手軽に、おいしく。\n  </p>\n\n  <p style=\"margin:0 0 16px;\">\n    忙しい日でも電子レンジで温めるだけで食事を用意できる</p>\n<p>「三ツ星ファーム はじめての三ツ星セット」。</p>\n\n  <p style=\"margin:0 0 24px;\">\n    糖質やカロリー、たんぱく質を意識して食事を選びたい方は、</p><p>セット内容をチェックしてみてください。\n  </p>\n\n  <a href=\"https://link.amazon/B07jGt88f\" target=\"_blank\" rel=\"nofollow sponsored noopener noreferrer\" style=\"display:block;background:#e87321;color:#fff;text-decoration:none;font-size:16px;font-weight:bold;padding:14px 12px;border-radius:9px;line-height:1.6;\">\n    三ツ星ファームのセット内容・価格を見る\n  </a>\n\n</div>","<p style=\"line-height:1.9;margin-bottom:24px;\">\n毎回コンビニで主食・主菜・副菜を組み合わせるのが大変な方は、あらかじめ食事内容が決まっている冷凍弁当を利用する方法もあります。\n</p>","\n<p style=\"font-size:13px;color:#555;margin:12px 0 0;\">広告｜Amazonへのリンクを含みます。</p>\n","\n"]],"amz":["https://link.amazon/B07jGt88f"],"move_image":false}]
+          CTAF_PLAN
+          cat > amz-ctaf.php <<'CTAF_PHP'
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data root mismatch');
+          $byId=array_column(json_decode($rawPlan,true,512,JSON_THROW_ON_ERROR),null,'id');
+          $ids=array_keys($byId);sort($ids);
+          if($ids!==[14,80,114,117])throw new RuntimeException('Scope differs');
+          $hash=fn($o)=>hash('sha256',json_encode($o,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
+          $patch=function($old,$p,$id){
+            if(!is_string($old)||$old===''||count($p['ops'])<1||count($p['ops'])>7)throw new RuntimeException('Invalid scope: '.$id);
+            $new=$old;
+            foreach($p['ops'] as [$cut,$dest,$prefix,$suffix]){
+              if($cut===''||$dest===''||substr_count($new,$cut)!==1||substr_count($new,$dest)!==1||strpos($new,$dest)+strlen($dest)>strpos($new,$cut))throw new RuntimeException('Expected action is not unique/earlier: '.$id);
+              $new=str_replace($cut,'',$new);
+              $new=str_replace($dest,$dest.$prefix.$cut.$suffix,$new);
+            }
+            preg_match_all('~<a\b[^>]*>.*?</a>~is',$old,$a);
+            preg_match_all('~<a\b[^>]*>.*?</a>~is',$new,$b);
+            sort($a[0]);sort($b[0]);
+            preg_match_all('~<img\b[^>]*>~is',$old,$ai);
+            preg_match_all('~<img\b[^>]*>~is',$new,$bi);
+            if($id===117&&$p['move_image']===true){sort($ai[0]);sort($bi[0]);}
+            if($a[0]!==$b[0]||$ai[0]!==$bi[0]||$new===$old)throw new RuntimeException('Links/attributes or images changed: '.$id);
+            return $new;
+          };
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+            $rows=loadj('articles.json');$before=$rows;$keys=[];
+            foreach($rows as $k=>$r){$id=(int)($r['id']??0);if(isset($byId[$id])){if(isset($keys[$id])||$r['status']!=='public'||$r['title']!==$byId[$id]['title'])throw new RuntimeException('Article identity differs: '.$id);$keys[$id]=$k;}}
+            if(count($keys)!==count($byId))throw new RuntimeException('Missing published target');
+            if($rollbackName!==''){
+              if(!preg_match('/^before-amz-ctaf-20261218-[A-Za-z0-9]+$/D',$rollbackName))throw new RuntimeException('Invalid backup');
+              $old=array_column(json_decode(file_get_contents(DATA.$rollbackName),true,512,JSON_THROW_ON_ERROR),null,'id');
+              foreach($byId as $id=>$p){
+                $k=$keys[$id];$previous=$old[$id]['body']??null;
+                if($rows[$k]['body']!==$patch($previous,$p,$id))throw new RuntimeException('Concurrent body edit: '.$id);
+                $rows[$k]['body']=$previous;
+              }
+              writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new RuntimeException('Rollback verification failed');
+              echo 'PASS CTA rollback restored the previous bodies'.PHP_EOL;
+            }else{
+              $audit=[];
+              foreach($byId as $id=>$p){
+                $k=$keys[$id];$prior=$rows[$k];$rows[$k]['body']=$patch($prior['body'],$p,$id);
+                $audit[$id]=[$hash($prior),$hash($rows[$k])];
+              }
+              ksort($audit);$stamp=$hash($audit);
+              echo 'CTAF_MANIFEST='.$stamp.PHP_EOL;
+              if($fingerprint===''){
+                echo 'PASS read-only preflight: 4 public CTA relocations'.PHP_EOL;
+              }else{
+                if(!hash_equals($fingerprint,$stamp))throw new RuntimeException('Changes detected since read-only preflight; no write');
+                $backup=tempnam(DATA,'before-amz-ctaf-20261218-');
+                if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new RuntimeException('Backup failed');
+                try{
+                  writej('articles.json',$rows);$check=loadj('articles.json');
+                  if($check!==$rows)throw new RuntimeException('Readback mismatch');
+                  foreach($keys as $k)$check[$k]['body']=$before[$k]['body'];
+                  if($check!==$before)throw new RuntimeException('Unexpected non-body change');
+                }catch(Throwable $e){writej('articles.json',$before);throw $e;}
+                echo 'CTAF_BACKUP='.basename($backup).PHP_EOL;
+                echo 'PASS stored 17 existing Amazon buttons in 4 article bodies'.PHP_EOL;
+              }
+            }
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          CTAF_PHP
+          cat > amz-ctaf-verify.py <<'CTAF_PY'
+          import json,sys,time,re,collections
+          from concurrent.futures import ThreadPoolExecutor
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlsplit,urlunsplit,unquote,quote
+          from pathlib import Path
+          from html.parser import HTMLParser
+          plan=json.loads(Path('amz-ctaf.json').read_text()); mode=sys.argv[1]
+          assert mode in ('before','after')
+          def fetch(u):
+              u=urlsplit(u); assert u.scheme=='https' and u.netloc=='www.rakudadou.jp' and u.path.startswith('/hope-blog/') and not u.query
+              with urlopen(Request(urlunsplit((u.scheme,u.netloc,quote(unquote(u.path),safe='/'),'','')),headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=30) as r:
+                  assert r.status==200 and urlsplit(r.url).netloc==u.netloc
+                  return r.read().decode()
+          class Check(HTMLParser):
+              def __init__(self):
+                  super().__init__();self.links=collections.Counter();self.img=[];self.seo=[]
+              def handle_starttag(self,t,attrs):
+                  a=dict(attrs)
+                  if t=='a':self.links.update([tuple(attrs)])
+                  if t=='img':self.img.append(attrs)
+                  if t in ('link','meta'):self.seo.append([t,attrs])
+          def verify(v):
+              i=v['id']
+              for attempt in range(3):
+                  try:
+                      s=fetch(v['url']); head,body=s.split('<div class="blog_entry_text">',1); body,tail=body.split('<div class="blog_entry_more">',1)
+                      q=Check();q.feed(s); signature=json.dumps([sorted(q.links.items(),key=repr),sorted(q.img,key=repr) if i==117 else q.img,q.seo],ensure_ascii=False)
+                      assert 'amazon_click' in s and 'dataset.productName' in s,(i,'existing GA4 hooks')
+                      if mode=='before':
+                          b=body
+                          for cut,dest,prefix,suffix in v['ops']:
+                              assert b.count(cut)==1 and b.count(dest)==1 and b.index(dest)+len(dest)<=b.index(cut),(i,'source/destination anchor')
+                              b=b.replace(cut,'',1).replace(dest,dest+prefix+cut+suffix,1)
+                          Path(f'{i}-ctaf.body').write_bytes(b.encode())
+                          Path(f'{i}-ctaf.keep').write_text(signature)
+                      else:
+                          assert body.encode()==Path(f'{i}-ctaf.body').read_bytes(),(i,'published positions or other article markup diverged')
+                          assert signature==Path(f'{i}-ctaf.keep').read_text(),(i,'public link attributes, images or metadata changed')
+                      print(mode.upper(),i,'PASS',flush=True)
+                      return i
+                  except Exception:
+                      if attempt==2:raise
+                      time.sleep(2)
+          with ThreadPoolExecutor(max_workers=5) as ex: done=list(ex.map(verify,plan))
+          assert len(set(done))==4
+          print('PASS public '+mode+' checks on 4 CTA articles',flush=True)
+          CTAF_PY
+          run_ctaf() {
+            { printf '%s\n' '<?php' '$rawPlan = <<<'"'CTAF_JSON'"; cat amz-ctaf.json; printf '%s\n' 'CTAF_JSON;'; printf "\$fingerprint='%s';\n\$rollbackName='%s';\n" "$1" "$2"; cat amz-ctaf.php; } | connect php
+          }
+          python3 amz-ctaf-verify.py before
+          run_ctaf "$CTAF_APPROVED" '' | tee ctaf_result
+          if [[ -n "$CTAF_APPROVED" ]] && ! python3 amz-ctaf-verify.py after; then
+            backup="$(sed -n 's/^CTAF_BACKUP=//p' ctaf_result)"
+            [[ -n "$backup" ]] && run_ctaf '' "$backup"
+            exit 1
+          fi
+          exit 0
+          fi
           if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Preflight ten reviewed Amazon CTA placements on HOPE blog" || "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Publish ten verified Amazon CTA placements on HOPE blog" ]]; then
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
           ssh-keygen -y -f hope_key >/dev/null
