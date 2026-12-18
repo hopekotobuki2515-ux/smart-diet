@@ -1180,7 +1180,7 @@ jobs:
             exit 0
           fi
           if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Preflight three unreadable HOPE genmai 153 section images" || "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Publish three visible HOPE genmai 153 section images" ]]; then
-              RICEF_APPROVED=""
+              RICEF_APPROVED="95e5faa3f36a81416ac9a5a1d373bb575785127df364800e0f48aa611b2290f8"
               printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
               ssh-keygen -y -f hope_key >/dev/null
               ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
