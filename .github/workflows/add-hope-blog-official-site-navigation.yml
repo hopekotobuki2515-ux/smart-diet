@@ -33,6 +33,126 @@ jobs:
           printf '%b\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_sakura
           ssh-keygen -y -f ~/.ssh/id_sakura >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > ~/.ssh/known_hosts
+          message=$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")
+          if [ "$GITHUB_EVENT_NAME" = push ] && { [ "$message" = 'Preflight verified HOPE blog trial card' ] || [ "$message" = 'Publish verified HOPE blog trial card' ]; }; then
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          BLOG_TRIAL_APPROVAL=""
+          cat > blog-trial.json <<'BLOG_TRIAL_JSON'
+          {"new":"<aside class=\"hope-official-site-route\" aria-label=\"宇部市のHOPE 初回体験\" style=\"box-sizing:border-box;max-width:1120px;margin:10px auto;padding:0 16px;text-align:center\"><div style=\"box-sizing:border-box;max-width:640px;margin:0 auto;padding:10px 12px;border:1px solid #e3c8a6;border-radius:10px;background:#fff8ee;color:#3b2a24\"><p style=\"margin:0 0 7px;font-size:14px;line-height:1.5\"><strong>宇部市・HOPEの初回体験</strong><br>パーソナル 60分 3,000円 ／ 加圧 30分 0円</p><a href=\"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/\" style=\"box-sizing:border-box;display:inline-flex;max-width:100%;align-items:center;justify-content:center;padding:8px 14px;min-height:44px;border-radius:7px;background:#87343a;color:#fff;font-size:15px;line-height:1.45;font-weight:700;text-decoration:none;white-space:normal\">体験の内容・申し込み方法を見る →</a><a href=\"https://rakudadou.sakura.ne.jp/hope-mobile/\" style=\"display:block;margin:5px auto 0;padding:6px 0;color:#733c2b;font-size:13px;text-decoration:underline\">HOPE公式ホームページ</a></div></aside>","old":"<div class=\"hope-official-site-route\" style=\"box-sizing:border-box;max-width:1120px;margin:12px auto;padding:0 16px;text-align:center\"><a href=\"https://rakudadou.sakura.ne.jp/hope-mobile/\" style=\"box-sizing:border-box;display:block;max-width:420px;margin:0 auto;padding:12px 10px;min-height:44px;border:1px solid #e3c8a6;border-radius:8px;background:#fff8ee;color:#753b10;font-size:15px;line-height:1.5;font-weight:700;text-decoration:none;white-space:normal;word-break:normal\">HOPE公式ホームページ（体験・料金）</a></div>","url":"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/"}
+          BLOG_TRIAL_JSON
+          cat > blog-trial.php <<'BLOG_TRIAL_PHP'
+          $d='/home/rakudadou/hope-blog-private/data';
+          $p='/home/rakudadou/www/hope-blog';
+          if(realpath($d)!==$d||realpath($p)!==$p)throw new RuntimeException('Unexpected site root');
+          $hp=$d.'/home-page.php';$fp=$d.'/fragments.json';
+          foreach([$hp,$fp] as $f)if(is_link($f)||!is_file($f))throw new RuntimeException('Unexpected template');
+          $lock=fopen($d.'/write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          $unchanged=['articles.json','config.json'];$site=['index.php','common.php','admin.php','.htaccess','assets/style.css'];
+          $protected=fn()=>array_merge(array_map(fn($f)=>hash_file('sha256',$d.'/'.$f),$unchanged),array_map(fn($f)=>hash_file('sha256',$p.'/'.$f),$site));
+          try{
+            $home=file_get_contents($hp);$raw=file_get_contents($fp);
+            $fr=json_decode($raw,true,512,JSON_THROW_ON_ERROR);
+            $plan=json_decode($rawPlan,true,512,JSON_THROW_ON_ERROR);
+            $old=$plan['old'];$new=$plan['new'];
+            if($rollback!==''){
+              if(!preg_match('/^trial-nav-backup-[A-Za-z0-9]+$/D',$rollback))throw new RuntimeException('Invalid backup');
+              $b=$d.'/'.$rollback;
+              $bh=file_get_contents($b.'/home-page.php');$bf=file_get_contents($b.'/fragments.json');
+              if(!hash_equals(file_get_contents($b.'/published-home.sha'),hash('sha256',$home))||!hash_equals(file_get_contents($b.'/published-fragments.sha'),hash('sha256',$raw)))throw new RuntimeException('Concurrent edit: stop rollback');
+              foreach([[$hp,$bh],[$fp,$bf]] as [$f,$bytes]){
+                $temp=tempnam($d,'trial-restore-');if(!$temp||file_put_contents($temp,$bytes)!==strlen($bytes)||!chmod($temp,0600)||!rename($temp,$f)||file_get_contents($f)!==$bytes)throw new RuntimeException('Restore failed');
+              }
+              echo "PASS blog templates restored\n";
+            }else{
+              if(substr_count($home,$old)!==1||str_contains($home,$new))throw new RuntimeException('Blog home before-image mismatch');
+              $keys=[];foreach($fr as $key=>$value){if(is_string($value)&&substr_count($value,$old)===1)$keys[]=$key;}
+              if(count($keys)!==1)throw new RuntimeException('Shared header not uniquely identified');
+              $h=str_replace($old,$new,$home);$check=$fr;
+              $fr[$keys[0]]=str_replace($old,$new,$fr[$keys[0]]);
+              $encoded=json_encode($fr,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+              $revert=json_decode($encoded,true,512,JSON_THROW_ON_ERROR);$revert[$keys[0]]=str_replace($new,$old,$revert[$keys[0]]);
+              if($revert!==$check||str_replace($new,$old,$h)!==$home)throw new RuntimeException('Unexpected template change');
+              $manifest=hash('sha256',implode("\n",array_map(fn($x)=>hash('sha256',$x),[$home,$raw,$h,$encoded])));
+              echo 'BLOG_TRIAL_MANIFEST='.$manifest.PHP_EOL;
+              $t=tempnam($d,'trial-nav-stage-');$f=tempnam($d,'trial-nav-stage-');
+              if(!$t||!$f)throw new RuntimeException('Stage path unavailable');
+              try{
+                foreach([[$t,$h],[$f,$encoded]] as [$entry,$bytes])if(file_put_contents($entry,$bytes)!==strlen($bytes)||!chmod($entry,0600))throw new RuntimeException('Stage write failed');
+                passthru(escapeshellarg(PHP_BINARY).' -l '.escapeshellarg($t),$rc);if($rc!==0)throw new RuntimeException('Blog home template syntax invalid');
+                if($approval===''){echo "PASS read-only blog preflight; no published change\n";}
+                else{
+                  if(!hash_equals($approval,$manifest))throw new RuntimeException('Templates have changed since preflight');
+                  $bname='trial-nav-backup-'.bin2hex(random_bytes(6));$b=$d.'/'.$bname;
+                  if(!mkdir($b,0700))throw new RuntimeException('Backup directory failed');
+                  $files=['home-page.php'=>$home,'fragments.json'=>$raw,'published-home.sha'=>hash('sha256',$h),'published-fragments.sha'=>hash('sha256',$encoded)];
+                  foreach($files as $name=>$bytes)if(file_put_contents($b.'/'.$name,$bytes)!==strlen($bytes)||!chmod($b.'/'.$name,0600))throw new RuntimeException('Backup write failed');
+                  $baseline=$protected();
+                  try{
+                    if(!rename($t,$hp)||!rename($f,$fp)||file_get_contents($hp)!==$h||file_get_contents($fp)!==$encoded||$baseline!==$protected())throw new RuntimeException('Publish check failed');
+                  }catch(Throwable $e){
+                    foreach([[$hp,$home],[$fp,$raw]] as [$entry,$bytes]){
+                      $restore=tempnam($d,'trial-restore-');if(!$restore||file_put_contents($restore,$bytes)!==strlen($bytes)||!chmod($restore,0600)||!rename($restore,$entry))throw new RuntimeException('Restore failed');
+                    }
+                    throw $e;
+                  }
+                  echo 'BLOG_TRIAL_BACKUP='.$bname.PHP_EOL;
+                  echo "PASS changed only blog home card and shared article header fragment\n";
+                }
+              }finally{if(is_file($t))unlink($t);if(is_file($f))unlink($f);}
+            }
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          BLOG_TRIAL_PHP
+          cat > blog-trial-verify.py <<'BLOG_TRIAL_PY'
+          import json,sys,time
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlsplit
+          p=json.loads(Path('blog-trial.json').read_text())
+          mode=sys.argv[1]
+          urls=['','?all','blog-entry-139.html','blog-entry-125.html','blog-entry-80.html','blog-entry-153.html']
+          old=p['old'].encode();new=p['new'].encode()
+          def get(url):
+              with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=26) as r:
+                  assert r.status==200 and urlsplit(r.url).netloc=='www.rakudadou.jp'
+                  return r.read()
+          if mode=='after':
+              dst=get(p['url'])
+              assert b'id="contact"' in dst and dst.count(b'mailto:info@rakudadou.jp')==2 and b'tel:0836398200' in dst
+          for i,end in enumerate(urls):
+              for n in range(3):
+                  try:
+                      body=get('https://www.rakudadou.jp/hope-blog/'+end)
+                      file=Path(f'blog-trial-expected-{i}.html')
+                      if mode=='before':
+                          assert body.count(old)==1 and new not in body,(end,'current card mismatch')
+                          file.write_bytes(body.replace(old,new))
+                      else:
+                          assert body==file.read_bytes(),(end,'unexpected public content difference')
+                      print('PASS',mode,end or 'BLOG HOME',flush=True);break
+                  except Exception:
+                      if n==2:raise
+                      time.sleep(2)
+          BLOG_TRIAL_PY
+          run_blog() {
+            { printf '%s\n' '<?php' '$rawPlan = <<<'"'"'BLOG_PLAN'"'"; cat blog-trial.json; printf '%s\n' 'BLOG_PLAN;'; printf "\$approval='%s';\n\$rollback='%s';\n" "$1" "$2"; cat blog-trial.php; } | ssh -i ~/.ssh/id_sakura -o BatchMode=yes -o StrictHostKeyChecking=yes "$SAKURA_USER@$SAKURA_HOST" php
+          }
+          python3 blog-trial-verify.py before
+          if [ "$message" = 'Publish verified HOPE blog trial card' ]; then
+             test -n "$BLOG_TRIAL_APPROVAL"
+             run_blog "$BLOG_TRIAL_APPROVAL" '' | tee blog-trial-result
+             if ! python3 blog-trial-verify.py after; then
+                b=$(sed -n 's/^BLOG_TRIAL_BACKUP=//p' blog-trial-result)
+                test -n "$b" && run_blog '' "$b"
+                exit 1
+             fi
+             echo 'PASS public trial CTA and original blog articles/links verified'
+          else
+             test -z "$BLOG_TRIAL_APPROVAL"; run_blog '' ''
+          fi
+          exit 0
+          fi
           ssh -i ~/.ssh/id_sakura -o BatchMode=yes -o StrictHostKeyChecking=yes "$SAKURA_USER@$SAKURA_HOST" 'sh -s' <<'REMOTE'
           set -eu
           D=/home/rakudadou/hope-blog-private/data
@@ -75,6 +195,7 @@ jobs:
           echo 'PASS: article data, config and other site files unchanged.'
           REMOTE
       - name: Verify live official-site link on blog and article
+        if: github.event_name != 'push' || (github.event.head_commit.message != 'Preflight verified HOPE blog trial card' && github.event.head_commit.message != 'Publish verified HOPE blog trial card')
         run: |
           set -eu
           cd /tmp
