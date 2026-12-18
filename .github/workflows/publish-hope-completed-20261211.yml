@@ -215,6 +215,106 @@ jobs:
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
           trial_message=$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")
+          if [ "$GITHUB_EVENT_NAME" = push ] && { [ "$trial_message" = 'Preflight verified HOPE first trial booking routes' ] || [ "$trial_message" = 'Publish verified HOPE first trial booking routes' ]; }; then
+            identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
+            test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
+            APPROVE_TRIAL_SHA=""
+            mkdir -p before candidate mockup
+            connect "tar -cf - -C /home/rakudadou/www/hope-mobile index.html '体験トレーニング/index.html'" | tar -xf - -C before
+            cat > trial-plan.json <<'TRIAL_PLAN'
+          {"home":{"old":"460cb69f972b1b21d85ff6f1060b8f74c1c53dcddb603352add8c39919222836","new":"bf7dd5eb880375470195716998fcedbed27ab551155394d9b6dd3796d5de3662","edits":[["href=\"https://www.rakudadou.jp/hope-mobile/preview-new-20261210-trial.html\">体験トレーニングを予約する →","href=\"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/#contact\">体験の日程を相談する →",3],["href=\"https://www.rakudadou.jp/hope-mobile/preview-new-20261210-trial.html\">体験予約","href=\"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/#contact\">体験のご相談",2],["href=\"https://www.rakudadou.jp/hope-mobile/preview-new-20261210-trial.html\">初回体験のお申し込み →","href=\"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/#contact\">初回体験の日程を相談する →",1],["href=\"https://www.rakudadou.jp/hope-mobile/preview-new-20261210-trial.html\"","href=\"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/\"",3],["<a class=\"book\" href=\"#trial\">体験予約 <span>→</span></a>","<a class=\"book\" href=\"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/#contact\">体験のご相談 <span>→</span></a>",1],["add(a,27,116,92,25,'#trial','体験トレーニングを予約する');","add(a,27,116,92,25,'https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/#contact','体験の日程を相談する');",1],["add(img,181,458,167,36,reserve,'Webで体験を申し込む');","add(img,181,458,167,36,reserve+'#contact','メール・電話で体験の日程を相談する');",1]]},"trial":{"old":"3c92aa4e14a887ffb9b87bb4b33aa118532d6588535f15e5df010c03f34f30f2","new":"63ef759472eaa648087cbc8b8a19bcda81304ddc550f543546a2092027094e07","edits":[["<div class=\"hero-rate\"><span>初回体験</span> <strong>3,000円</strong></div>","<div class=\"hero-rate\"><span>初回パーソナル</span> <strong>3,000円</strong></div>",1],["<p class=\"hero-details\">約60分・完全予約制</p>","<p class=\"hero-details\">約60分・完全予約制</p><p class=\"hope-trial-alt\">加圧だけ試したい方は、初回30分 0円。</p>",1],["<a class=\"hero-contact\" href=\"#contact\">体験のお問い合わせはこちら</a>","<a class=\"hero-contact\" href=\"#contact\">メール・電話で日程を相談する</a>",1],["<section class=\"section contact\" id=\"contact\"><h2>体験のお問い合わせ・ご予約</h2><p>サイズを気にせず着たい服を選ぶためにも、週1回のパーソナルトレーニングから始めてみませんか？</p><p>今すぐお電話を<br><a class=\"phone\" href=\"tel:0836398200\">0836-39-8200</a></p><p>加圧パーソナルエクササイズスタジオHOPE</p><a class=\"cta\" href=\"mailto:info@rakudadou.jp?subject=%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0%E3%81%AE%E3%81%8A%E5%95%8F%E3%81%84%E5%90%88%E3%82%8F%E3%81%9B\">メールで体験を申し込む　›</a><br><a class=\"cta\" href=\"tel:0836398200\">電話で体験を問い合わせる　›</a><p class=\"note\" style=\"margin-top:18px\">メールまたはお電話でお問い合わせいただけます。</p></section>","<section class=\"section contact\" id=\"contact\"><h2>体験の日程を相談する</h2><p>ご希望の体験を選び、メールでお名前と希望日時をお知らせください。どちらを選ぶか迷う方は、お電話でご相談いただけます。</p><div class=\"hope-trial-choices\"><a class=\"cta hope-trial-choice\" href=\"mailto:info@rakudadou.jp?subject=HOPE%20%E4%BD%93%E9%A8%93%E3%81%AE%E6%97%A5%E7%A8%8B%E7%9B%B8%E8%AB%87%EF%BC%88%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E4%BD%93%E9%A8%93%EF%BC%89&amp;body=%E3%81%8A%E5%90%8D%E5%89%8D%EF%BC%9A%0D%0A%E7%AC%AC1%E5%B8%8C%E6%9C%9B%E3%81%AE%E6%97%A5%E6%99%82%EF%BC%9A%0D%0A%E7%AC%AC2%E5%B8%8C%E6%9C%9B%E3%81%AE%E6%97%A5%E6%99%82%EF%BC%9A%0D%0A%E3%81%94%E8%B3%AA%E5%95%8F%E3%81%8C%E3%81%82%E3%82%8C%E3%81%B0%EF%BC%9A\">パーソナル体験をメールで相談（60分 3,000円）</a><a class=\"cta hope-trial-choice\" href=\"mailto:info@rakudadou.jp?subject=HOPE%20%E4%BD%93%E9%A8%93%E3%81%AE%E6%97%A5%E7%A8%8B%E7%9B%B8%E8%AB%87%EF%BC%88%E5%8A%A0%E5%9C%A7%E4%BD%93%E9%A8%93%EF%BC%89&amp;body=%E3%81%8A%E5%90%8D%E5%89%8D%EF%BC%9A%0D%0A%E7%AC%AC1%E5%B8%8C%E6%9C%9B%E3%81%AE%E6%97%A5%E6%99%82%EF%BC%9A%0D%0A%E7%AC%AC2%E5%B8%8C%E6%9C%9B%E3%81%AE%E6%97%A5%E6%99%82%EF%BC%9A%0D%0A%E3%81%94%E8%B3%AA%E5%95%8F%E3%81%8C%E3%81%82%E3%82%8C%E3%81%B0%EF%BC%9A\">加圧体験をメールで相談（30分 0円）</a></div><p><a class=\"cta hope-trial-call\" href=\"tel:0836398200\">電話で相談する：0836-39-8200</a></p><p class=\"note\">メールを開いただけでは予約は確定しません。返信またはお電話で日時をご確認ください。</p></section>",1],["</head>","<style id=\"hope-trial-choices-20261218\">#hope-trial-page .hope-trial-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0}#hope-trial-page .hope-trial-choices .hope-trial-choice,#hope-trial-page .hope-trial-call{display:flex;align-items:center;justify-content:center;min-height:48px;text-align:center;white-space:normal;margin:0;padding:11px 14px;line-height:1.55;overflow-wrap:anywhere}#hope-trial-page .hope-trial-choices .hope-trial-choice:last-child{background:#fff8f1;border:1px solid #9b3038;color:#70262b}#hope-trial-page a:focus-visible{outline:3px solid #302b26;outline-offset:3px}#hope-trial-page .hope-trial-alt{font-size:14px;line-height:1.6;margin:6px 0 12px;color:inherit}@media(max-width:660px){#hope-trial-page .hope-trial-choices{grid-template-columns:1fr}}</style></head>",1]]},"urls":{"trial":"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/","contact":"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/#contact"}}
+          TRIAL_PLAN
+            python3 - <<'PY'
+          import json,hashlib
+          from pathlib import Path
+          p=json.loads(Path('trial-plan.json').read_text())
+          def h(b):return hashlib.sha256(b).hexdigest()
+          rows=[]
+          for key,file in [('home','index.html'),('trial','体験トレーニング/index.html')]:
+              src=Path('before',file).read_bytes()
+              spec=p[key]
+              assert h(src)==spec['old'],(file,'source version changed')
+              new=src
+              for a,b,n in spec['edits']:
+                  old=a.encode(); updated=b.encode()
+                  assert old!=updated and new.count(old)==n,(file,a[:65])
+                  new=new.replace(old,updated)
+              assert h(new)==spec['new'],(file,'candidate hash mismatch')
+              out=Path('candidate',file);out.parent.mkdir(exist_ok=True,parents=True);out.write_bytes(new)
+              rows.append(f'{h(src)} {h(new)} {file}')
+          Path('mockup/trial-manifest.txt').write_text('\n'.join(rows)+'\n')
+          print('PASS source and candidate hashes for two approved HTML files')
+          PY
+            cat > verify-live.py <<'PY'
+          import sys,json
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlsplit,quote,unquote
+          p=json.loads(Path('trial-plan.json').read_text())
+          base='https://www.rakudadou.jp'
+          folder=sys.argv[1]
+          plan=[('index.html',base+'/'),('index.html',base+quote('/宇部市/パーソナルジム/')),('体験トレーニング/index.html',p['urls']['trial'])]
+          uas=['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile/15E148 Safari/604.1','Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0']
+          for f,u in plan:
+              for ua in uas:
+                  with urlopen(Request(u,headers={'User-Agent':ua,'Cache-Control':'no-cache'}),timeout=30) as r:
+                      assert r.status==200 and urlsplit(r.url).netloc=='www.rakudadou.jp',(r.status,r.url)
+                      assert r.read()==Path(folder,f).read_bytes(),(f,'response differs',r.url)
+          print('PASS public home and trial bytes for smartphone and desktop:',folder)
+          PY
+            python3 verify-live.py before
+            manifest_sha="$(sha256sum mockup/trial-manifest.txt | cut -d ' ' -f1)"
+            echo "TRIAL_MANIFEST=$manifest_sha" | tee mockup/trial-digest.txt
+            if [[ "$trial_message" == 'Preflight verified HOPE first trial booking routes' ]]; then
+              test -z "$APPROVE_TRIAL_SHA"
+              echo 'PASS read-only preflight (no write)'
+              exit 0
+            fi
+            test -n "$APPROVE_TRIAL_SHA"; test "$manifest_sha" = "$APPROVE_TRIAL_SHA"
+            stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+            case "$stage" in /home/rakudadou/hope-publish.*) ;; *) exit 1;; esac
+            case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+            tar -cf - candidate -C mockup trial-manifest.txt | connect "tar -xf - -C '$stage'"
+            connect "sh -s -- '$stage' '$APPROVE_TRIAL_SHA'" <<'REMOTE'
+          set -eu
+          T=$1; approval=$2
+          cd /home/rakudadou/www/hope-mobile
+          test ! -L '体験トレーニング'
+          test "$(sha256 -q "$T/trial-manifest.txt")" = "$approval"
+          mkdir -p "$T/backup/体験トレーニング"
+          while read -r OLD NEW F; do
+            case "$F" in index.html|体験トレーニング/index.html) ;; *) exit 1;; esac
+            test -f "$F" && test ! -L "$F"
+            test "$(sha256 -q "$F")" = "$OLD"
+            test "$(sha256 -q "$T/candidate/$F")" = "$NEW"
+            cp -p "$F" "$T/backup/$F"
+          done < "$T/trial-manifest.txt"
+          rollback(){ for F in index.html 体験トレーニング/index.html; do cp -p "$T/backup/$F" "$T/restore.html" && mv -f "$T/restore.html" "$F"; done; }
+          trap 'rollback' EXIT
+          for F in 体験トレーニング/index.html index.html; do
+            chmod 644 "$T/candidate/$F"; mv -f "$T/candidate/$F" "$F"
+          done
+          while read -r OLD NEW F; do test "$(sha256 -q "$F")" = "$NEW"; done < "$T/trial-manifest.txt"
+          trap - EXIT
+          echo 'PASS production files updated; other files untouched'
+          REMOTE
+            if ! python3 verify-live.py candidate; then
+              connect "sh -s -- '$stage'" <<'RESTORE'
+          set -eu
+          T=$1
+          cd /home/rakudadou/www/hope-mobile
+          while read -r OLD NEW F; do
+            case "$F" in index.html|体験トレーニング/index.html) ;; *) exit 1;; esac
+            test "$(sha256 -q "$F")" = "$NEW" && test "$(sha256 -q "$T/backup/$F")" = "$OLD"
+          done < "$T/trial-manifest.txt"
+          for F in index.html 体験トレーニング/index.html; do cp -p "$T/backup/$F" "$T/restore.html"; mv -f "$T/restore.html" "$F"; done
+          echo 'PASS both original pages restored'
+          RESTORE
+              exit 1
+            fi
+            echo 'PASS published only HOPE home and trial routes' | tee mockup/trial-result.txt
+            exit 0
+          fi
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$trial_message" = 'Inspect exact HOPE trial funnel source files read only' ]; then
             connect 'sh -s' <<'TRIAL_READ'
           set -eu
