@@ -218,7 +218,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = push ] && { [ "$trial_message" = 'Preflight verified HOPE first trial booking routes' ] || [ "$trial_message" = 'Publish verified HOPE first trial booking routes' ]; }; then
             identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
             test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
-            APPROVE_TRIAL_SHA=""
+            APPROVE_TRIAL_SHA="54051fa0310fd1a63c98012848beb0be07ce12cbff598ed5819f52be6e4c40ea"
             mkdir -p before candidate mockup
             connect "tar -cf - -C /home/rakudadou/www/hope-mobile index.html '体験トレーニング/index.html' preview-new-20261210-trial.html" | tar -xf - -C before
             cat > trial-plan.json <<'TRIAL_PLAN'
