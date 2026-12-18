@@ -84,11 +84,12 @@ jobs:
               $oldMap=array_column($old,null,'id');
               foreach($target as $id=>$p){
                 $prev=$oldMap[$id]??null;if(!$prev||$prev['title']!==$p['before_title'])throw new RuntimeException('Rollback identity mismatch');
-                $expected=$prev;$expected['description']=$p['description'];if($p['title']!==null)$expected['title']=$p['title'];
+                $expected=$prev;$expected['description']=$p['description'];if(!empty($prev['excerpt']))$expected['excerpt']=$p['description'];if($p['title']!==null)$expected['title']=$p['title'];
                 $current=$rows[$keys[$id]];
-                if($current['title']!==$expected['title']||($current['description']??null)!==$expected['description'])throw new RuntimeException('Concurrent SEO edit; stop rollback');
+                if($current['title']!==$expected['title']||($current['description']??null)!==$expected['description']||($current['excerpt']??null)!==($expected['excerpt']??null))throw new RuntimeException('Concurrent SEO edit; stop rollback');
                 $current['title']=$prev['title'];if(array_key_exists('description',$prev))$current['description']=$prev['description'];else unset($current['description']);
-                $rows[$keys[$id]]=$current;
+                if(array_key_exists('excerpt',$prev))$current['excerpt']=$prev['excerpt'];else unset($current['excerpt']);
+          $rows[$keys[$id]]=$current;
               }
               writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new RuntimeException('Rollback readback failed');
               echo 'PASS rollback of the 38 SEO rows only'.PHP_EOL;
@@ -96,7 +97,7 @@ jobs:
               foreach($target as $id=>$p){
                 $key=$keys[$id];$old=$rows[$key];
                 if($old['title']!==$p['before_title'])throw new RuntimeException('Existing title changed: '.$id);
-                $new=$old;$new['description']=$p['description'];if($p['title']!==null)$new['title']=$p['title'];
+                $new=$old;$new['description']=$p['description'];if(!empty($old['excerpt'])){$new['excerpt']=$p['description'];echo 'ACTIVE_EXCERPT='.$id.PHP_EOL;}if($p['title']!==null)$new['title']=$p['title'];
                 if($new===$old)throw new RuntimeException('No meaningful change: '.$id);
                 $audit[$id]=[$hash($old),$hash($new)];$rows[$key]=$new;
               }
@@ -113,10 +114,11 @@ jobs:
           writej('articles.json',$rows);$check=loadj('articles.json');
           if($check!==$rows)throw new RuntimeException('Readback mismatch');
           foreach($keys as $k){$check[$k]['title']=$before[$k]['title'];if(array_key_exists('description',$before[$k]))$check[$k]['description']=$before[$k]['description'];else unset($check[$k]['description']);}
-          if($check!==$before)throw new RuntimeException('Unexpected change outside title or description');
+          foreach($keys as $k){if(array_key_exists('excerpt',$before[$k]))$check[$k]['excerpt']=$before[$k]['excerpt'];else unset($check[$k]['excerpt']);}
+          if($check!==$before)throw new RuntimeException('Unexpected change outside SEO fields');
                 }catch(Throwable $e){writej('articles.json',$before);throw $e;}
                 echo 'SEO_BACKUP='.basename($backup).PHP_EOL;
-                echo 'PASS stored title/description only for the approved 38 articles'.PHP_EOL;
+                echo 'PASS stored SEO fields only for the approved 38 articles'.PHP_EOL;
               }
             }
           }finally{flock($lock,LOCK_UN);fclose($lock);}
