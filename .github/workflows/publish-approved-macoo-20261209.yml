@@ -1179,6 +1179,154 @@ jobs:
             fi
             exit 0
           fi
+          if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Preflight three unreadable HOPE genmai 153 section images" || "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Publish three visible HOPE genmai 153 section images" ]]; then
+              RICEF_APPROVED=""
+              printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+              ssh-keygen -y -f hope_key >/dev/null
+              ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+              connect() { ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+              base64 -d "$GITHUB_WORKSPACE/hope-blog-media/genmai-20261216-42bffd30/153-legible-sections-20261218.zip.b64" > rice153.zip
+              echo '13436647f89666ccf92590acf4200f511b761ccc988f5a9339510d19b66e2077  rice153.zip' | sha256sum -c -
+              cat > ricef-edits.json <<'RICEF_EDITS'
+          {"3":{"old":"<h2 id=\"genmai04-3\">栄養面で比べるときの注意点</h2>\n<figure style=\"margin:18px auto;max-width:640px\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/genmai11-20261216-e460dd0b/genmai-01-03.png\" alt=\"生米と炊飯済みの比較\" width=\"640\" height=\"220\" loading=\"lazy\" style=\"display:block;width:100%;max-width:640px;height:auto;margin:0 auto\"></figure>","new":"<h2 id=\"genmai04-3\">栄養面で比べるときの注意点</h2>\n<figure style=\"margin:18px auto;max-width:640px\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/genmai153-legible-20261218/153-nutrition.jpg\" alt=\"生の玄米と炊いた玄米を、はかりのそばに並べて比べたイメージ\" width=\"640\" height=\"426\" loading=\"eager\" decoding=\"async\" style=\"display:block;width:100%;max-width:640px;height:auto;margin:0 auto\"></figure>","file":"153-nutrition.jpg","sha":"f0e1a1434e6d2fe79c61ccdd4d6d65848589bfdb46d25530c8f735bd47525ace"},"5":{"old":"<h2 id=\"genmai04-5\">自宅で炊くときの違い</h2>\n<figure style=\"margin:18px auto;max-width:640px\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/genmai11-20261216-e460dd0b/genmai-01-04.png\" alt=\"生米とパックご飯の比較\" width=\"640\" height=\"220\" loading=\"lazy\" style=\"display:block;width:100%;max-width:640px;height:auto;margin:0 auto\"></figure>","new":"<h2 id=\"genmai04-5\">自宅で炊くときの違い</h2>\n<figure style=\"margin:18px auto;max-width:640px\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/genmai153-legible-20261218/153-cooking.jpg\" alt=\"生の玄米、水、計量カップを炊飯器のそばに用意したイメージ\" width=\"640\" height=\"426\" loading=\"eager\" decoding=\"async\" style=\"display:block;width:100%;max-width:640px;height:auto;margin:0 auto\"></figure>","file":"153-cooking.jpg","sha":"d8e5325bb51dddcfe9019debe1305324d0ef19796636ba0039c05e697c8061e0"},"7":{"old":"<h2 id=\"genmai04-7\">自分に合う玄米を選ぶポイント</h2>\n<figure style=\"margin:18px auto;max-width:640px\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/genmai11-20261216-e460dd0b/genmai-01-05.png\" alt=\"食感を重視と手軽さを重視の比較\" width=\"640\" height=\"220\" loading=\"lazy\" style=\"display:block;width:100%;max-width:640px;height:auto;margin:0 auto\"></figure>","new":"<h2 id=\"genmai04-7\">自分に合う玄米を選ぶポイント</h2>\n<figure style=\"margin:18px auto;max-width:640px\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/genmai153-legible-20261218/153-choice.jpg\" alt=\"自宅で炊く生の玄米と、すぐに使える炊飯済みの玄米パックを並べたイメージ\" width=\"640\" height=\"426\" loading=\"eager\" decoding=\"async\" style=\"display:block;width:100%;max-width:640px;height:auto;margin:0 auto\"></figure>","file":"153-choice.jpg","sha":"1d097238a6bccb657129def17290f48a732f1ba6ff3b49a2307717a62daf323f"}}
+          RICEF_EDITS
+              python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import hashlib,json
+          from urllib.request import Request,urlopen
+          url='https://www.rakudadou.jp/hope-blog/blog-entry-153.html'
+          edits=json.loads(Path('ricef-edits.json').read_text())
+          files={z['file']:z['sha'] for z in edits.values()}
+          with ZipFile('rice153.zip') as z:
+              assert len(z.namelist())==len(files)==3 and set(z.namelist())==set(files)
+              for name,h in files.items():
+                  raw=z.read(name)
+                  assert raw[:3]==b'\xff\xd8\xff' and hashlib.sha256(raw).hexdigest()==h
+                  out=Path('rice-assets',name);out.parent.mkdir(exist_ok=True);out.write_bytes(raw)
+          with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=25) as r:
+              assert r.status==200 and r.url==url
+              text=r.read().decode()
+          with open('expected-ricef153.html','w') as out:
+              for e in edits.values():
+                  assert text.count(e['old'])==1 and e['new'] not in text
+                  text=text.replace(e['old'],e['new'])
+              out.write(text)
+          print('PASS three corrupt images precisely located and three replacement photos verified')
+          PY
+              cat > ricef-patch.php <<'RICEF_PHP'
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected data root');
+          $assets='/home/rakudadou/www/hope-blog/assets/hope-blog-images';
+          if(realpath($assets)!==$assets)throw new RuntimeException('Unexpected image root');
+          $dest=$assets.'/genmai153-legible-20261218';
+          $plan=json_decode($rawPlan,true,512,JSON_THROW_ON_ERROR);
+          if(array_keys($plan)!==[3,5,7])throw new RuntimeException('Unexpected H2 scope');
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Cannot lock article store');
+          $h=fn($o)=>hash('sha256',json_encode($o,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
+          $apply=function($b)use($plan){
+            if(!is_string($b)||!str_contains($b,'class="genmai11"')||preg_match_all('~<img\b~i',$b)!==10)throw new RuntimeException('Article baseline images mismatch');
+            $undo=[];
+            foreach($plan as $section=>$x){
+              if(substr_count($b,$x['old'])!==1||str_contains($b,$x['new'])||!str_contains($x['old'],'id="genmai04-'.$section.'"'))throw new RuntimeException('Original heading mismatch '.$section);
+              $b=str_replace($x['old'],$x['new'],$b);$undo[$x['new']]=$x['old'];
+            }
+            if(preg_match_all('~<img\b~i',$b)!==10)throw new RuntimeException('Wrong new image count');
+            return [$b,$undo];
+          };
+          try{
+            $rows=loadj('articles.json');$before=$rows;$keys=[];
+            foreach($rows as $k=>$r)if((int)($r['id']??0)===153)$keys[]=$k;
+            if(count($keys)!==1)throw new RuntimeException('Article 153 is not unique');
+            $key=$keys[0];$row=$rows[$key];
+            if($row['title']!=='玄米と発芽玄米の違い｜味・食感・手軽さで選ぶ方法'||$row['status']!=='public')throw new RuntimeException('Article identity mismatch');
+            if($rollback!==''){
+              if(!preg_match('/^before-genmai153-legible-[A-Za-z0-9]+$/D',$rollback))throw new RuntimeException('Invalid backup id');
+              $old=array_column(json_decode(file_get_contents(DATA.$rollback),true,512,JSON_THROW_ON_ERROR),null,'id')[153]??null;
+              if(!$old||$row['body']!==$apply($old['body'])[0])throw new RuntimeException('Concurrent article edit: do not roll back');
+              $rows[$key]['body']=$old['body'];writej('articles.json',$rows);
+              if(loadj('articles.json')!==$rows)throw new RuntimeException('Restore readback differs');
+              echo 'PASS restored article 153 original body'.PHP_EOL;
+            }else{
+              if(is_link($dest)||file_exists($dest))throw new RuntimeException('Image destination already exists');
+              [$updated,$undo]=$apply($row['body']);
+              if(strtr($updated,$undo)!==$row['body'])throw new RuntimeException('Original content not preserved');
+              $rows[$key]['body']=$updated;
+              $stamp=$h([$h($row),$h($rows[$key]),$plan]);
+              echo 'RICEF_MANIFEST='.$stamp.PHP_EOL;
+              if($approval===''){
+                echo 'PASS read-only article 153 preflight; no writes'.PHP_EOL;
+              }else{
+                if(!hash_equals($approval,$stamp)||!preg_match('~^/home/rakudadou/hope-genmai153-legible\.[A-Za-z0-9]+$~D',$stage))throw new RuntimeException('Approval or upload stage mismatch');
+                $dir=$stage.'/rice-assets';
+                $names=array_column($plan,'file');$actual=array_map('basename',glob($dir.'/*.jpg'));sort($names);sort($actual);
+                if($actual!==$names||is_link($dir)||!is_dir($dir))throw new RuntimeException('Asset manifest mismatch');
+                foreach($plan as $x){
+                  $f=$dir.'/'.$x['file'];$im=getimagesize($f);
+                  if(!$im||is_link($f)||$im[0]!==640||$im[1]!==426||$im['mime']!=='image/jpeg'||!hash_equals($x['sha'],hash_file('sha256',$f))||!chmod($f,0644))throw new RuntimeException('Asset validation failed');
+                }
+                $backup=tempnam(DATA,'before-genmai153-legible-');
+                if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new RuntimeException('Backup unavailable');
+                if(!chmod($dir,0755)||!rename($dir,$dest))throw new RuntimeException('Asset installation failed');
+                try{
+                  writej('articles.json',$rows);$check=loadj('articles.json');
+                  if($check!==$rows)throw new RuntimeException('Published article differs');
+                  $check[$key]['body']=$before[$key]['body'];
+                  if($check!==$before)throw new RuntimeException('Unexpected non-image change');
+                }catch(Throwable $e){writej('articles.json',$before);rename($dest,$dir);throw $e;}
+                echo 'RICEF_BACKUP='.basename($backup).PHP_EOL;
+                echo 'PASS stored exactly three image replacements on article 153 only'.PHP_EOL;
+              }
+            }
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          RICEF_PHP
+              run_ricef() {
+                { printf '%s\n' '<?php' '$rawPlan = <<<'"'RICEF_PLAN'"; cat ricef-edits.json; printf '\n%s\n' 'RICEF_PLAN;'; printf "\$approval='%s';\n\$stage='%s';\n\$rollback='%s';\n" "$1" "$2" "$3"; cat ricef-patch.php; } | connect php
+              }
+              if [[ -z "$RICEF_APPROVED" ]]; then
+                run_ricef '' '' ''
+                exit 0
+              fi
+              stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-genmai153-legible.XXXXXXXX')
+              [[ "$stage" =~ ^/home/rakudadou/hope-genmai153-legible\.[a-zA-Z0-9]+$ ]]
+              tar -cf - rice-assets | connect "tar -xf - -C '$stage'"
+              run_ricef "$RICEF_APPROVED" "$stage" '' | tee ricef-result
+              if ! python3 - <<'PY'
+          import re,hashlib,json,time
+          from urllib.request import Request,urlopen
+          from pathlib import Path
+          url='https://www.rakudadou.jp/hope-blog/blog-entry-153.html'
+          p=json.loads(Path('ricef-edits.json').read_text())
+          def get(u):
+              for i in range(3):
+                  try:
+                      with urlopen(Request(u,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=25) as r:
+                          assert r.status==200 and r.url==u
+                          return r.read(),r.headers.get_content_type()
+                  except Exception:
+                      if i==2:raise
+                      time.sleep(2)
+          raw,_=get(url)
+          assert raw==Path('expected-ricef153.html').read_bytes(),'Public HTML differs outside verified patch'
+          body=raw.decode().split('<div class="genmai11">',1)[1].split('<div class="blog_entry_more">',1)[0]
+          images=re.findall(r'<img src="([^"]+)"',body)
+          assert len(images)==10
+          for u in images:
+              data,typ=get(u)
+              assert typ in ('image/jpeg','image/png') and len(data)>500
+              name=u.rsplit('/',1)[1]
+              expected={v['file']:v['sha'] for v in p.values()}.get(name)
+              if expected:assert hashlib.sha256(data).hexdigest()==expected
+          print('PASS exact public article and all ten image URLs')
+          PY
+              then
+                backup=$(sed -n 's/^RICEF_BACKUP=//p' ricef-result)
+                [[ -n "$backup" ]] && run_ricef '' '' "$backup"
+                exit 1
+              fi
+              exit 0
+          fi
           if [[ "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Preflight five missing HOPE genmai 153 section images" || "$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s)" == "Publish five verified HOPE genmai 153 section images" ]]; then
               RICE_APPROVED="846fea5e2aa481350a4c18bbfb2af6b7ac3e12db90fb122a0ba5849fa5e00be7"
               printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
