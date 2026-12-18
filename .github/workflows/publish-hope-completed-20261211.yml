@@ -215,6 +215,25 @@ jobs:
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
           trial_message=$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$trial_message" = 'Inspect exact HOPE trial funnel source files read only' ]; then
+            connect 'sh -s' <<'TRIAL_READ'
+          set -eu
+          cd /home/rakudadou/www
+          for f in hope-mobile/index.html hope-mobile/体験トレーニング/index.html hope-blog/index.php hope-blog/common.php; do
+            test -f "$f" && test ! -L "$f"
+            printf '%s ' "$f"; sha256 -q "$f"
+          done
+          for f in hope-blog/*.php hope-blog/*.html hope-blog/.htaccess; do
+            test -f "$f" || continue
+            if grep -q 'hope-official-site-route' "$f"; then
+              printf 'TRIAL_CARD_FILE %s\n' "$f"
+              grep -n 'hope-official-site-route' "$f" | cut -c1-950
+              printf 'TRIAL_CARD_SHA '; sha256 -q "$f"
+            fi
+          done
+          TRIAL_READ
+            exit 0
+          fi
           if [ "$GITHUB_EVENT_NAME" = push ] && { [ "$trial_message" = 'Preflight only HOPE featured LPN article 18' ] || [ "$trial_message" = 'Publish verified HOPE featured LPN article 18' ]; }; then
           identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
           test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
