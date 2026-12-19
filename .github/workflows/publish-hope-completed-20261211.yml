@@ -452,6 +452,135 @@ jobs:
             echo 'PASS published and verified approved PC-only HOPE trial testimonials'
             exit 0
           fi
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$trial_message" = 'Publish verified HOPE mobile consultation and testimonials' ]; then
+            identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
+            test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
+            test "$GITHUB_REF" = refs/heads/main
+            connect 'cat /home/rakudadou/www/hope-mobile/index.html' > mobile-voices-before.html
+            python3 - <<'PATCH_HOPE'
+          from pathlib import Path
+          import hashlib,re
+          old=Path('mobile-voices-before.html').read_bytes()
+          assert hashlib.sha256(old).hexdigest()=='468bf4fbbdc0d494769f2bf48987e0988535e9aa55d7e5bf4ead3897de883637','Homepage changed after source inspection'
+          cut=old.index(b'<template id="hope-v10">')
+          mobile,desktop=old[:cut],old[cut:]
+          anchor='<section><small>OUR APPROACH</small><h2>HOPEの3つの特徴</h2>'.encode()
+          concerns='<section><small>YOUR FUTURE</small><h2>こんなお悩みはありませんか？</h2>'.encode()
+          assert mobile.count(anchor)==mobile.count(concerns)==1
+          at=mobile.index(anchor)
+          assert mobile.index(concerns)<at and mobile[at-10:at]==b'</section>'
+          def section(id):
+              tag=b'<section id="'+id+b'"'
+              assert desktop.count(tag)==1 and tag not in mobile
+              j=desktop.index(tag)
+              return desktop[j:desktop.index(b'</section>',j)+10]
+          photo=section(b'hope-first-visit-photo')
+          voices=section(b'hope-trial-voices')
+          assert photo.count(b'grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)')==1
+          photo=photo.replace(b'grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)',b'grid-template-columns:minmax(0,1fr)').replace(b'padding:clamp(36px,4.5cqw,76px) 8.33%',b'padding:24px 16px').replace(b'gap:clamp(24px,4cqw,68px)',b'gap:16px')
+          assert photo.count(b'data:image/webp;base64,')==1
+          assert voices.count(b'<blockquote>')==3 and voices.count(b'</style>')==1 and b'<img' not in voices
+          # The original PC template and its design remain byte-for-byte unchanged.
+          css=b'#hope-trial-voices{padding:28px 16px 32px}#hope-trial-voices .heading{position:static;z-index:auto;background:none;border:0;box-shadow:none;display:block;padding:0;margin:0 auto 20px}#hope-trial-voices .lead{font-size:14px}#hope-trial-voices .cards{grid-template-columns:minmax(0,1fr);gap:12px}#hope-trial-voices article{padding:16px 17px 18px}#hope-trial-voices h3{margin-bottom:6px}#hope-trial-voices blockquote{font-size:15px}#hope-trial-voices .note{text-align:left}#hope-trial-voices .next a{width:100%;max-width:320px;min-height:44px;line-height:1.6;padding:12px 10px}' 
+          voices=voices.replace(b'</style>',css+b'</style>',1)
+          panel=photo+voices
+          new=mobile[:at]+panel+mobile[at:]+desktop
+          assert new[:at]+new[at+len(panel):]==old
+          Path('mobile-voices-after.html').write_bytes(new)
+          PATCH_HOPE
+            python3 -m pip install --quiet playwright
+            cat > mobile-voices-check.py <<'CHECK_HOPE'
+          from pathlib import Path
+          from urllib.parse import quote
+          from urllib.request import Request,urlopen
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          before=Path('mobile-voices-before.html').read_bytes()
+          after=Path('mobile-voices-after.html').read_bytes()
+          base='https://www.rakudadou.jp/'
+          targets=(base,base+quote('宇部市/パーソナルジム/'))
+          expected=after if live else before
+          for url in targets:
+              with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=25) as r:
+                  assert r.status==200 and r.read()==expected, ('unexpected live home bytes',url,live)
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+              for w in (320,390,430,768,1440):
+                  mobile=w<901
+                  ua='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0'
+                  context=browser.new_context(viewport={'width':w,'height':900}, user_agent=ua,is_mobile=mobile,has_touch=mobile)
+                  for phase in ('before','after'):
+                      page=context.new_page()
+                      if phase=='before' or not live:
+                          source=before if phase=='before' else after
+                          page.route(targets[1],lambda route:route.fulfill(body=source,content_type='text/html; charset=utf-8'))
+                      assert page.goto(targets[1],wait_until='domcontentloaded',timeout=35000).status==200
+                      assert page.evaluate('document.documentElement.scrollWidth')<=w+1,(phase,w,'overflow')
+                      expected_count=int(not mobile or phase=='after')
+                      assert page.locator('#hope-first-visit-photo').count()==expected_count,(phase,w,'photo')
+                      assert page.locator('#hope-trial-voices').count()==expected_count,(phase,w,'voices')
+                      if expected_count:
+                          photo=page.locator('#hope-first-visit-photo')
+                          block=page.locator('#hope-trial-voices')
+                          photo.scroll_into_view_if_needed()
+                          page.wait_for_function("document.querySelector('#hope-first-visit-photo img').naturalWidth===1100")
+                          assert block.evaluate("e=>e.previousElementSibling.id==='hope-first-visit-photo'")
+                          if mobile:
+                              assert photo.evaluate("e=>e.previousElementSibling.querySelector('.concerns')!==null")
+                              assert block.evaluate("e=>e.nextElementSibling.querySelector('h2').textContent==='HOPEの3つの特徴'")
+                              assert block.evaluate("e=>getComputedStyle(e.querySelector('.cards')).gridTemplateColumns.trim().split(/\\s+/).length===1")
+                          else:
+                              assert block.evaluate("e=>e.nextElementSibling.matches('.new-pillars')")
+                          block.scroll_into_view_if_needed()
+                          assert block.get_by_role('heading',name='体験されたお客様の声').is_visible()
+                          assert block.locator('blockquote:visible').count()==3
+                          assert block.get_by_role('link',name='体験トレーニングの内容を見る').get_attribute('href')==base+'taiken.htm'
+                          assert block.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+                      page.close()
+                  context.close()
+                  print('PASS HOPE mobile layout and unchanged desktop',w,'live' if live else 'preflight',flush=True)
+              browser.close()
+          CHECK_HOPE
+            python3 mobile-voices-check.py
+            stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+            case "$stage" in /home/rakudadou/hope-publish.*) ;; *) exit 1;; esac
+            case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+            candidate_sha=$(sha256sum mobile-voices-after.html | cut -d ' ' -f 1)
+            [[ "$candidate_sha" =~ ^[a-f0-9]{64}$ ]]
+            tar -cf - mobile-voices-after.html | connect "tar -xf - -C '$stage'"
+            connect "sh -s -- '$stage' '$candidate_sha'" <<'MOBILE_VOICES_DEPLOY'
+          set -eu
+          stage=$1
+          candidate_sha=$2
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = 468bf4fbbdc0d494769f2bf48987e0988535e9aa55d7e5bf4ead3897de883637
+          test "$(sha256 -q "$stage/mobile-voices-after.html")" = "$candidate_sha"
+          cp -p index.html "$stage/index.html.backup"
+          chmod 644 "$stage/mobile-voices-after.html"
+          trap 'cp -p "$stage/index.html.backup" "$stage/index.restore"; mv -f "$stage/index.restore" index.html' EXIT
+          mv -f "$stage/mobile-voices-after.html" index.html
+          test "$(sha256 -q index.html)" = "$candidate_sha"
+          trap - EXIT
+          MOBILE_VOICES_DEPLOY
+            if ! python3 mobile-voices-check.py --live; then
+              connect "sh -s -- '$stage' '$candidate_sha'" <<'MOBILE_VOICES_ROLLBACK'
+          set -eu
+          stage=$1
+          candidate_sha=$2
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$candidate_sha"
+          test "$(sha256 -q "$stage/index.html.backup")" = 468bf4fbbdc0d494769f2bf48987e0988535e9aa55d7e5bf4ead3897de883637
+          cp -p "$stage/index.html.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          test "$(sha256 -q index.html)" = 468bf4fbbdc0d494769f2bf48987e0988535e9aa55d7e5bf4ead3897de883637
+          MOBILE_VOICES_ROLLBACK
+              exit 1
+            fi
+            echo 'PASS published and verified HOPE mobile consultation photo and three testimonials'
+            exit 0
+          fi
           if [ "$GITHUB_EVENT_NAME" = push ] && { [ "$trial_message" = 'Preflight verified HOPE first trial booking routes' ] || [ "$trial_message" = 'Publish verified HOPE first trial booking routes' ]; }; then
             identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
             test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
@@ -1479,7 +1608,7 @@ jobs:
           fi
           echo 'PASS PC and smartphone public responses match all approved page files'
       - name: Save mockup files only
-        if: github.event_name == 'push' && github.event.head_commit.message != 'Publish verified HOPE desktop trial testimonials'
+        if: github.event_name == 'push' && github.event.head_commit.message != 'Publish verified HOPE desktop trial testimonials' && github.event.head_commit.message != 'Publish verified HOPE mobile consultation and testimonials'
         uses: actions/upload-artifact@v4
         with:
           name: hope-pc-top-mockup
