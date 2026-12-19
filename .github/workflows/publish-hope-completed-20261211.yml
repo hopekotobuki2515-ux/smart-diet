@@ -215,6 +215,108 @@ jobs:
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() { ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
           trial_message=$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$trial_message" = 'Publish verified HOPE desktop first visit photo' ]; then
+            identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
+            test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
+            test "$GITHUB_REF" = refs/heads/main
+            connect 'cat /home/rakudadou/www/hope-mobile/index.html' > first-visit-before.html
+            cp "$GITHUB_WORKSPACE/.github/hope/first-visit-photo-20261219.html" first-visit-panel.html
+            python3 - <<'PATCH_HOPE'
+          from pathlib import Path
+          import hashlib, re, base64
+          old=Path('first-visit-before.html').read_bytes()
+          panel=Path('first-visit-panel.html').read_bytes()
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          assert sha(old)=='33becfb93f500de106b677b472cd400e954c97ed4f8f7402e13c1e6f1b0f9113', 'Homepage changed since preparing the approved preview'
+          match=re.fullmatch(rb'<section id="hope-first-visit-photo" [^>]*>.*</section>', panel, re.S)
+          assert match and b'<script' not in panel and b'<a ' not in panel
+          data=re.search(rb'src="data:image/webp;base64,([^"]+)"', panel)
+          assert data and base64.b64decode(data[1],validate=True)[:4]==b'RIFF'
+          anchor=b'<section class="new-pillars">'
+          assert old.count(anchor)==1 and panel not in old
+          start=old.index(b'<template id="hope-v10">')
+          assert start<old.index(anchor)<old.index(b'</template>',start)
+          new=old.replace(anchor,panel+anchor,1)
+          assert new.replace(panel,b'',1)==old and sha(new)=='0104c75b3a000713feadbcceefd425dcc83dcd1678cad1a17ea1c1c3398332a7'
+          Path('first-visit-after.html').write_bytes(new)
+          PATCH_HOPE
+            python3 -m pip install --quiet playwright
+            cat > first-visit-check.py <<'CHECK_HOPE'
+          from pathlib import Path
+          from urllib.parse import quote
+          from urllib.request import Request,urlopen
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          before=Path('first-visit-before.html').read_bytes()
+          after=Path('first-visit-after.html').read_bytes()
+          base='https://www.rakudadou.jp/'
+          targets=(base,base+quote('宇部市/パーソナルジム/'))
+          expected=after if live else before
+          for url in targets:
+              with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=25) as r:
+                  assert r.status==200 and r.read()==expected, ('unexpected live home bytes',url,live)
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+              for w in (390,1024,1440):
+                  mobile=w==390
+                  ua='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0'
+                  context=browser.new_context(viewport={'width':w,'height':900}, user_agent=ua,is_mobile=mobile,has_touch=mobile)
+                  for phase in ('before','after'):
+                      page=context.new_page()
+                      if phase=='before' or not live:
+                          source=before if phase=='before' else after
+                          page.route(targets[1],lambda route:route.fulfill(body=source,content_type='text/html; charset=utf-8'))
+                      assert page.goto(targets[1],wait_until='domcontentloaded',timeout=35000).status==200
+                      assert page.evaluate('document.documentElement.scrollWidth')<=w+1,(phase,w,'overflow')
+                      assert page.locator('#hope-first-visit-photo').count()==int(not mobile and phase=='after'),(phase,w)
+                      if not mobile and phase=='after':
+                          block=page.locator('#hope-first-visit-photo')
+                          assert block.evaluate("e=>e.previousElementSibling.matches('img.mock')&&e.nextElementSibling.matches('.new-pillars')")
+                          block.scroll_into_view_if_needed()
+                          page.wait_for_function("document.querySelector('.hope-consultation-photo').naturalWidth===1100")
+                          assert block.get_by_role('heading',name='初回は、お話から。').is_visible()
+                          assert block.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+                      page.close()
+                  context.close()
+                  print('PASS photo renders correctly and stays desktop-only',w,'live' if live else 'preflight',flush=True)
+              browser.close()
+          CHECK_HOPE
+            python3 first-visit-check.py
+            stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+            case "$stage" in /home/rakudadou/hope-publish.*) ;; *) exit 1;; esac
+            case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+            tar -cf - first-visit-after.html | connect "tar -xf - -C '$stage'"
+            connect "sh -s -- '$stage'" <<'FIRST_VISIT_DEPLOY'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = 33becfb93f500de106b677b472cd400e954c97ed4f8f7402e13c1e6f1b0f9113
+          test "$(sha256 -q "$stage/first-visit-after.html")" = 0104c75b3a000713feadbcceefd425dcc83dcd1678cad1a17ea1c1c3398332a7
+          cp -p index.html "$stage/index.html.backup"
+          chmod 644 "$stage/first-visit-after.html"
+          trap 'cp -p "$stage/index.html.backup" "$stage/index.restore"; mv -f "$stage/index.restore" index.html' EXIT
+          mv -f "$stage/first-visit-after.html" index.html
+          test "$(sha256 -q index.html)" = 0104c75b3a000713feadbcceefd425dcc83dcd1678cad1a17ea1c1c3398332a7
+          trap - EXIT
+          FIRST_VISIT_DEPLOY
+            if ! python3 first-visit-check.py --live; then
+              connect "sh -s -- '$stage'" <<'FIRST_VISIT_ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = 0104c75b3a000713feadbcceefd425dcc83dcd1678cad1a17ea1c1c3398332a7
+          test "$(sha256 -q "$stage/index.html.backup")" = 33becfb93f500de106b677b472cd400e954c97ed4f8f7402e13c1e6f1b0f9113
+          cp -p "$stage/index.html.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          test "$(sha256 -q index.html)" = 33becfb93f500de106b677b472cd400e954c97ed4f8f7402e13c1e6f1b0f9113
+          FIRST_VISIT_ROLLBACK
+              exit 1
+            fi
+            echo 'PASS published and verified approved PC-only HOPE first visit photo'
+            exit 0
+          fi
           if [ "$GITHUB_EVENT_NAME" = push ] && { [ "$trial_message" = 'Preflight verified HOPE first trial booking routes' ] || [ "$trial_message" = 'Publish verified HOPE first trial booking routes' ]; }; then
             identity_reply=$(curl --fail --silent --show-error --max-time 15 --get --data-urlencode 'audience=urn:rakudadou:hope:identity-probe' -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)' | connect 'php /home/rakudadou/.hope-workflow-probe/verify.php')
             test "$identity_reply" = 'IDENTITY VERIFIED (read only)'
