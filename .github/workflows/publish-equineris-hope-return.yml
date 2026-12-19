@@ -1,0 +1,119 @@
+name: Publish EQUINERIS return link to HOPE
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-equineris-hope-return.yml']
+permissions:
+  contents: read
+concurrency:
+  group: deploy-equineris-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Publish EQUINERIS return link to HOPE homepage'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+      SAKURA_USER: ${{ vars.SAKURA_USER }}
+      PUBLIC: https://rakudadou.sakura.ne.jp/smart-diet/equineris/
+    steps:
+      - name: Stage only the return link on the currently published welcome page
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > sakura-key
+          ssh-keygen -y -f sakura-key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > sakura-hosts
+          connect() { ssh -i "$PWD/sakura-key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$PWD/sakura-hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/smart-diet/equineris/index.html' > original.html
+          curl -fsS --max-time 25 "${PUBLIC}?v=$GITHUB_SHA" -o current.html
+          cmp original.html current.html
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          src=Path('original.html').read_bytes()
+          text=src.decode('utf-8')
+          assert '<title>' in text and 'EQUINERIS' in text and 'recordOnlyLink' in text
+          assert 'id="hopeHomeReturn"' not in text
+          markers=list(re.finditer(r'<div\s+class="actions"(?:\s[^>]*)?>',text))
+          assert len(markers)==1 and text.count('</style>')>=1
+          pos=markers[0].end()
+          link='\n        <a id="hopeHomeReturn" href="https://www.rakudadou.jp/"><span aria-hidden="true">←</span> HOPEホームページへ戻る</a>'
+          css='\n    #hopeHomeReturn{display:flex;align-items:center;justify-content:center;gap:6px;width:fit-content;max-width:100%;min-height:44px;margin:0 auto 4px;padding:3px 10px;color:#254d44;font-size:13px;font-weight:700;text-decoration:underline;text-underline-offset:3px;line-height:1.35;white-space:normal} #hopeHomeReturn:hover{color:#183e38} @media(max-height:700px){.welcome{overflow-y:auto}}\n'
+          # Keep the main program and recording controls first by placing this link after the existing actions.
+          stop=text.index('</div>',pos)
+          actions=text[pos:stop]
+          assert '<div' not in actions and 'recordOnlyLink' in actions
+          out=(text[:stop]+link+'\n      '+text[stop:]).replace('</style>',css+'</style>',1)
+          assert out.replace(css,'',1).replace(link+'\n      ','',1)==text
+          Path('candidate.html').write_bytes(out.encode('utf-8'))
+          PY
+          python3 -m pip install --quiet playwright
+          cat > verify.py <<'PY'
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          from playwright.sync_api import sync_playwright
+          import os,sys
+          live='live' in sys.argv
+          url=os.environ['PUBLIC']+'?v='+os.environ['GITHUB_SHA']
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+              for w,h in ((375,667),(390,844),(1366,900)):
+                  mobile=w<600
+                  ua='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0'
+                  ctx=browser.new_context(viewport={'width':w,'height':h},is_mobile=mobile,has_touch=mobile,user_agent=ua,service_workers='block')
+                  if not live:
+                      ctx.route(url,lambda r:r.fulfill(status=200,content_type='text/html; charset=utf-8',body=Path('candidate.html').read_bytes()))
+                  page=ctx.new_page()
+                  assert page.goto(url,wait_until='domcontentloaded').status==200
+                  assert page.locator('#recordOnlyLink').is_visible()
+                  link=page.get_by_role('link',name='HOPEホームページへ戻る')
+                  assert link.get_attribute('href')=='https://www.rakudadou.jp/'
+                  assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+                  link.scroll_into_view_if_needed()
+                  assert link.bounding_box()['height']>=44
+                  with page.expect_navigation(wait_until='domcontentloaded',timeout=25000) as nav:
+                      link.click()
+                  assert nav.value and nav.value.status==200
+                  assert urlsplit(page.url).hostname=='www.rakudadou.jp' and 'HOPE' in page.title().upper(),(page.url,page.title())
+                  print('PASS actual click reached HOPE',w,h,'live' if live else 'staged',flush=True)
+                  ctx.close()
+              browser.close()
+          PY
+          python3 verify.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/equineris-home-link.XXXXXXXX')
+          case "$stage" in /home/rakudadou/equineris-home-link.*) ;; *) exit 1;; esac
+          case "$stage" in *[!a-zA-Z0-9_./-]*) exit 1;; esac
+          tar -cf - original.html candidate.html | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'DEPLOY'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/smart-diet/equineris
+          test -f index.html && test ! -L index.html
+          cmp index.html "$stage/original.html"
+          cp -p index.html "$stage/index.html.backup"
+          cp "$stage/candidate.html" "$stage/publish.html"
+          chmod 644 "$stage/publish.html"
+          trap 'cp -p "$stage/index.html.backup" "$stage/restore.html"; mv -f "$stage/restore.html" index.html' EXIT
+          mv -f "$stage/publish.html" index.html
+          cmp index.html "$stage/candidate.html"
+          trap - EXIT
+          DEPLOY
+          if ! (curl -fsS --max-time 25 "${PUBLIC}?v=$GITHUB_SHA&live=1" -o live.html && cmp candidate.html live.html && python3 verify.py live); then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/smart-diet/equineris
+          cmp index.html "$stage/candidate.html"
+          cp -p "$stage/index.html.backup" "$stage/restore.html"
+          mv -f "$stage/restore.html" index.html
+          cmp index.html "$stage/original.html"
+          ROLLBACK
+            exit 1
+          fi
+          echo 'PASS EQUINERIS index only; return link published and verified'
