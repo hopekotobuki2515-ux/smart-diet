@@ -1,0 +1,76 @@
+name: Preserve shoe guide parent URL
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fix-hope-shoe-guide-parent-url.yml']
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Preserve the FC2 parent URL in HOPE shoe guide'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Correct only the child article return link
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $lock=fopen(DATA.'write.lock','c');
+          if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+            $rows=loadj('articles.json');$before=$rows;
+            $indices=[];
+            foreach($rows as $i=>$row)if((int)$row['id']===164 && ($row['status']??'')==='public' && str_contains($row['body']??'','id="hope-shoe-fit-112"'))$indices[]=$i;
+            if(count($indices)!==1)throw new RuntimeException('Wrong article');
+            $i=$indices[0];
+            $pattern='href="https://hope-fitness.jp/blog-entry-112.html" id="shoe-fit-go-to-fc2-112"';
+            $replacement='href="https://hope&#45;fitness.jp/blog-entry-112.html" id="shoe-fit-go-to-fc2-112"';
+            if(substr_count($rows[$i]['body'],$pattern)!==1)throw new RuntimeException('Unexpected link');
+            $rows[$i]['body']=str_replace($pattern,$replacement,$rows[$i]['body']);
+            $backup=tempnam(DATA,'before-shoe-fit-return-');
+            if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new RuntimeException('Backup failed');
+            try{writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new RuntimeException('Readback mismatch');}
+            catch(Throwable $e){writej('articles.json',$before);throw $e;}
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          PHP
+          python3 -m pip install --disable-pip-version-check requests beautifulsoup4 playwright
+          python3 - <<'PY'
+          import requests
+          from bs4 import BeautifulSoup
+          from playwright.sync_api import sync_playwright
+          u='https://www.rakudadou.jp/hope-blog/blog-entry-164.html'
+          r=requests.get(u,timeout=25);r.raise_for_status()
+          area=BeautifulSoup(r.content,'html.parser').select_one('#hope-shoe-fit-112')
+          expected='https://hope-fitness.jp/blog-entry-112.html'
+          assert area.select_one('#shoe-fit-go-to-fc2-112')['href']==expected,area.select_one('#shoe-fit-go-to-fc2-112')['href']
+          assert len(area.select('a[data-amazon-link]'))==2
+          with sync_playwright() as w:
+           b=w.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for width in (390,1366):
+            pg=b.new_page(viewport={'width':width,'height':850})
+            assert pg.goto(u,wait_until='domcontentloaded',timeout=35000).status==200
+            a=pg.locator('#hope-shoe-fit-112')
+            assert a.is_visible() and a.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+            assert a.locator('img').evaluate_all('imgs=>Promise.all(imgs.map(i=>i.decode())).then(()=>imgs.every(i=>i.naturalWidth>0))')
+            assert pg.locator('#shoe-fit-go-to-fc2-112').get_attribute('href')==expected
+            pg.close()
+            print('PASS live article layout, pictures and both links',width,flush=True)
+           b.close()
+          PY
