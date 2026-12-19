@@ -1,0 +1,112 @@
+name: Publish HOPE shoe fit guide
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-shoe-fit-guide.yml']
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Publish HOPE shoe fit guide linked to FC2 article 112'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify and publish one related article
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          python3 -m pip install --disable-pip-version-check requests beautifulsoup4 playwright
+          cat > row.json <<'HOPE_ROW'
+          {"title":"ランニングシューズの横幅がきついときは？ サイズを上げる前に試したい3つのこと","body":"<article id=\"hope-shoe-fit-112\" style=\"max-width:100%;min-width:0;overflow-wrap:break-word;\"><p>つま先は当たらないのに、小指の横だけがきつい。ひとつ上のサイズにすると今度はかかとが浮く。最初のランニングシューズを選ぶとき、こんなふうに迷ったら、サイズの数字より先に、どこが当たるかを確かめてみてください。</p><p>つま先が前に当たるなら長さを、小指や親指の付け根だけが押されるなら横幅や靴の形を、かかとだけが大きく浮くならかかとの収まりを見直します。足の長さと、必要な横のゆとりは別です。</p><section style=\"margin-block:1.7rem\"><h2 style=\"line-height:1.45\">1．いつも走る靴下で、両足を履いて立つ</h2><figure style=\"margin:14px auto;max-width:640px\"><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22640%22%20height%3D%22426%22%20viewBox%3D%220%200%20640%20426%22%3E%3Crect%20width%3D%22640%22%20height%3D%22426%22%20rx%3D%2224%22%20fill%3D%22%23fff3e4%22%2F%3E%3Cpath%20d%3D%22M0%2081h640%22%20stroke%3D%22%23f39a32%22%20stroke-width%3D%226%22%2F%3E%3Cg%20font-family%3D%22sans-serif%22%20text-anchor%3D%22middle%22%20fill%3D%22%234a281b%22%3E%3Ctext%20x%3D%22320%22%20y%3D%2256%22%20font-size%3D%2234%22%20font-weight%3D%22700%22%3E%E7%AB%8B%E3%81%A3%E3%81%A6%E4%B8%A1%E8%B6%B3%E3%82%92%E7%A2%BA%E8%AA%8D%3C%2Ftext%3E%3Crect%20x%3D%2250%22%20y%3D%22121%22%20width%3D%22540%22%20height%3D%22104%22%20rx%3D%2216%22%20fill%3D%22%23fff%22%2F%3E%3Crect%20x%3D%2250%22%20y%3D%22249%22%20width%3D%22540%22%20height%3D%22104%22%20rx%3D%2216%22%20fill%3D%22%23fff%22%2F%3E%3Ctext%20x%3D%22320%22%20y%3D%22182%22%20font-size%3D%2231%22%3E%E6%8C%87%E5%85%88%E3%81%8C%E5%BD%93%E3%81%9F%E3%82%89%E3%81%AA%E3%81%84%3C%2Ftext%3E%3Ctext%20x%3D%22320%22%20y%3D%22310%22%20font-size%3D%2231%22%3E%E6%A8%AA%E3%81%8C%E6%8A%BC%E3%81%95%E3%82%8C%E3%81%AA%E3%81%84%3C%2Ftext%3E%3C%2Fg%3E%3C%2Fsvg%3E\" alt=\"立って両足を確認。指先が当たらない。横が押されない\" width=\"640\" height=\"426\" referrerpolicy=\"no-referrer\" style=\"display:block;width:100%;height:auto;object-fit:contain;border-radius:10px\"></figure><div aria-hidden=\"true\" style=\"height:3px;background:#f39a32;margin:0 0 1rem\"></div><p>お店では、実際に走るときに使う靴下で両足を試しましょう。かかとを靴の後ろに収め、靴ひもを締めて立ちます。座って履いたときは問題がなくても、立って体重をかけると当たり方が変わることがあります。左右で違うなら、きつい方を基準に、もう片方がゆるすぎないかも確認します。</p><p>いちばん長い指の前に少し余裕があり、指が動かせるかを確認します。<a href=\"https://www.asics.com/jp/ja-jp/blog/article/how-to-choose-running-shoes\" >アシックスの試着ガイド</a>では、つま先の余裕は約1cmが目安。普段のスニーカーより必ず1cm大きいサイズを買う、という意味ではありません。</p></section><section style=\"margin-block:1.7rem\"><h2 style=\"line-height:1.45\">2．横だけきついなら、同じ長さで幅違いを履き比べる</h2><figure style=\"margin:14px auto;max-width:640px\"><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22640%22%20height%3D%22426%22%20viewBox%3D%220%200%20640%20426%22%3E%3Crect%20width%3D%22640%22%20height%3D%22426%22%20rx%3D%2224%22%20fill%3D%22%23fff3e4%22%2F%3E%3Cpath%20d%3D%22M0%2081h640%22%20stroke%3D%22%23f39a32%22%20stroke-width%3D%226%22%2F%3E%3Cg%20font-family%3D%22sans-serif%22%20text-anchor%3D%22middle%22%20fill%3D%22%234a281b%22%3E%3Ctext%20x%3D%22320%22%20y%3D%2256%22%20font-size%3D%2234%22%20font-weight%3D%22700%22%3E%E9%95%B7%E3%81%95%E3%81%AF%E5%90%8C%E3%81%98%E3%81%BE%E3%81%BE%3C%2Ftext%3E%3Crect%20x%3D%2250%22%20y%3D%22121%22%20width%3D%22540%22%20height%3D%22104%22%20rx%3D%2216%22%20fill%3D%22%23fff%22%2F%3E%3Crect%20x%3D%2250%22%20y%3D%22249%22%20width%3D%22540%22%20height%3D%22104%22%20rx%3D%2216%22%20fill%3D%22%23fff%22%2F%3E%3Ctext%20x%3D%22320%22%20y%3D%22182%22%20font-size%3D%2231%22%3E%E6%A8%99%E6%BA%96%E5%B9%85%3C%2Ftext%3E%3Ctext%20x%3D%22320%22%20y%3D%22310%22%20font-size%3D%2231%22%3E%E5%B9%85%E5%BA%83%E3%83%A2%E3%83%87%E3%83%AB%3C%2Ftext%3E%3C%2Fg%3E%3C%2Fsvg%3E\" alt=\"長さは同じまま。標準幅。幅広モデル\" width=\"640\" height=\"426\" referrerpolicy=\"no-referrer\" style=\"display:block;width:100%;height:auto;object-fit:contain;border-radius:10px\"></figure><div aria-hidden=\"true\" style=\"height:3px;background:#f39a32;margin:0 0 1rem\"></div><p>例として、26.0cmでつま先に余裕があるのに小指が当たるなら、まず26.5cmに上げるのではなく、26.0cmの幅広モデルを試してみましょう。比べる条件を一つだけ変えると、長さと幅のどちらが原因かを見分けやすくなります。26.0cmはあくまで例です。</p><p>「2E」「4E」は横まわりの違いを見分ける手がかりです。メーカーやモデルが変わると、前足部の形やかかとの収まりも変わります。数字だけで決めず、指の付け根が押されず、かかとが大きく浮かないものを選びます。</p></section><section style=\"margin-block:1.7rem\"><h2 style=\"line-height:1.45\">3．数歩歩いて、指とかかとをもう一度チェック</h2><figure style=\"margin:14px auto;max-width:640px\"><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22640%22%20height%3D%22426%22%20viewBox%3D%220%200%20640%20426%22%3E%3Crect%20width%3D%22640%22%20height%3D%22426%22%20rx%3D%2224%22%20fill%3D%22%23fff3e4%22%2F%3E%3Cpath%20d%3D%22M0%2081h640%22%20stroke%3D%22%23f39a32%22%20stroke-width%3D%226%22%2F%3E%3Cg%20font-family%3D%22sans-serif%22%20text-anchor%3D%22middle%22%20fill%3D%22%234a281b%22%3E%3Ctext%20x%3D%22320%22%20y%3D%2256%22%20font-size%3D%2234%22%20font-weight%3D%22700%22%3E%E6%95%B0%E6%AD%A9%E3%81%A0%E3%81%91%E6%AD%A9%E3%81%8F%3C%2Ftext%3E%3Crect%20x%3D%2250%22%20y%3D%22121%22%20width%3D%22540%22%20height%3D%22104%22%20rx%3D%2216%22%20fill%3D%22%23fff%22%2F%3E%3Crect%20x%3D%2250%22%20y%3D%22249%22%20width%3D%22540%22%20height%3D%22104%22%20rx%3D%2216%22%20fill%3D%22%23fff%22%2F%3E%3Ctext%20x%3D%22320%22%20y%3D%22182%22%20font-size%3D%2231%22%3E%E6%8C%87%E5%85%88%E3%81%8C%E5%BD%93%E3%81%9F%E3%82%89%E3%81%AA%E3%81%84%3C%2Ftext%3E%3Ctext%20x%3D%22320%22%20y%3D%22310%22%20font-size%3D%2231%22%3E%E3%81%8B%E3%81%8B%E3%81%A8%E3%81%8C%E5%A4%A7%E3%81%8D%E3%81%8F%E6%B5%AE%E3%81%8B%E3%81%AA%E3%81%84%3C%2Ftext%3E%3C%2Fg%3E%3C%2Fsvg%3E\" alt=\"数歩だけ歩く。指先が当たらない。かかとが大きく浮かない\" width=\"640\" height=\"426\" referrerpolicy=\"no-referrer\" style=\"display:block;width:100%;height:auto;object-fit:contain;border-radius:10px\"></figure><div aria-hidden=\"true\" style=\"height:3px;background:#f39a32;margin:0 0 1rem\"></div><p>立っているときは合うように感じても、歩くと足が前に滑ったり、かかとが持ち上がったりすることがあります。店内で歩けるなら、前に踏み出すときに指先が当たらないか、曲がるときに小指が押されないか、かかとが大きく浮かないかを順に見ます。</p><p>横の圧迫が消えても、歩くたびにかかとが抜けそうなら、その靴で妥協しなくて大丈夫です。幅だけでなく靴の形が足に合っているかも大切。別モデルを同じ条件で試すほうが、しっくりくることがあります。</p></section><section style=\"margin-block:1.7rem\"><h2 style=\"line-height:1.45\">迷ったときに比べたい2足</h2><figure style=\"margin:14px auto;max-width:640px\"><img src=\"https://blog-imgs-187.fc2.com/h/o/p/hopekaatuparsonaru/202610140017488bf.jpg\" alt=\"アシックスの参考写真\" width=\"640\" height=\"426\" referrerpolicy=\"no-referrer\" style=\"display:block;width:100%;height:auto;object-fit:contain;border-radius:10px\"><figcaption style=\"font-size:.875em;margin-top:6px\">写真は同じブランドの一例です。紹介モデルの実物・色は商品ページでご確認ください。</figcaption></figure><div aria-hidden=\"true\" style=\"height:3px;background:#f39a32;margin:0 0 1rem\"></div><p>普段履きでも横がきつく、歩きや短いジョグから始めたいなら、<a href=\"https://www.asics.com/us/en-us/jolt-5-extra-wide/p/ANA_1011B964-002.html\" >アシックス JOLT 5 EXTRA WIDE</a>（メンズ・品番1011B964）が候補です。逆に、横幅の窮屈さがなく、舗装路で普段のジョギングに使いたいなら、<a href=\"https://jpn.mizuno.com/ec/g/gJ1GC250353275/\" >ミズノ ウエーブライダー29の標準幅（2E相当）</a>も候補になります。どちらも、試着しての評価ではなくメーカー仕様と用途に基づく紹介です。</p><p>広告：Amazonのアソシエイトとして、当ブログは適格販売により収入を得ています。価格や在庫はリンク先でご確認ください。</p><p><a href=\"https://www.amazon.co.jp/dp/B0D5GZDCKR?tag=muratakensaku-22\" class=\"product-cta\" data-amazon-link data-amazon-link-type=\"button\" data-product-name=\"アシックス JOLT 5 EXTRA WIDE\" rel=\"sponsored noopener\" style=\"display:block;padding:.65em .8em;border-radius:8px;background:#8a3b09;color:#fff;text-decoration:none;text-align:center;white-space:normal;\">AmazonでJOLT 5 EXTRA WIDEのサイズ・価格を見る</a></p><p><a href=\"https://www.amazon.co.jp/dp/B0DPFHYQPX?tag=muratakensaku-22\" class=\"product-cta\" data-amazon-link data-amazon-link-type=\"button\" data-product-name=\"ミズノ ウエーブライダー29\" rel=\"sponsored noopener\" style=\"display:block;padding:.65em .8em;border-radius:8px;background:#8a3b09;color:#fff;text-decoration:none;text-align:center;white-space:normal;\">Amazonでウエーブライダー29のサイズ・価格を見る</a></p></section><section style=\"margin-block:1.7rem\"><h2 style=\"line-height:1.45\">次に見るなら、足幅と使い方で候補を絞る</h2><figure style=\"margin:14px auto;max-width:640px\"><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22640%22%20height%3D%22426%22%20viewBox%3D%220%200%20640%20426%22%3E%3Crect%20width%3D%22640%22%20height%3D%22426%22%20rx%3D%2224%22%20fill%3D%22%23fff3e4%22%2F%3E%3Cpath%20d%3D%22M0%2081h640%22%20stroke%3D%22%23f39a32%22%20stroke-width%3D%226%22%2F%3E%3Cg%20font-family%3D%22sans-serif%22%20text-anchor%3D%22middle%22%20fill%3D%22%234a281b%22%3E%3Ctext%20x%3D%22320%22%20y%3D%2256%22%20font-size%3D%2234%22%20font-weight%3D%22700%22%3E%E8%A9%A6%E7%9D%80%E3%81%8B%E3%82%89%E8%B3%BC%E5%85%A5%E3%81%B8%3C%2Ftext%3E%3Crect%20x%3D%2250%22%20y%3D%22121%22%20width%3D%22540%22%20height%3D%22104%22%20rx%3D%2216%22%20fill%3D%22%23fff%22%2F%3E%3Crect%20x%3D%2250%22%20y%3D%22249%22%20width%3D%22540%22%20height%3D%22104%22%20rx%3D%2216%22%20fill%3D%22%23fff%22%2F%3E%3Ctext%20x%3D%22320%22%20y%3D%22182%22%20font-size%3D%2231%22%3E%E5%BD%93%E3%81%9F%E3%82%8B%E5%A0%B4%E6%89%80%E3%82%92%E7%A2%BA%E8%AA%8D%3C%2Ftext%3E%3Ctext%20x%3D%22320%22%20y%3D%22310%22%20font-size%3D%2231%22%3E%E8%B6%B3%E5%B9%85%E3%81%A8%E8%BF%94%E5%93%81%E6%9D%A1%E4%BB%B6%E3%82%92%E7%A2%BA%E8%AA%8D%3C%2Ftext%3E%3C%2Fg%3E%3C%2Fsvg%3E\" alt=\"試着から購入へ。当たる場所を確認。足幅と返品条件を確認\" width=\"640\" height=\"426\" referrerpolicy=\"no-referrer\" style=\"display:block;width:100%;height:auto;object-fit:contain;border-radius:10px\"></figure><div aria-hidden=\"true\" style=\"height:3px;background:#f39a32;margin:0 0 1rem\"></div><p>まず、今の靴で「指先・横・かかと」のどこが気になるかを確認してみてください。横だけなら同じ長さで幅違い、かかとまでゆるいなら別モデル。買う前に試すことが決まれば、店頭でもネットでも選びやすくなります。ネットでは注文する色・サイズ・幅と、販売元の返品条件まで確認しましょう。</p><p><a href=\"https://hope-fitness.jp/blog-entry-112.html\" id=\"shoe-fit-go-to-fc2-112\">初心者向けランニングシューズ15ブランドの比較を読む</a></p><p><a href=\"https://rakudadou.sakura.ne.jp/kurashi/%E3%83%A9%E3%83%B3%E3%83%8B%E3%83%B3%E3%82%B0%E3%82%B7%E3%83%A5%E3%83%BC%E3%82%BA/\" >暮らしのいいもの案内所で用途別の3足を見る</a></p></section></article>","description":"ランニングシューズの横幅がきつい初心者へ。つま先・足幅・かかとを試着で確認する3ステップと、サイズアップの前に試す幅違いの選び方を解説。","meta_description":"ランニングシューズの横幅がきつい初心者へ。つま先・足幅・かかとを試着で確認する3ステップと、サイズアップの前に試す幅違いの選び方を解説。","image":"https://blog-imgs-187.fc2.com/h/o/p/hopekaatuparsonaru/202610140017488bf.jpg","eyecatch":"https://blog-imgs-187.fc2.com/h/o/p/hopekaatuparsonaru/202610140017488bf.jpg","eyecatch_alt":"アシックスのランニングシューズ参考写真"}
+          HOPE_ROW
+          python3 - <<'PY'
+          import json, requests
+          from bs4 import BeautifulSoup
+          r=json.load(open('row.json'))
+          p=BeautifulSoup(r['body'],'html.parser')
+          assert len(p.select('section'))==5
+          assert all([x.name for x in s.find_all(recursive=False)][:3]==['h2','figure','div'] for s in p.select('section'))
+          assert len(p.select('a[data-amazon-link]'))==2
+          assert all(a['href'].endswith('?tag=muratakensaku-22') for a in p.select('a[data-amazon-link]'))
+          for url in ['https://hope-fitness.jp/blog-entry-112.html','https://rakudadou.sakura.ne.jp/kurashi/%E3%83%A9%E3%83%B3%E3%83%8B%E3%83%B3%E3%82%B0%E3%82%B7%E3%83%A5%E3%83%BC%E3%82%BA/',r['image']]:
+           resp=requests.get(url,timeout=25);resp.raise_for_status()
+          PY
+          {
+          cat <<'PHP_START'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $lock=fopen(DATA.'write.lock','c');
+          if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try {
+            $rows=loadj('articles.json');$before=$rows;
+            $ids=array_map('intval',array_column($before,'id'));
+            if(!$ids||count($ids)!==count(array_unique($ids)))throw new RuntimeException('Invalid existing IDs');
+            $row=json_decode(base64_decode(
+          PHP_START
+          printf "'%s'\n" "$(base64 -w0 row.json)"
+          cat <<'PHP_END'
+            ),true,512,JSON_THROW_ON_ERROR);
+            $cat=null;
+            foreach($rows as $old){
+              if($old['title']===$row['title'] || str_contains((string)($old['body']??''),'id="hope-shoe-fit-112"'))throw new RuntimeException('Duplicate title or article marker');
+              if(($old['status']??'')==='public'&&(int)($old['category']??0)>0){
+                if($cat===null&&preg_match('/スクワット|ストレッチポール/u',$old['title']))$cat=(int)$old['category'];
+              }
+            }
+            foreach($rows as $old)if(($old['status']??'')==='public'&&(int)($old['category']??0)>0&&preg_match('/ランニング|ジョギング|ウォーキング/u',$old['title'])){$cat=(int)$old['category'];break;}
+            if($cat===null)throw new RuntimeException('No existing suitable category');
+            date_default_timezone_set('Asia/Tokyo');
+            $id=max($ids)+1;
+            $row+=['id'=>$id,'date'=>date('Y-m-d H:i:s'),'category'=>$cat,'status'=>'public','more'=>'','excerpt'=>'','comments'=>[],'allow_comments'=>true,'convert_breaks'=>false,'titlelist_description'=>''];
+            $backup=tempnam(DATA,'before-shoe-fit-112-');
+            if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new RuntimeException('Backup failed');
+            $rows[]=$row;
+            try {
+              writej('articles.json',$rows);
+              if(loadj('articles.json')!==$rows)throw new RuntimeException('Readback mismatch');
+            } catch(Throwable $e) {writej('articles.json',$before);throw $e;}
+            echo 'PUBLISHED_ID='.$id.PHP_EOL;
+          } finally {flock($lock,LOCK_UN);fclose($lock);}
+          PHP_END
+          } > publish.php
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" php < publish.php | tee result.txt
+          export ARTICLE_ID="$(sed -n 's/^PUBLISHED_ID=//p' result.txt)"
+          [[ "$ARTICLE_ID" =~ ^[0-9]+$ ]]
+          python3 - <<'PY'
+          import json, os, requests
+          from bs4 import BeautifulSoup
+          from playwright.sync_api import sync_playwright
+          u='https://www.rakudadou.jp/hope-blog/blog-entry-'+os.environ['ARTICLE_ID']+'.html'
+          r=requests.get(u,timeout=25);r.raise_for_status()
+          p=BeautifulSoup(r.content,'html.parser')
+          assert json.load(open('row.json'))['title'] in p.get_text()
+          area=p.select_one('#hope-shoe-fit-112')
+          assert area and area.select_one('#shoe-fit-go-to-fc2-112')['href']=='https://hope-fitness.jp/blog-entry-112.html'
+          assert len(area.select('a[data-amazon-link]'))==2
+          with sync_playwright() as w:
+           b=w.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for width in (390,1366):
+            pg=b.new_page(viewport={'width':width,'height':850})
+            assert pg.goto(u,wait_until='domcontentloaded',timeout=35000).status==200
+            a=pg.locator('#hope-shoe-fit-112')
+            assert a.is_visible() and a.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+            assert pg.locator('#shoe-fit-go-to-fc2-112').is_visible()
+            assert a.locator('img').evaluate_all('imgs=>Promise.all(imgs.map(i=>i.decode())).then(()=>imgs.every(i=>i.naturalWidth>0))')
+            pg.close()
+           b.close()
+          print('VERIFIED_CHILD_URL='+u,flush=True)
+          PY
