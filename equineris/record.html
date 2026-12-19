@@ -48,6 +48,23 @@ h1{font-size:23px;line-height:1.45;text-align:center;margin:0}
 .help{margin:0;color:var(--sub);font-size:11px;line-height:1.65;text-align:center;text-wrap:balance;word-break:normal;overflow-wrap:normal;line-break:strict}
 @media(max-width:360px){.shell{padding-inline:7px;gap:8px}.tab{font-size:12px}.wordmark{font-size:14px}#recordFrame{min-height:0}}
 @media(min-width:600px){.shell{margin:12px auto;min-height:calc(100svh - 24px);border:1px solid var(--edge);border-radius:20px}#recordFrame{height:420px;min-height:0}}
+
+#measureOpen{display:flex;align-items:center;justify-content:center;gap:8px;border:1px solid #bad4c3;color:var(--green);background:#edf6ed;min-height:46px;border-radius:12px;margin:10px 0;width:100%;font-weight:700}
+#measureOpen small{font-size:13px;font-weight:500}
+#measureDialog{padding:0;border:0;border-radius:18px;width:min(1180px,96vw);height:94vh;height:94dvh;max-width:none;max-height:none;background:white;color:var(--ink)}
+#measureDialog[open]{display:flex;flex-direction:column}
+#measureDialog::backdrop{background:#102f29a6}
+#measureBar{display:flex;justify-content:space-between;align-items:center;padding:8px 14px;gap:6px;border-bottom:1px solid var(--edge)}
+#measureBar button,#measureReview button{min-height:42px;border:1px solid var(--edge);border-radius:10px;background:#fff;color:var(--green);padding:6px 12px;font-weight:bold}
+#measureDialog iframe{width:100%;flex:1;min-height:0;border:0;display:block}
+#measureReview{padding:16px;overflow:auto;max-width:550px;margin:0 auto;width:100%}
+#measureReview select{font:inherit;padding:10px;border-radius:8px;border:1px solid var(--edge);background:white;color:var(--ink);width:100%;margin:8px 0}
+#measureText{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f6f2;border-radius:12px;padding:14px;line-height:1.7}
+#measureReview #measureAppend{background:var(--green);color:white;margin:10px 0;width:100%}
+#measureFeedback{font-size:14px;margin:0 0 8px;overflow-wrap:anywhere}
+#measureError{color:#a32d16}
+body:has(#measureDialog[open]){overflow:hidden}
+@media(max-width:620px){#measureDialog{width:100%;height:100vh;height:100dvh;border-radius:0}#measureBar{padding:5px 10px;font-size:14px}}
 </style>
 </head>
 <body>
@@ -74,6 +91,8 @@ h1{font-size:23px;line-height:1.45;text-align:center;margin:0}
   </form>
   <p id="quickWeightStatus" class="quick-weight-status" role="status" aria-live="polite"></p>
  </section>
+ <button type="button" id="measureOpen" aria-haspopup="dialog"><svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 4h18l-2 5H5z M12 9v3 M6 12h12l3 9H3z M10 17l2-2 2 2"/></svg>80キロカロリー測定器 <small>食品・外食</small></button>
+ <p hidden role="status" id="measureFeedback"></p>
  <nav class="tabs" aria-label="食事記録の入力方法と履歴" role="tablist">
   <button type="button" class="tab" role="tab" aria-selected="true" data-view="1" aria-controls="recordFrame">STEP1</button>
   <button type="button" class="tab" role="tab" aria-selected="false" data-view="2" aria-controls="recordFrame">STEP2</button>
@@ -92,5 +111,17 @@ h1{font-size:23px;line-height:1.45;text-align:center;margin:0}
 </main>
 <script src="./record-unified.js?v=20261123-record-only-today"></script>
 <script src="./record-weight.js?v=20261123-record-standalone"></script>
+<dialog id="measureDialog" aria-labelledby="measureTitle">
+ <div id="measureBar"><strong id="measureTitle">食事記録</strong><button type="button" id="measureClose">閉じる</button></div>
+ <div id="measureReview" hidden>
+  <h2>メモへの追記内容</h2>
+  <label>記録する食事<select id="measureMeal"><option value="">選択してください</option><option value="breakfast">朝食</option><option value="lunch">昼食</option><option value="dinner">夕食</option><option value="snack">間食</option></select></label>
+  <div id="measureText"></div>
+  <p>今のメモの末尾に追加します。写真や食品群、点数の入力欄は変わりません。</p>
+  <p role="alert" id="measureError"></p>
+  <button type="button" id="measureAppend">メモに追記する</button><button type="button" id="measureCancel">測定器に戻る</button>
+ </div>
+</dialog>
+<script src="./kcal80/record.js?v=1"></script>
 </body>
 </html>

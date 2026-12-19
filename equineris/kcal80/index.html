@@ -1,0 +1,31 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>80キロカロリー測定器</title><meta name="description" content="食品の80kcal分の重さを調べ、弁当箱やお皿の上で面積と厚みの目安を比較できます。"><link rel="stylesheet" href="style.css"><style>
+.diaryAction{background:#285d4a;color:white;padding:12px;width:100%;margin-top:14px;min-height:46px;font-size:1rem}
+.diaryAction:hover{color:white;background:#174333}
+</style></head>
+<body><header><div class="wrap bar"><div class="brand"><span class="logo" data-i="scale"></span><h1>80キロカロリー測定器</h1></div><nav><button id="db" data-i="book">食品データ</button><button id="help" data-i="help">使い方</button></nav></div></header>
+<main class="wrap"><div class="modes"><button id="basic" data-i="scale" aria-pressed="true">食品を測る</button><button id="dine" data-i="plate" aria-pressed="false">外食・市販品</button></div>
+<div id="menus" hidden>
+<section class="finder"><div class="row"><h2 data-i="book">メニューを探す</h2><button id="allMenus" class="sub">条件をクリア</button></div>
+<input type="search" id="query" placeholder="店名・商品名・料理名で検索" aria-label="メニュー検索">
+<div class="filters"><select id="group" aria-label="分類"></select><select id="shop" aria-label="店名・ブランド"></select></div>
+<div class="row count"><b id="hits" aria-live="polite"></b><label><input type="checkbox" id="known"> kcal登録済みのみ</label></div>
+<div id="choices"></div></section>
+<section id="selected"></section>
+<section class="meal"><div class="row"><h2 data-i="compare">食事の合計</h2><button id="emptyMeal" class="sub">すべて外す</button></div><div id="basket"></div><button hidden class="diaryAction" id="sendMeal">合計を食事メモへ</button></section>
+<footer>出典　SMART Diet 10000件対応マスター v4.9（2026年10月登録）<br>商品や提供量は変わることがあります。店頭や商品の最新表示もご確認ください。<br>食事の合計と手入力した値はページの再読み込みで消えます。</footer>
+</div><div id="measurer"><div class="layout">
+<section class="controls"><div class="top"><div class="row"><h2 data-i="sliders">食品と分量</h2><button class="sub" id="reset" data-i="reset">リセット</button></div>
+<label>食品カテゴリ<select id="cat"></select></label>
+<label>食品名<div class="food"><span id="thumb"></span><select id="name"></select></div></label>
+<div class="base">80kcalあたりの重さ <button id="edit" data-i="pen"></button></div>
+</div><div class="bottom"><hr><div class="row"><b>分量の調整</b><button class="sub" id="one">80kcal分に戻す</button></div>
+<div id="params"></div>
+<details id="advanced"><summary>密度・実測値の設定</summary><p>重さ ÷（面積 × 平均の厚み）で密度を求めます。</p><div id="samples"></div><button id="apply">実測値を食品に保存</button></details>
+<div class="note" id="density"></div>
+<button class="primary" id="add" data-i="plus">比較に追加</button></div></section>
+<section class="preview"><div class="row"><h2 data-i="box">配置プレビュー</h2><div class="switch"><button id="box" data-i="box">弁当箱</button><button id="plate" data-i="plate">お皿</button></div></div>
+<div class="board"><div class="row"><button id="size" data-i="pen"></button><button id="real" data-i="ruler">実寸表示</button></div><div id="canvas"></div><div id="caption"></div></div>
+<div class="row result"><h2 id="who"></h2><strong id="energy"></strong></div><div id="stats" aria-live="polite"></div><button hidden class="diaryAction" id="sendFood">この分量を食事メモへ</button></section></div>
+<section class="comparison"><div class="row"><h2 data-i="compare">分量を比較</h2><button id="clear" class="sub" data-i="trash">すべて削除</button></div><div id="list"></div></section>
+<footer>重さの出典　80キロカロリー早見表_自動計算（早見表マスター）<br>部位や調理状態によって実際の熱量は変わります。図の枠は同じ面積の長方形に換算した目安です。</footer></div></main>
+<dialog><div class="row"><h2 id="title"></h2><button aria-label="閉じる" id="close">✕</button></div><div id="body"></div></dialog><div id="toast" role="status"></div><script src="foods.js"></script><script src="app.js"></script><script src="menus.js"></script></body></html>
