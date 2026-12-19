@@ -1,0 +1,158 @@
+name: Expand HOPE shoe fit guide
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/expand-hope-shoe-fit-164.yml']
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Expand HOPE 164 with real photos and over 3000 Japanese characters'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Update only article 164 and add its licensed photos
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          python3 -m pip install --disable-pip-version-check pillow requests beautifulsoup4 playwright
+          cat > payload.json <<'HOPE_PAYLOAD'
+          {"dir":"shoe-fit-164-photo-20261220","ids":[7207545,1456705,15659357,1670766,4908620,1456733,6551246],"replacements":["<figure style=\"margin:14px auto;max-width:640px\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/shoe-fit-164-photo-20261220/7207545.webp\" alt=\"ランニング用の靴下とシューズを履いた両足\" width=\"640\" height=\"426\" decoding=\"async\" style=\"display:block;width:100%;height:auto;object-fit:contain;border-radius:10px\"><figcaption style=\"font-size:.875em;margin-top:6px;\">試着・選び方のイメージ。<a href=\"https://www.pexels.com/photo/close-up-shot-of-a-person-standing-on-wooden-floor-7207545/\">写真：Pexels</a></figcaption></figure>","<figure style=\"margin:14px auto;max-width:640px\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/shoe-fit-164-photo-20261220/1456705.webp\" alt=\"ランニングシューズを真上から見たときのつま先の形\" width=\"640\" height=\"426\" decoding=\"async\" style=\"display:block;width:100%;height:auto;object-fit:contain;border-radius:10px\"><figcaption style=\"font-size:.875em;margin-top:6px;\">試着・選び方のイメージ。<a href=\"https://www.pexels.com/photo/comfortable-sneakers-for-running-1456705/\">写真：Pexels</a></figcaption></figure>","<figure style=\"margin:14px auto;max-width:640px\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/shoe-fit-164-photo-20261220/15659357.webp\" alt=\"シューズを履いて一歩を踏み出す足元\" width=\"640\" height=\"426\" decoding=\"async\" style=\"display:block;width:100%;height:auto;object-fit:contain;border-radius:10px\"><figcaption style=\"font-size:.875em;margin-top:6px;\">試着・選び方のイメージ。<a href=\"https://www.pexels.com/photo/close-up-of-man-and-woman-in-sportswear-running-on-the-sidewalk-15659357/\">写真：Pexels</a></figcaption></figure>","<figure style=\"margin:14px auto;max-width:640px\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/shoe-fit-164-photo-20261220/1670766.webp\" alt=\"つま先と足幅を確認するために並べたシューズ\" width=\"640\" height=\"426\" decoding=\"async\" style=\"display:block;width:100%;height:auto;object-fit:contain;border-radius:10px\"><figcaption style=\"font-size:.875em;margin-top:6px;\">試着・選び方のイメージ。<a href=\"https://www.pexels.com/photo/pair-of-white-running-shoes-1670766/\">写真：Pexels</a></figcaption></figure>"],"additions":["<p>試着の前に、今履いている靴を一足思い浮かべてください。いつも右の小指だけが気になる、長く歩くと両足の親指の付け根が当たる、など、左右と位置が分かるだけで比較の軸ができます。「全体がなんとなく小さい」と感じるなら、指先・横・甲を別々に見ます。数字に合わせるのではなく、気になる場所を一つずつ切り分けるのが近道です。</p>","<p>たとえば、同じ26.0cmで標準幅は小指が当たり、幅広では当たらない。しかも両方とも指先に余裕があり、幅広でもかかとが落ち着く。この場合は幅広を残します。一方、幅広で指先は楽になっても足が中で左右に動くなら、さらに大きくするより、前足部にゆとりがあり、かかとが収まりやすい別モデルを試します。</p><p>2Eや4Eの違いは目安で、特に別ブランド同士では「同じ2Eなら同じ履き心地」とは限りません。横幅と、親指・小指の先に向かう形も分けて見ましょう。ひもの結び方を大きく変えないと比較できない場合は、一度ひもをゆるめて左右を同じくらいの締め方に揃えると、靴そのものの違いを見つけやすくなります。</p>","<p>歩くときは、まっすぐ数歩進むだけで終わらせず、店内で無理なくできる範囲で、止まる・向きを変える動きも試します。前に滑る感覚があるなら、指先に余裕があるのか、足全体が移動して空間ができたように感じるのかを分けて考えましょう。ひもを強く締め続けないと前に滑るなら、長さや形が合う別の靴も候補に入れます。</p>","<p>この2足を比べる意味は、どちらが上かを決めることではありません。普段の靴で小指が押される人にはJOLT 5の幅広を先に。幅で困っておらず、舗装路でのジョグを習慣にしたい人にはウエーブライダー29を候補に。先に困っていることを決めると、試着する順番が決まります。</p><p>リンク先に色・サイズの選択肢が並んでいても、選択を変えると販売元や対象モデル、返品条件も変わる場合があります。決済前に商品名と幅表記を見直し、同じ名前の標準幅・幅広モデルを取り違えないようにしましょう。値段が少し安いことより、必要な足幅を選べていることを優先します。</p>"],"extra":"<section style=\"margin-block:1.7rem\"><h2 style=\"line-height:1.45\">横幅と甲の圧迫は、ひもを結び直して見分ける</h2><figure style=\"margin:14px auto;max-width:640px\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/shoe-fit-164-photo-20261220/4908620.webp\" alt=\"ランニングシューズの靴ひもを結び直す手元\" width=\"640\" height=\"426\" decoding=\"async\" style=\"display:block;width:100%;height:auto;object-fit:contain;border-radius:10px\"><figcaption style=\"font-size:.875em;margin-top:6px;\">試着・選び方のイメージ。<a href=\"https://www.pexels.com/photo/close-up-photo-of-a-person-tying-shoelaces-4908620/\">写真：Pexels</a></figcaption></figure><div aria-hidden=\"true\" style=\"height:3px;background:#f39a32;margin:0 0 1rem\"></div><p>靴の上から甲が押される感覚と、小指の横が靴の壁に当たる感覚は別です。甲だけが苦しいなら、かかとを後ろに収め、いったんひもをゆるめてから結び直します。足を包む程度に締め直しても甲が気になる場合は、ひもを極端にゆるめたまま使うのではなく、甲のまわりに余裕がある別モデルを試します。</p><p>反対に、ひもをゆるめても小指の横だけに同じ当たりがあるなら、長さを変える前に幅やつま先の形を見直します。立ったときだけでなく、数歩歩いた後も同じ場所が当たるかを確認します。「痛くても履くうちに伸びる」と決めて買う必要はありません。</p><p>かかとが浮くからといって、甲を強く締めつけると別の不快感が出ることがあります。一度結び直したあとは、きつい部分を我慢して歩くより、靴の形を変えてみるほうが判断しやすくなります。</p></section><section style=\"margin-block:1.7rem\"><h2 style=\"line-height:1.45\">ネットで買うなら、注文前と届いた日の確認を分ける</h2><figure style=\"margin:14px auto;max-width:640px\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/shoe-fit-164-photo-20261220/1456733.webp\" alt=\"かかと側から見たスポーツシューズの形\" width=\"640\" height=\"426\" decoding=\"async\" style=\"display:block;width:100%;height:auto;object-fit:contain;border-radius:10px\"><figcaption style=\"font-size:.875em;margin-top:6px;\">試着・選び方のイメージ。<a href=\"https://www.pexels.com/photo/sneakers-with-dense-surface-against-gray-background-1456733/\">写真：Pexels</a></figcaption></figure><div aria-hidden=\"true\" style=\"height:3px;background:#f39a32;margin:0 0 1rem\"></div><p>注文前には、商品名・幅表記・左右差への対応・返品条件の順で見ます。幅表記は商品名の「ワイド」「EXTRA WIDE」だけでなく、選んだ色とサイズの欄も確認します。レビューは参考にしても、書いた人の足形や履いた靴下の厚さは分かりません。「みんなが大きめ」と書いているだけでサイズを決めなくて大丈夫です。</p><p>届いた日は、まず返品条件を読みます。室内試着が認められている場合は、タグや箱の扱いに従い、屋外で履く前に普段走る靴下で両足を試します。床の汚れが付かない場所で、立つ・歩く・向きを変えるまで。かかとの浮きや指の圧迫があれば、その場で候補を見直します。</p><p>店頭とネットで同じモデルを探す場合も、品番や幅表記が一致するか忘れずに。試着した「ウエーブライダー29」と、ネットで選んだ同名商品の幅が違えば、店頭で確かめた履き心地をそのまま期待できません。購入前の最後の一手は、商品名を読むよりも、選んだ仕様を照らし合わせることです。</p></section><section style=\"margin-block:1.7rem\"><h2 style=\"line-height:1.45\">よくある疑問：片足だけきついとき、幅広にしていい？</h2><figure style=\"margin:14px auto;max-width:640px\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/shoe-fit-164-photo-20261220/6551246.webp\" alt=\"運動前に靴ひもを整えてフィット感を確認する足元\" width=\"640\" height=\"426\" decoding=\"async\" style=\"display:block;width:100%;height:auto;object-fit:contain;border-radius:10px\"><figcaption style=\"font-size:.875em;margin-top:6px;\">試着・選び方のイメージ。<a href=\"https://www.pexels.com/photo/sportive-people-tying-shoelaces-of-sneakers-6551246/\">写真：Pexels</a></figcaption></figure><div aria-hidden=\"true\" style=\"height:3px;background:#f39a32;margin:0 0 1rem\"></div><p>片足だけきつい場合は、きつい側の指が押されないことと、ゆとりのある側のかかとが浮かないことを両方見ます。足が大きい側に合わせるだけで反対側が大きく遊ぶなら、サイズをさらに動かす前に、甲やかかとが収まりやすい別モデルを試してください。</p><p>「幅広なら誰でもラク？」というと、そうとは限りません。横の圧迫がない人が幅広を選ぶと、靴の中で足が動きやすく感じることがあります。幅広は窮屈さを解決する選択肢であって、履きやすさの順位ではありません。迷ったら、同じモデルで幅だけ違う2足から比較を始めましょう。</p></section>"}
+          HOPE_PAYLOAD
+          python3 - <<'PY'
+          import base64, io, json, hashlib, requests
+          from PIL import Image, ImageOps
+          from pathlib import Path
+          p=Path('payload.json')
+          item=json.loads(p.read_text())
+          photos={}
+          for i in item['ids']:
+           u=f'https://images.pexels.com/photos/{i}/pexels-photo-{i}.jpeg'
+           resp=requests.get(u,params={'auto':'compress','cs':'tinysrgb','w':1100},timeout=25)
+           resp.raise_for_status()
+           assert resp.headers.get('Content-Type','').startswith('image/'),(i,resp.headers)
+           original=ImageOps.exif_transpose(Image.open(io.BytesIO(resp.content))).convert('RGB')
+           assert original.width>=640 and original.height>=360
+           # Preserve the complete photo, without cropping or stretching.
+           im=ImageOps.contain(original,(640,426),Image.Resampling.LANCZOS)
+           canvas=Image.new('RGB',(640,426),'#fffaf5')
+           canvas.paste(im,((640-im.width)//2,(426-im.height)//2))
+           out=io.BytesIO();canvas.save(out,format='WEBP',quality=86)
+           data=out.getvalue()
+           photos[str(i)]={'data':base64.b64encode(data).decode(),'sha':hashlib.sha256(data).hexdigest()}
+           print('SOURCE_PHOTO',i,original.size,canvas.size,len(data),flush=True)
+          item['photos']=photos
+          p.write_text(json.dumps(item,ensure_ascii=False))
+          PY
+          {
+          cat <<'PHP_START'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $p=json_decode(base64_decode(
+          PHP_START
+          printf "'%s'\n" "$(base64 -w0 payload.json)"
+          cat <<'PHP_END'
+          ),true,512,JSON_THROW_ON_ERROR);
+          $lock=fopen(DATA.'write.lock','c');
+          if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          $made=false;
+          $created=[];
+          try{
+            $rows=loadj('articles.json');$before=$rows;$idx=[];
+            foreach($rows as $i=>$row)if((int)$row['id']===164&&($row['status']??'')==='public'&&str_contains($row['body']??'','id="hope-shoe-fit-112"'))$idx[]=$i;
+            if(count($idx)!==1)throw new RuntimeException('Wrong article');
+            $i=$idx[0];$row=$rows[$i];$old=$row['body'];
+            if(str_contains($old,$p['dir']))throw new RuntimeException('Already updated');
+            $replace=0;
+            $body=preg_replace_callback('~<figure\b[^>]*>\s*<img\b[^>]*src="data:image/svg\+xml,[^"]*"[^>]*>\s*</figure>~',function($m)use(&$replace,$p){
+              if(!isset($p['replacements'][$replace]))throw new RuntimeException('Extra image');
+              return $p['replacements'][$replace++];
+            },$old);
+            if($replace!==4)throw new RuntimeException('Unexpected diagram count');
+            $section=0;
+            $body=preg_replace_callback('~<section\b[^>]*>.*?</section>~s',function($m)use(&$section,$p){
+              $n=$section++;
+              if($n===4)return $p['extra'].$m[0];
+              if($n===3){
+                $ad='<p>広告：Amazonのアソシエイト';
+                if(substr_count($m[0],$ad)!==1)throw new RuntimeException('Missing disclosure');
+                return str_replace($ad,$p['additions'][$n].$ad,$m[0]);
+              }
+              return substr($m[0],0,-10).$p['additions'][$n].'</section>';
+            },$body);
+            if($section!==5||substr_count($body,'<section')!==8||substr_count($body,'<img ')!==8)throw new RuntimeException('Unexpected new structure');
+            if(!preg_match_all('/./us',preg_replace('/\s+/u','',strip_tags($body)),$chars)||count($chars[0])<3100)throw new RuntimeException('Too few characters');
+            foreach(['B0D5GZDCKR?tag=muratakensaku-22','B0DPFHYQPX?tag=muratakensaku-22','https://hope&#45;fitness.jp/blog-entry-112.html'] as $keep)if(substr_count($old,$keep)!==1||substr_count($body,$keep)!==1)throw new RuntimeException('Link changed');
+            $root='/home/rakudadou/www/hope-blog/assets/hope-blog-images';
+            if(realpath($root)!==$root||!preg_match('/^shoe-fit-164-photo-[0-9]+$/',$p['dir']))throw new RuntimeException('Unsafe asset destination');
+            $dest=$root.'/'.$p['dir'];
+            if(file_exists($dest)||is_link($dest)||!mkdir($dest,0755))throw new RuntimeException('Photo folder is unavailable');
+            $made=true;
+            foreach($p['photos'] as $id=>$photo){
+              if(!preg_match('/^[0-9]+$/',(string)$id))throw new RuntimeException('Invalid image name');
+              $data=base64_decode($photo['data'],true);
+              if(hash('sha256',$data)!==$photo['sha'])throw new RuntimeException('Image checksum mismatch');
+              $size=getimagesizefromstring($data);
+              if(!$size||$size[0]!==640||$size[1]!==426||$size['mime']!=='image/webp')throw new RuntimeException('Invalid photo size');
+              $file=$dest.'/'.$id.'.webp';
+              $created[]=$file;
+              if(file_put_contents($file,$data)!==strlen($data)||!chmod($file,0644))throw new RuntimeException('Photo write failed');
+            }
+            if(count($created)!==7)throw new RuntimeException('Unexpected file count');
+            $backup=tempnam(DATA,'before-shoe-fit-164-expansion-');
+            if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new RuntimeException('Backup failed');
+            $row['body']=$body;
+            $rows[$i]=$row;
+            try{writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new RuntimeException('Readback mismatch');}
+            catch(Throwable $e){writej('articles.json',$before);throw $e;}
+            $made=false;
+            echo 'UPDATED_ARTICLE=164'.PHP_EOL;
+          }finally{
+            if($made){foreach($created as $file)if(is_file($file))unlink($file);rmdir($dest);}
+            flock($lock,LOCK_UN);fclose($lock);
+          }
+          PHP_END
+          } > update.php
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" php < update.php
+          python3 - <<'PY'
+          import re,requests
+          from bs4 import BeautifulSoup
+          from playwright.sync_api import sync_playwright
+          u='https://www.rakudadou.jp/hope-blog/blog-entry-164.html'
+          r=requests.get(u,timeout=30);r.raise_for_status()
+          p=BeautifulSoup(r.content,'html.parser')
+          article=p.select_one('#hope-shoe-fit-112')
+          assert len(article.select('section'))==8 and len(article.select('figure img'))==8
+          assert len(article.select('img[src*="shoe-fit-164-photo-"]'))==7
+          assert not article.select('img[src^="data:image"]')
+          char_count=len(re.sub(r'\s+','',''.join(n.get_text() for n in article.select('p') if not n.get_text().startswith('広告：'))))
+          assert char_count>=3000,char_count
+          assert [a['href'] for a in article.select('a[data-amazon-link]')]==['https://www.amazon.co.jp/dp/B0D5GZDCKR?tag=muratakensaku-22','https://www.amazon.co.jp/dp/B0DPFHYQPX?tag=muratakensaku-22']
+          assert article.select_one('#shoe-fit-go-to-fc2-112')['href']=='https://hope-fitness.jp/blog-entry-112.html'
+          with sync_playwright() as w:
+           b=w.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for width in (390,1366):
+            pg=b.new_page(viewport={'width':width,'height':850})
+            assert pg.goto(u,wait_until='domcontentloaded',timeout=35000).status==200
+            a=pg.locator('#hope-shoe-fit-112')
+            assert a.is_visible() and a.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+            assert a.locator('img').evaluate_all('imgs=>Promise.all(imgs.map(i=>i.decode())).then(()=>imgs.every(i=>i.naturalWidth>0))')
+            assert a.locator('img[src*="shoe-fit-164-photo-"]').evaluate_all('imgs=>imgs.every(i=>i.naturalWidth===640&&i.naturalHeight===426)')
+            pg.close()
+            print('PASS width',width,'body_characters',char_count,'photos',8,flush=True)
+           b.close()
+          PY
