@@ -1,0 +1,137 @@
+name: Deepen Sakura dumbbell buying advice
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/expand-hope-dumbbell-use-guide-117-20261220.yml']
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Expand Sakura 117 reader-first buying advice'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Update only the body of Sakura article 117
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          cat > payload.json <<'PAYLOAD'
+          {"title":"自宅用ダンベルはどれがいい？腕・背中と脚・狭い部屋の3パターンで選ぶ","expectedBodySHA":"5f302e229489ec4689eeb531187434b6ee05573c57dcfedf66aa9fef8a27c3dd","body":"<div id=\"sakura-dumbbell-usage-guide-117\" data-guide-edition=\"editorial\" style=\"max-width:740px;margin:0 auto;overflow-wrap:anywhere\">\n<figure style=\"margin:.6em 0 .8em\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/sakura-dumbbell-117-buying-cover-20261220.webp\" alt=\"床に置いたダンベルと置き場所を測るメジャー\" width=\"640\" height=\"426\" decoding=\"async\" style=\"width:100%;max-width:640px;height:auto;display:block;margin:0 auto;border-radius:8px\"><figcaption style=\"color:#55463b;font-size:.86rem\">自宅での置き場所を考えるためのイメージです。 実際の商品写真ではありません。</figcaption></figure>\n<p style=\"line-height:1.85;margin:.65em 0 1em\">ダンベルを買うとき、人気順に眺めるだけでは決めにくいですよね。自宅で使うなら、<strong>腕が目的なら軽いところ、背中や脚にも使うなら重さの足しやすさ、部屋が狭いなら出し入れのしやすさ</strong>から見ます。下の3つのうち、いちばん困りそうなところから読んでみてください。運動の名前が分からなくても選べます。</p>\n<nav aria-label=\"用途で選ぶ\" style=\"background:#fff7ec;border:1px solid #eacead;border-radius:9px;padding:12px 14px;margin:14px 0;\"><strong>どれが自分に近い？</strong><ul style=\"padding-inline-start:1.5em;margin:.6em 0\"><li><a href=\"#arms\" style=\"color:#773508;text-decoration:underline;text-underline-offset:3px\">腕を軽く鍛えたい</a></li><li><a href=\"#backlegs\" style=\"color:#773508;text-decoration:underline;text-underline-offset:3px\">背中や脚にも使いたい</a></li><li><a href=\"#space\" style=\"color:#773508;text-decoration:underline;text-underline-offset:3px\">置き場所が狭い</a></li></ul></nav>\n<p style=\"line-height:1.85;margin:.65em 0 1em\">※広告：当サイトはAmazonのアソシエイトとして、適格販売により収入を得ています。商品は用途に合う候補として挙げており、売上順位や実測によるランキングではありません。</p>\n<h2 id=\"arms\" style=\"line-height:1.45;margin:1.6em 0 .4em\">腕を軽く鍛えたい</h2>\n<figure style=\"margin:.6em 0 .8em\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/sakura-dumbbell-117-arms-20261220.webp\" alt=\"自宅のマットに並んだ軽量の固定式ダンベル\" width=\"640\" height=\"426\" decoding=\"async\" loading=\"lazy\" style=\"width:100%;max-width:640px;height:auto;display:block;margin:0 auto;border-radius:8px\"><figcaption style=\"color:#55463b;font-size:.86rem\">腕を軽く鍛えたいときの固定式ダンベルの参考イメージ。 実際の商品写真ではありません。</figcaption></figure>\n<hr style=\"border:0;border-top:3px solid #f39a32;margin:0 0 .9em\">\n<p style=\"line-height:1.85;margin:.65em 0 1em\">仕事の合間に、ひじを曲げて腕を鍛える運動から始めたい。今の使い道がそれくらいなら、私なら、まず<strong>無理なく上げ下げできる軽めの固定式を1組</strong>候補にします。重さを付け替える準備がなく、手に取ったら始められます。肩まわりにも使いたいなら、腕で使える重さをそのまま当てはめず、より軽いところから試してください。なにより、最大何kgまで増やせるかを優先する必要はありません。</p>\n<p style=\"line-height:1.85;margin:.65em 0 1em\">決め手は、ゆっくり下ろすところまで余裕があるか。店頭やジムで試せるなら、握ったまま手首を無理に曲げず、反動を使わずに扱えるかを見ます。片手ずつなら1本でも始められますが、両手で同時に使うつもりなら2本。販売画面で「1個」と「1組」を見間違えないようにしてください。</p>\n<p style=\"line-height:1.85;margin:.65em 0 1em\"><strong>買う前に試すなら：</strong>まず道具なしで、立ったままでも座っても、ひじを曲げる動きが落ち着いてできる場所を探します。重さを試すのは、次にジムや販売店で実物を安全に扱えるときで十分です。今すでに軽いダンベルを持っていて、最後までゆっくり動かせるなら、新しいセットを買うより、しばらくその1本を使って何に不便を感じるか確かめるほうが、自分に合う条件が見えてきます。</p>\n<div style=\"background:#fff7ec;border:1px solid #eacead;border-radius:9px;padding:12px 14px;margin:14px 0;\"><strong>このタイプの結論：</strong> 腕が主目的で、使いたい重さがほぼ一つなら固定式。軽いものを何段階も使い分けたい場合に、切り替え式も検討。<br><a href=\"https://hope&#45;fitness.jp/blog-entry-14.html\" style=\"color:#773508;text-decoration:underline;text-underline-offset:3px\">固定式も載っているダンベル10選で候補を探す</a></div>\n<h2 id=\"backlegs\" style=\"line-height:1.45;margin:1.6em 0 .4em\">背中や脚にも使いたい</h2>\n<figure style=\"margin:.6em 0 .8em\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/sakura-dumbbell-117-backlegs-20261220.webp\" alt=\"ベンチの近くに固定したプレート式ダンベルと追加プレート\" width=\"640\" height=\"426\" decoding=\"async\" loading=\"lazy\" style=\"width:100%;max-width:640px;height:auto;display:block;margin:0 auto;border-radius:8px\"><figcaption style=\"color:#55463b;font-size:.86rem\">買った後で重量を調整する、プレート式セットの参考イメージ。 実際の商品写真ではありません。</figcaption></figure>\n<hr style=\"border:0;border-top:3px solid #f39a32;margin:0 0 .9em\">\n<p style=\"line-height:1.85;margin:.65em 0 1em\">腕だけでなく、片手でダンベルを引いて背中を鍛えたり、両手に持って脚を鍛えたりしたい人は、今使える重さだけでなく、<strong>慣れた後に少し重くできる余地</strong>を残すと選び直しを減らせます。例えば、最初は腕に使う軽い設定で始め、背中と脚には動作に慣れてから別の重さを用意する考え方です。「最大20kg」という表示は、初日からその重さで使うという意味ではありません。</p>\n<p style=\"line-height:1.85;margin:.65em 0 1em\">私なら、交換は種目が変わるときだけで、プレート置き場を作れるならプレート式を選びます。IROTECの40kgセットは片手20kg相当が2本。両手で使う予定の人向けの候補で、片手40kgではありません。軽い重量を作れる組み合わせ、留め具の固定方法、あとで買い足すプレートが対応するかを先に見ます。重さを頻繁に行き来するなら、手間が気にならないよう切り替え式と比べてください。</p>\n<p style=\"line-height:1.85;margin:.65em 0 1em\"><strong>片手の重さと、セット全部の重さは別。</strong> 例えば片手で左右それぞれ5kgを持つなら、1本5kgが2本で合計10kgです。プレート式で片手を1kg重くする例なら、対応する0.5kgのプレートをシャフトの両側に1枚ずつ。2本とも同じだけ重くするには計4枚が必要です。表示されている総重量が同じでも、小さいプレートが十分に入っていないと、欲しい途中の重さを作れないことがあります。</p>\n<p style=\"line-height:1.85;margin:.65em 0 1em\">背中や脚に使うからといって、今すぐ大きなセットが必要とは限りません。家の器具でまだ重量を上げる必要を感じていないなら、買い替えを急がなくても大丈夫。逆に、片手用と両手用で欲しい重さがはっきり分かれてきたら、最大重量より先に「その組み合わせを左右同時に作れるか」を確かめます。手持ちのプレートを流用するなら、穴に通るかだけで判断せず、バーと留め具を含めて適合が確認できるものを選びます。</p>\n<div style=\"background:#fff7ec;border:1px solid #eacead;border-radius:9px;padding:12px 14px;margin:14px 0;\"><strong>このタイプの結論：</strong> 重さをあとから増やしたい、交換の場所と時間も取れるならプレート式。<br><a href=\"https://www.super-sports.jp/view/item/002004000003?category_page_id=ct10\" style=\"color:#773508;text-decoration:underline;text-underline-offset:3px\">メーカーのセット内容を見る</a>　<a href=\"https://hope&#45;fitness.jp/blog-entry-120.html\" style=\"color:#773508;text-decoration:underline;text-underline-offset:3px\">プレート式の買い方・互換性を詳しく読む</a></div>\n<h2 id=\"space\" style=\"line-height:1.45;margin:1.6em 0 .4em\">置き場所が狭い</h2>\n<figure style=\"margin:.6em 0 .8em\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/sakura-dumbbell-117-space-20261220.webp\" alt=\"部屋の隅にある台座付きダンベル2本と出し入れのための空間\" width=\"640\" height=\"426\" decoding=\"async\" loading=\"lazy\" style=\"width:100%;max-width:640px;height:auto;display:block;margin:0 auto;border-radius:8px\"><figcaption style=\"color:#55463b;font-size:.86rem\">台座の幅に加え、持ち上げる方向の余白を確保した例。 実際の商品写真ではありません。</figcaption></figure>\n<hr style=\"border:0;border-top:3px solid #f39a32;margin:0 0 .9em\">\n<p style=\"line-height:1.85;margin:.65em 0 1em\">部屋が狭い場合、私なら<strong>床に置けるかより、使うたびに無理なく取り出せるか</strong>で決めます。棚の下に押し込むと、幅が足りても台座から真上に抜けないことがあります。奥行きだけを見て買い、ベンチや家具が手前にあるせいで身体をひねって取ることになるのも避けたいところ。使う場所の近くに、持ち上げる方向の余白と、戻すときの足場があるかを見ます。</p>\n<p style=\"line-height:1.85;margin:.65em 0 1em\">すでに重さの違うダンベルを何本も買おうとしているなら、台座付きのワンタッチ式で2本分の置き場所にまとめられることがあります。ただし、腕に使う軽いもの一組だけでよいなら、台座のない固定式のほうが置き場所に合う場合もあります。候補の台座2台分を、新聞紙などで実際の床に置いてみると、家具や通路に干渉するか判断しやすくなります。</p>\n<p style=\"line-height:1.85;margin:.65em 0 1em\"><strong>収納で見落としやすいのは、使い終わったあとの戻し方。</strong> 新聞紙で台座の大きさを再現したら、家具との間で空の手を上下させて、無理な姿勢にならないかを確かめます。本体を出し入れする余白だけでなく、横に立てる足場と、ドアや引き出しが開く範囲も見ておきましょう。夜に使うなら、静かに置ける位置を優先。マットを敷いても落下や階下への音を防げるとは限りません。</p>\n<p style=\"line-height:1.85;margin:.65em 0 1em\">週に何度か使うなら、毎回別の部屋から運ぶことのほうが、置き場所を少し取ることより負担かもしれません。逆に、生活の通り道しか空いていないなら、ダンベルを置く前提をいったん外して、手持ちの器具や自重で続けるのも一つの選択です。</p>\n<div style=\"background:#fff7ec;border:1px solid #eacead;border-radius:9px;padding:12px 14px;margin:14px 0;\"><strong>このタイプの結論：</strong> いくつもの重さを使い、台座から出し入れできるならワンタッチ式。軽量1組だけなら固定式も残す。<br><a href=\"https://www.lysin.jp/flexbell-2kg-increment\" style=\"color:#773508;text-decoration:underline;text-underline-offset:3px\">公式の台座寸法・重量設定を見る</a>　<a href=\"https://hope&#45;fitness.jp/blog-entry-118.html\" style=\"color:#773508;text-decoration:underline;text-underline-offset:3px\">20・32・36・40kgのモデル差を詳しく読む</a></div>\n<h2 id=\"trainer\" style=\"line-height:1.45;margin:1.6em 0 .4em\">トレーナーの私がプレート式を選ぶ理由</h2>\n<hr style=\"border:0;border-top:3px solid #f39a32;margin:0 0 .9em\">\n<p style=\"line-height:1.85;margin:.65em 0 1em\">私は、同じ重さを何セットか続けて使うとき、IVANKOのプレート式を選びます。切り替えの速さよりも、引くときと戻すときに、手に合うバーで重さを扱える感覚を大事にしているからです。これは私の選び方で、同じ道具が全員に向くという意味ではありません。例えば、短時間で複数の重さを行き来する人には、私の好みを理由にプレート式をすすめることはしません。</p>\n<p style=\"line-height:1.85;margin:.65em 0 1em\">仕組みの違いと注意点は <a href=\"https://hope&#45;fitness.jp/blog-entry-117.html\" style=\"color:#773508;text-decoration:underline;text-underline-offset:3px\">FC2のワンタッチ式・プレート式比較</a> にまとめています。両方が候補に残ったら、ここで読んだ使い方に照らして比較してみてください。</p>\n<h2 id=\"decision\" style=\"line-height:1.45;margin:1.6em 0 .4em\">最後に、カートへ入れる前の確認</h2>\n<hr style=\"border:0;border-top:3px solid #f39a32;margin:0 0 .9em\">\n<p style=\"line-height:1.85;margin:.65em 0 1em\">候補が決まったら、販売ページで<strong>片手の重量・本数・使いたい軽い設定</strong>が合っているかを見ましょう。腕に使うなら軽く扱えるか、背中や脚にも使うなら重さに余裕があるか、狭い所に置くなら台座から取り出せるか。自分が選んだパターンの条件が一つでも合わなければ、買う前に一つ前の候補へ戻れます。</p>\n<p style=\"line-height:1.85;margin:.65em 0 1em\">最後は同じ条件で総額を比べます。値札が片手1本分か2本分か、送料や交換部品を含むか、使い始めてから不具合があった場合の問い合わせ先はどこか。返品の対象や条件は販売店によって異なるので、店頭で触れられないときほど先に見ます。いきなり一式そろえなくても、普段の運動が続けられる1組からで十分です。</p>\n<p style=\"line-height:1.85;margin:.65em 0 1em\">無理なく持ち上げてゆっくり下ろせる重さから始め、製品の取扱説明書に従って固定や使用条件を確認してください。</p>\n<h3 style=\"margin-top:1.5em\">よくある迷い：家族と共用するなら？</h3>\n<p style=\"line-height:1.85;margin:.65em 0 1em\">二人で共用するときは、重いほうに必要な上限だけで決めず、軽いほうが使える設定を先に見ます。例えば、片方は軽い腕の運動だけ、もう片方は脚にも使うなら、無理に一台で共用するより、すでに持っている軽い固定式を残し、足りない重さだけ後から考えると判断しやすくなります。二人が同時に使うのか、交代で使うのかでも必要な本数は変わります。</p>\n<h3 style=\"margin-top:1.5em\">ベンチやラックも、最初から必要？</h3>\n<p style=\"line-height:1.85;margin:.65em 0 1em\">立ってできる腕の運動などが目的なら、ベンチを一緒に注文する必要はありません。床近くに置けて、取り出しが苦にならないなら、ラックも後で考えられます。ただし、床から持ち上げづらい置き場所なら、重量だけでなく置く高さから見直します。台を使う場合は、台の耐荷重だけでなく、ダンベルが転がり落ちない形か、取り出す手が入るかも確認してください。</p>\n<details id=\"purchase-options\" style=\"background:#fff7ec;border:1px solid #eacead;border-radius:9px;padding:12px 14px;margin:14px 0;\"><summary style=\"cursor:pointer;font-weight:700;padding:9px 0\">条件に合った人向け：商品ページを確認する（広告）</summary>\n<p style=\"line-height:1.85;margin:.65em 0 1em\">買い替えが必要で、片手最大20kg相当の2本を探している場合の候補です。いずれも最初から最大重量で使う必要はありません。</p>\n<p style=\"line-height:1.85;margin:.65em 0 1em\">手でプレートを付け替えて使うなら、IROTEC。</p>\n<a data-product-name=\"IROTECラバーダンベル40kgセット（片手20kg×2本）\" href=\"https://www.amazon.co.jp/dp/B0041ISYZK?tag=muratakensaku-22\" rel=\"sponsored nofollow\" style=\"display:block;min-height:44px;background:#ffb75b;color:#281704;font-weight:700;text-align:center;box-sizing:border-box;padding:12px;border-radius:7px;margin:8px 0\">IROTECラバーダンベル40kgセット（片手20kg×2本）をAmazonで見る</a>\n<p style=\"line-height:1.85;margin:.65em 0 1em\">置き場所と台座の余白が取れ、こまめに重さを変えたいならフレックスベル。</p>\n<a data-product-name=\"フレックスベル20kg・2kg刻み・2本セット\" href=\"https://www.amazon.co.jp/dp/B0851FR5LS?tag=muratakensaku-22\" rel=\"sponsored nofollow\" style=\"display:block;min-height:44px;background:#ffb75b;color:#281704;font-weight:700;text-align:center;box-sizing:border-box;padding:12px;border-radius:7px;margin:8px 0\">フレックスベル20kg・2kg刻み・2本セットをAmazonで見る</a>\n</details>\n<p style=\"line-height:1.85;margin:.65em 0 1em\">パーソナルトレーナー 村田健作</p>\n</div>"}
+          PAYLOAD
+          cat > verify.py <<'PY'
+          from html.parser import HTMLParser
+          from urllib.parse import urlsplit,parse_qs,urljoin
+          from pathlib import Path
+          import urllib.request,time,json,sys
+          class Guide(HTMLParser):
+           def __init__(self):
+            super().__init__();self.depth=0;self.edition=None;self.photos=[];self.links=[];self.details=False;self.ids=[]
+           def handle_starttag(self,t,a):
+            a=dict(a)
+            if t=='div' and a.get('id')=='sakura-dumbbell-usage-guide-117':
+             self.depth=1;self.edition=a.get('data-guide-edition');return
+            if not self.depth:return
+            if t=='div':self.depth+=1
+            if t=='details' and a.get('id')=='purchase-options':self.details=True
+            if t=='img':self.photos.append(a['src'])
+            if a.get('id'):self.ids.append(a['id'])
+            if t=='a':self.links.append((a.get('href',''),self.details))
+           def handle_endtag(self,t):
+            if t=='div' and self.depth:self.depth-=1
+            if t=='details' and self.depth:self.details=False
+          payload=json.loads(Path('payload.json').read_text())
+          url='https://www.rakudadou.jp/hope-blog/blog-entry-117.html'
+          for i in range(3):
+           try:
+            rq=urllib.request.Request(url+'?advicecheck='+str(time.time_ns()),headers={'Cache-Control':'no-cache','User-Agent':'Mozilla/5.0'})
+            with urllib.request.urlopen(rq,timeout=18) as r: page=r.read().decode()
+            assert payload['title'] in page and '<span class="date_y">2026</span>/<span class="date_m">11</span>/<span class="date_d">05</span>' in page
+            p=Guide();p.feed(page)
+            wanted=Guide();wanted.feed(payload['body'])
+            assert len(wanted.photos)==4 and p.photos==wanted.photos
+            refs=lambda g:{x for x,_ in g.links if 'hope-fitness.jp' in x}
+            assert refs(wanted)==refs(p) and len(refs(p))==4
+            links=[(urlsplit(x),inside) for x,inside in p.links if 'amazon.co.jp' in x]
+            assert {u.path for u,_ in links if parse_qs(u.query).get('tag')==['muratakensaku-22']}=={'/dp/B0041ISYZK','/dp/B0851FR5LS'}
+            if sys.argv[1]=='before':
+             assert p.edition is None and 'purchase-options' not in p.ids
+            else:
+             assert p.edition=='editorial' and all(inside for _,inside in links) and 'purchase-options' in p.ids
+             assert all(x in page for x in ('買う前に試すなら','使い終わったあとの戻し方','家族と共用するなら'))
+            print('PASS',sys.argv[1],'same URL, four unchanged images, four FC2 links, two tagged buttons');break
+           except Exception:
+            if i==2:raise
+            time.sleep(2)
+          PY
+          python3 verify.py before
+          {
+          cat <<'PHP_S'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          set_exception_handler(function(Throwable $e){fwrite(STDERR,get_class($e).': '.$e->getMessage().PHP_EOL);exit(43);});
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $payload=json_decode(base64_decode(
+          PHP_S
+          printf "'%s'\n" "$(base64 -w0 payload.json)"
+          cat <<'PHP_E'
+          ),true,512,JSON_THROW_ON_ERROR);
+          $db=DATA.'articles.json';
+          $l=fopen(DATA.'write.lock','c');
+          if(!$l||!flock($l,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $rows=loadj('articles.json');$before=$rows;$matches=[];
+           foreach($rows as $i=>$row){if((int)($row['id']??0)===117)$matches[]=$i;}
+           if(count($matches)!==1)throw new RuntimeException('Expected one article 117');
+           $i=$matches[0];$old=$rows[$i];
+           if(($old['status']??'')!=='public'||($old['title']??'')!==$payload['title']||hash('sha256',$old['body']??'')!==$payload['expectedBodySHA'])throw new RuntimeException('Article changed; no write');
+           if(!str_contains($payload['body'],'data-guide-edition="editorial"'))throw new RuntimeException('Expected editorial body');
+           $rows[$i]['body']=$payload['body'];
+           $backup=tempnam(DATA,'before-hope-advice117-20261220-');
+           if(!$backup||!copy($db,$backup)||!chmod($backup,0600)||hash_file('sha256',$db)!==hash_file('sha256',$backup))throw new RuntimeException('Backup failed');
+           try { writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new RuntimeException('Readback mismatch');}
+           catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           echo "UPDATED=117\nBACKUP=".basename($backup)."\nAFTER_HASH=".hash_file('sha256',$db)."\n";
+          }finally{flock($l,LOCK_UN);fclose($l);}
+          PHP_E
+          } > update.php
+          php -l update.php
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'php -d display_errors=stderr'; }
+          connect < update.php | tee update.log
+          if ! python3 verify.py after; then
+            b=$(sed -n 's/^BACKUP=//p' update.log)
+            h=$(sed -n 's/^AFTER_HASH=//p' update.log)
+            [[ "$b" =~ ^before-hope-advice117-20261220-[A-Za-z0-9]+$ ]] && [[ "$h" =~ ^[a-f0-9]{64}$ ]] || exit 1
+            {
+              printf "<?php\n \$backup='%s';\$expected='%s';\n" "$b" "$h"
+              cat <<'PHP_R'
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $l=fopen(DATA.'write.lock','c');
+          if(!$l||!flock($l,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $db=DATA.'articles.json';
+           if(hash_file('sha256',$db)!==$expected)throw new RuntimeException('Concurrent write; refusing rollback');
+           $old=json_decode(file_get_contents(DATA.$backup),true,512,JSON_THROW_ON_ERROR);
+           writej('articles.json',$old);
+           if(loadj('articles.json')!==$old)throw new RuntimeException('Rollback readback failed');
+           echo "ROLLBACK_OK\n";
+          }finally{flock($l,LOCK_UN);fclose($l);}
+          PHP_R
+            } > rollback.php
+            connect < rollback.php
+            exit 1
+          fi
