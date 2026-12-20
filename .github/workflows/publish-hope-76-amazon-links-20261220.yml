@@ -1,0 +1,144 @@
+name: Add Amazon product links to HOPE 76
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-76-amazon-links-20261220.yml']
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Publish Amazon product links in HOPE article 76'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Back up and update only public article 76
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          cat > verify.py <<'PY'
+          from html.parser import HTMLParser
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlsplit,parse_qs
+          from pathlib import Path
+          import sys,time,json,re
+          base='https://www.rakudadou.jp/hope-blog/'
+          def get(i):
+           for n in range(4):
+            try:
+             with urlopen(Request(base+f'blog-entry-{i}.html?qa={time.time_ns()}',headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=15) as f: return f.read().decode()
+            except Exception:
+             if n==3:raise
+             time.sleep(2)
+          class Content(HTMLParser):
+           def __init__(self,h):
+            super().__init__();self.d=0;self.img=[];self.links=[];self.feed(h)
+           def handle_starttag(self,t,a):
+            a=dict(a)
+            if t=='div' and 'blog_entry_text' in a.get('class','').split():self.d=1;return
+            if not self.d:return
+            if t=='div':self.d+=1
+            if t=='img':self.img.append(a.get('src',''))
+            if t=='a':self.links.append((a.get('href',''),a.get('rel','')))
+           def handle_endtag(self,t):
+            if t=='div' and self.d:self.d-=1
+          shortlisted={'B0041ISYZK','B0851FR5LS'}
+          def amazon_id(h):
+           u=urlsplit(h)
+           if u.hostname not in ('www.amazon.co.jp','amazon.co.jp'):return None
+           m=re.search(r'/(?:dp|gp/product)/([A-Z0-9]{10})(?:/|$)',u.path)
+           if m and m[1] in shortlisted and parse_qs(u.query).get('tag')==['muratakensaku-22']:return m[1]
+          p=get(76); c=Content(p)
+          assert 'hope76-dumbbell-buying-guide' in p and 'hope76-no-equipment-image' in p and 'hope76-original-cover' in p
+          assert any('blog-entry-117.html' in a for a,r in c.links)
+          if sys.argv[1]=='before':
+           assert {amazon_id(a) for a,r in Content(get(117)).links} >= shortlisted
+           assert 'hope76-amazon-dumbbells' not in p
+           Path('before76.json').write_text(json.dumps([c.img,c.links]))
+          else:
+           imgs,links=json.loads(Path('before76.json').read_text())
+           assert c.img==imgs and 'hope76-amazon-dumbbells' in p
+           assert [list(x) for x in c.links if not amazon_id(x[0])]==links
+           assert sorted(amazon_id(a) for a,r in c.links if amazon_id(a) and 'sponsored' in r.split())==sorted(shortlisted)
+           assert 'Amazonで商品写真を見る' in p and '広告' in p
+          print('Verified article 76:',sys.argv[1])
+          PY
+          python3 verify.py before
+          cat > update.php <<'PHP_E'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          set_exception_handler(function(Throwable $e){fwrite(STDERR,get_class($e).': '.$e->getMessage().PHP_EOL);exit(43);});
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $db=DATA.'articles.json';
+          $lock=fopen(DATA.'write.lock','c');
+          if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $rows=loadj('articles.json');$before=$rows;$idx=[];
+           foreach($rows as $i=>$r)if((int)($r['id']??0)===76)$idx[]=$i;
+           if(count($idx)!==1)throw new RuntimeException('Wrong article');
+           $i=$idx[0];$r=$rows[$i];$body=$r['body']??'';
+           if(($r['status']??'')!=='public'||!str_starts_with($r['title']??'','自宅筋トレ初心者の3か月メニュー')||!str_contains($body,'hope76-no-equipment-image')||str_contains($body,'hope76-amazon-dumbbells'))throw new RuntimeException('Article changed');
+           $marker=strpos($body,'hope76-dumbbell-buying-guide');
+           $linkEnd=$marker!==false?strpos($body,'</a>',$marker):false;
+           if($linkEnd===false||!str_contains(substr($body,$marker,$linkEnd-$marker),'blog-entry-117.html'))throw new RuntimeException('Comparison anchor differs');
+           $pos=$linkEnd+4;
+           if(preg_match('~^\s*(?:</(?:strong|span|em|b|p|li|ul|div|aside|section)>\s*)+~i',substr($body,$pos),$end))$pos+=strlen($end[0]);
+           $card=<<<'HTML'
+          <aside id="hope76-amazon-dumbbells" aria-label="自宅用ダンベルの購入候補" style="margin:1.4rem 0;padding:1rem;background:#fff8ee;border:1px solid #edc99e;border-radius:10px">
+          <p style="margin:0 0 .5rem"><strong>自宅トレにダンベルを足すなら</strong> <span style="font-size:.85em">（広告）</span></p>
+          <p>自重で動きに慣れて、負荷を増やしたくなった人向けの候補です。表示の最大重量から始める必要はありません。無理なく扱える最小重量と、セットの個数を確認してください。</p>
+          <ul style="padding-left:1.3rem">
+          <li style="margin:.55rem 0"><strong>プレート式：IROTEC ラバーダンベル</strong><br>プレートを付け替えて重さを変えるタイプ。<br><a style="display:inline-block;padding:.45em 0" href="https://www.amazon.co.jp/dp/B0041ISYZK?tag=muratakensaku-22" rel="sponsored nofollow noopener" target="_blank" aria-label="IROTECのダンベルをAmazonで見る（広告）">Amazonで商品写真を見る</a></li>
+          <li style="margin:.55rem 0"><strong>可変式：FLEXBELL</strong><br>種目ごとに重さを切り替える手間を減らしたい人向け。<br><a style="display:inline-block;padding:.45em 0" href="https://www.amazon.co.jp/dp/B0851FR5LS?tag=muratakensaku-22" rel="sponsored nofollow noopener" target="_blank" aria-label="FLEXBELLのダンベルをAmazonで見る（広告）">Amazonで商品写真を見る</a></li>
+          </ul>
+          <p style="margin:.3rem 0 0;font-size:.85em">Amazonのアソシエイトとして、HOPEは適格販売により収入を得ています。</p>
+          </aside>
+          HTML;
+           $rows[$i]['body']=substr($body,0,$pos)."\n".$card."\n".substr($body,$pos);
+           $backup=tempnam(DATA,'before-hope-links76-20261220-');
+           if(!$backup||!copy($db,$backup)||!chmod($backup,0600)||hash_file('sha256',$db)!==hash_file('sha256',$backup))throw new RuntimeException('Backup failed');
+           try {writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new RuntimeException('Readback mismatch');}
+           catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           echo "UPDATED=76\nBACKUP=".basename($backup)."\nAFTER_HASH=".hash_file('sha256',$db)."\n";
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          PHP_E
+          php -l update.php
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'php -d display_errors=stderr'; }
+          connect < update.php | tee update.log
+          if ! python3 verify.py after; then
+            b=$(sed -n 's/^BACKUP=//p' update.log)
+            h=$(sed -n 's/^AFTER_HASH=//p' update.log)
+            [[ "$b" =~ ^before-hope-links76-20261220-[A-Za-z0-9]+$ ]] && [[ "$h" =~ ^[a-f0-9]{64}$ ]] || exit 1
+            {
+              printf "<?php\n \$backup='%s';\$expected='%s';\n" "$b" "$h"
+              cat <<'PHP_R'
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $l=fopen(DATA.'write.lock','c');
+          if(!$l||!flock($l,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $db=DATA.'articles.json';
+           if(hash_file('sha256',$db)!==$expected)throw new RuntimeException('Concurrent write; refusing rollback');
+           $old=json_decode(file_get_contents(DATA.$backup),true,512,JSON_THROW_ON_ERROR);
+           writej('articles.json',$old);
+           if(loadj('articles.json')!==$old)throw new RuntimeException('Rollback readback failed');
+           echo "ROLLBACK_OK\n";
+          }finally{flock($l,LOCK_UN);fclose($l);}
+          PHP_R
+            } > rollback.php
+            connect < rollback.php
+            exit 1
+          fi
