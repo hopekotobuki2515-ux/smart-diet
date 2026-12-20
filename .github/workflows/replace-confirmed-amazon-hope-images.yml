@@ -154,16 +154,30 @@ jobs:
             $body=$row['body']??'';
             if(str_contains($body,'data-hope-confirmed-image-fix'))throw new RuntimeException('Already updated '.$i);
             if($i===112){
-             $filesRe=implode('|',array_map(fn($x)=>preg_quote($x,'~'),$files));
-             $pattern='~<a\b[^>]*href\s*=\s*["\x27][^"\x27]*?/img/('.$filesRe.')/?["\x27][^>]*>\s*<img\b[^>]*\b(?:src|data-src)\s*=\s*["\x27][^"\x27]*?/\1["\x27][^>]*>\s*</a>~is';
-             $seen=[];
-             $body=preg_replace_callback($pattern,function($m)use(&$seen,$note){
-               if(isset($seen[$m[1]]))throw new RuntimeException('Duplicate confirmed image');
-               $seen[$m[1]]=true;
-               return count($seen)===1?$note('各シューズの実物写真・カラーは、本文の商品リンクからご確認ください。'):'';
-             },$body,$n);
-             if($n!==15||count(array_diff($files,array_keys($seen)))!==0)throw new RuntimeException('Unexpected ranking preview anchors: '.$n);
-             foreach($files as $v)if(str_contains($body,$v))throw new RuntimeException('Ranking image not fully detached');
+             $n=0;$seen=[];
+             $body=preg_replace_callback('~<img\b[^>]*>~is',function($m)use($files,&$seen,&$n){
+              foreach($files as $file){
+               if(!str_contains($m[0],$file))continue;
+               if(isset($seen[$file]))throw new RuntimeException('Duplicate confirmed image');
+               $seen[$file]=true;$n++;return '';
+              }
+              return $m[0];
+             },$body);
+             if($n!==15||count(array_diff($files,array_keys($seen)))!==0)throw new RuntimeException('Unexpected exact ranking images: '.$n);
+             $removedLightboxes=0;
+             $body=preg_replace_callback('~<a\b[^>]*>(.*?)</a>~is',function($m)use($files,&$removedLightboxes){
+              $open=substr($m[0],0,strpos($m[0],'>')+1);
+              if(!preg_match('~\bhref\s*=\s*["\x27]([^"\x27]+)["\x27]~is',$open,$href))return $m[0];
+              $destination=rtrim(rawurldecode(html_entity_decode($href[1])),'/');
+              if(!str_contains($destination,'/img/')||!in_array(basename($destination),$files,true))return $m[0];
+              $copy=html_entity_decode(strip_tags($m[1]),ENT_QUOTES|ENT_HTML5,'UTF-8');
+              $removedLightboxes++;
+              if(trim($copy)!==''&&trim($copy)!=="\xc2\xa0")return $m[1];
+              return '';
+             },$body);
+             echo 'RETIRED_LIGHTBOXES='.$removedLightboxes.PHP_EOL;
+             foreach($files as $v)if(str_contains($body,$v))throw new RuntimeException('Ranking image reference remains: '.$v);
+             $body=$note('各シューズの実物写真・カラーは、本文の商品リンクからご確認ください。').$body;
             }elseif($i===164){
              if(!str_contains($body,'id="hope-shoe-fit-112"'))throw new RuntimeException('Wrong child article');
              $pattern='~<figure\b[^>]*>\s*<img\b[^>]*\bsrc\s*=\s*["\x27][^"\x27]*?/202610140017488bf\.jpg["\x27][^>]*>\s*<figcaption\b[^>]*>(?:(?!</figcaption>|<a\b).)*</figcaption>\s*</figure>~is';
