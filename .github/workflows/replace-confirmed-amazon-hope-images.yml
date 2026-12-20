@@ -72,7 +72,7 @@ jobs:
           if mode=='before':
            import xml.etree.ElementTree as ET
            r=requests.get(base+'sitemaps.xml',timeout=20);r.raise_for_status()
-           urls={x.text for x in ET.fromstring(r.content).iter('{*}loc') if x.text and x.text.startswith(base)}
+           urls={x.text for x in ET.fromstring(r.content).findall('.//{*}loc') if x.text and x.text.startswith(base)}
            urls|=set(exact.values())|{base,base+'?all'}
           else:
            prior=json.loads(Path('before.json').read_text())
@@ -126,6 +126,7 @@ jobs:
           cat <<'PHP_S'
           <?php
           $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          set_exception_handler(function(Throwable $e){fwrite(STDERR,get_class($e).': '.$e->getMessage().PHP_EOL);exit(43);});
           require '/home/rakudadou/www/hope-blog/common.php';
           if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
           $files=json_decode(base64_decode(
@@ -199,7 +200,7 @@ jobs:
           PHP_E
           } > update.php
           run_ssh(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" php; }
-          run_ssh < update.php | tee update.log
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'php -d display_errors=stderr' < update.php | tee update.log
           if ! python3 check.py after; then
             b=$(sed -n 's/^BACKUP=//p' update.log)
             h=$(sed -n 's/^AFTER_HASH=//p' update.log)
