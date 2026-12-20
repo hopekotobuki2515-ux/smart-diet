@@ -1,0 +1,226 @@
+name: Correct confirmed Amazon images in Sakura HOPE blog
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/replace-confirmed-amazon-hope-images.yml']
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Replace only confirmed Amazon imagery in Sakura HOPE blog'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Safeguard and update three public rows only
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          python3 -m pip install --disable-pip-version-check requests beautifulsoup4 playwright
+          cat > target.json <<'TARGET'
+          ["202610140017488bf.jpg","20261014001711a0f.jpg","202610140016376e2.jpg","20261014001609df9.jpg","20261014001546994.jpg","20261014001518b76.jpg","20261014001444c3c.jpg","202610140014049ec.jpg","202610140013314c5.jpg","20261014001244291.jpg","20261014001206d5a.jpg","2026101400113838d.jpg","20261014001108b62.jpg","20261014001040bd0.jpg","20261014001012675.jpg"]
+          TARGET
+          cat > check.py <<'PY'
+          import concurrent.futures as cf, json,re,sys
+          from collections import Counter
+          from urllib.parse import urljoin,urlsplit,unquote
+          from pathlib import Path
+          from bs4 import BeautifulSoup
+          import requests
+          base='https://www.rakudadou.jp/hope-blog/'
+          jpg=json.loads(Path('target.json').read_text())
+          cover=base+'assets/hope-blog-images/shoe-fit-164-photo-20261220/7207545.webp'
+          flagged=set(jpg+['31rN7twcMYL._SL500_.jpg'])
+          ids=(65,112,164)
+          exact={i:base+f'blog-entry-{i}.html' for i in ids}
+          mode=sys.argv[1]
+          def name(src):return unquote(urlsplit(src).path).rsplit('/',1)[-1]
+          def body(p,i):return p.select_one(f'#e{i} .blog_entry_text')
+          def snapshot(u):
+           r=requests.get(u,headers={'Cache-Control':'no-cache'},timeout=22);r.raise_for_status()
+           p=BeautifulSoup(r.content,'html.parser')
+           cards=[]; bad=[]
+           for im in p.select('img[src]'):
+            src=urljoin(u,im['src']); n=name(src)
+            a=im.find_parent('a',href=True)
+            if a and urlsplit(urljoin(u,a['href'])).path.endswith('/blog-entry-164.html'):
+             cards.append(src)
+            if n in flagged:bad.append(n)
+           i=next((j for j,x in exact.items() if x==u),None)
+           z={'cards':cards,'bad':bad}
+           if i:
+            a=body(p,i);assert a,u
+            z['bodyimgs']=[str(x) for x in a.select('img') if name(x.get('src','')) not in flagged and name(x.get('src',''))!=name(cover)]
+            z['pexels']=[x['src'] for x in a.select('img[src*="shoe-fit-164-photo-"]')]
+            z['bodybad']=[name(x.get('src','')) for x in a.select('img') if name(x.get('src','')) in flagged]
+            z['links']=[str(x['href']) for x in a.select('a[href]') if name(x['href'].rstrip('/')) not in flagged]
+            z['affiliate']=[x['href'] for x in a.select('a[href]') if any(y in x['href'] for y in ('amazon.co.jp','amzn.to','link.amazon'))]
+            z['headings']=[x.get_text(' ',strip=True) for x in a.select('h1,h2,h3,h4')]
+            z['notes']=len(a.select('[data-hope-confirmed-image-fix]'))
+           return z
+          if mode=='before':
+           import xml.etree.ElementTree as ET
+           r=requests.get(base+'sitemaps.xml',timeout=20);r.raise_for_status()
+           urls={x.text for x in ET.fromstring(r.content).iter('{*}loc') if x.text and x.text.startswith(base)}
+           urls|=set(exact.values())|{base,base+'?all'}
+          else:
+           prior=json.loads(Path('before.json').read_text())
+           urls=set(exact.values())|{u for u,s in prior.items() if s['bad'] or any(name(z) in flagged for z in s['cards'])}
+          with cf.ThreadPoolExecutor(max_workers=9) as pool:
+           results=dict(zip(sorted(urls),pool.map(snapshot,sorted(urls))))
+          if mode=='before':
+           for i,n in [(65,1),(112,15),(164,1)]:
+            assert len(results[exact[i]]['bodybad'])==n,(i,results[exact[i]]['bodybad'])
+           assert set(results[exact[112]]['bodybad'])==set(jpg)
+           assert len(results[exact[164]]['pexels'])==7
+           r=requests.get(cover,timeout=20);r.raise_for_status();assert 'image/' in r.headers['Content-Type']
+           shared=sum(sum(name(v) in flagged for v in x['cards']) for x in results.values())
+           assert shared>=85,shared
+           print('BEFORE_PUBLIC_PAGES',len(results),'SHARED_THUMBNAILS',shared,flush=True)
+           Path('before.json').write_text(json.dumps(results,ensure_ascii=False))
+          else:
+           n=0
+           for u,a in results.items():
+            b=prior[u]
+            assert not a['bad'],(u,a['bad'])
+            for i,source in enumerate(b['cards']):
+             if name(source) in flagged:
+              assert i<len(a['cards']) and a['cards'][i]==cover,(u,a['cards'])
+              n+=1
+            if u in exact.values():
+             for k in ('bodyimgs','pexels','links','affiliate','headings'):
+              assert a[k]==b[k],(u,k)
+             assert a['notes']==1,(u,a['notes'])
+           print('AFTER_PUBLIC_PAGES',len(results),'SHARED_THUMBNAILS_REPLACED',n,flush=True)
+           from playwright.sync_api import sync_playwright
+           with sync_playwright() as p:
+            b=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+            for w in (390,1366):
+             for i,u in exact.items():
+              x=b.new_page(viewport={'width':w,'height':830})
+              assert x.goto(u,wait_until='domcontentloaded',timeout=35000).status==200
+              a=x.locator(f'#e{i} .blog_entry_text')
+              assert a.locator('[data-hope-confirmed-image-fix]').is_visible()
+              assert a.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+              if i==164:
+               assert a.locator('img[src*="shoe-fit-164-photo-"]').count()==7
+               assert a.locator('img[src*="shoe-fit-164-photo-"]').evaluate_all('imgs=>Promise.all(imgs.map(i=>i.decode())).then(()=>imgs.every(i=>i.naturalWidth===640))')
+              x.close()
+             print('PASS live width',w,flush=True)
+            b.close()
+          PY
+          python3 check.py before
+          {
+          cat <<'PHP_S'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $files=json_decode(base64_decode(
+          PHP_S
+          printf "'%s'\n" "$(base64 -w0 target.json)"
+          cat <<'PHP_E'
+          ),true,512,JSON_THROW_ON_ERROR);
+          $source='https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/shoe-fit-164-photo-20261220/7207545.webp';
+          $note=function($text){return '<p data-hope-confirmed-image-fix="1" style="margin:12px auto;padding:10px 14px;max-width:640px;border-left:3px solid #f39a32;background:#fff9f0;color:#463328;font-size:.95em">'.$text.'</p>';};
+          $target=[65,112,164];
+          $l=fopen(DATA.'write.lock','c');
+          if(!$l||!flock($l,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $rows=loadj('articles.json');$before=$rows;$found=[];$matched=[];$meta=[];
+           foreach($rows as $ind=>$row){
+            $i=(int)($row['id']??0);
+            if(!in_array($i,$target,true))continue;
+            if(($row['status']??'')!=='public'||isset($found[$i]))throw new RuntimeException('Not one public row '.$i);
+            $found[$i]=true;
+            $body=$row['body']??'';
+            if(str_contains($body,'data-hope-confirmed-image-fix'))throw new RuntimeException('Already updated '.$i);
+            if($i===112){
+             $filesRe=implode('|',array_map(fn($x)=>preg_quote($x,'~'),$files));
+             $pattern='~<a\b[^>]*href\s*=\s*["\x27][^"\x27]*?/img/('.$filesRe.')/?["\x27][^>]*>\s*<img\b[^>]*\b(?:src|data-src)\s*=\s*["\x27][^"\x27]*?/\1["\x27][^>]*>\s*</a>~is';
+             $seen=[];
+             $body=preg_replace_callback($pattern,function($m)use(&$seen,$note){
+               if(isset($seen[$m[1]]))throw new RuntimeException('Duplicate confirmed image');
+               $seen[$m[1]]=true;
+               return count($seen)===1?$note('各シューズの実物写真・カラーは、本文の商品リンクからご確認ください。'):'';
+             },$body,$n);
+             if($n!==15||count(array_diff($files,array_keys($seen)))!==0)throw new RuntimeException('Unexpected ranking preview anchors: '.$n);
+             foreach($files as $v)if(str_contains($body,$v))throw new RuntimeException('Ranking image not fully detached');
+            }elseif($i===164){
+             if(!str_contains($body,'id="hope-shoe-fit-112"'))throw new RuntimeException('Wrong child article');
+             $pattern='~<figure\b[^>]*>\s*<img\b[^>]*\bsrc\s*=\s*["\x27][^"\x27]*?/202610140017488bf\.jpg["\x27][^>]*>\s*<figcaption\b[^>]*>(?:(?!</figcaption>|<a\b).)*</figcaption>\s*</figure>~is';
+             $body=preg_replace($pattern,$note('紹介モデルの実物写真や色は、各シューズの商品リンクからご確認ください。'),$body,-1,$n);
+             if($n!==1||str_contains($body,'202610140017488bf.jpg')||substr_count($body,'/shoe-fit-164-photo-20261220/')!==7)throw new RuntimeException('Unexpected photo in 164');
+            }else{
+             $pattern='~<p\b[^>]*>\s*<img\b[^>]*\bsrc\s*=\s*["\x27]https://m\.media-amazon\.com/images/I/31rN7twcMYL\._SL500_\.jpg["\x27][^>]*>\s*</p>~is';
+             $body=preg_replace($pattern,$note('プライマソールの実物写真は、本文の商品リンクからご確認ください。'),$body,-1,$n);
+             if($n!==1||str_contains($body,'31rN7twcMYL'))throw new RuntimeException('Unexpected photo in 65');
+            }
+            $matched[$i]=$n;
+            foreach(['image','eyecatch','thumbnail','cover','og_image'] as $k){
+             if(!isset($row[$k])||!is_string($row[$k]))continue;
+             $base=basename(rtrim(parse_url($row[$k],PHP_URL_PATH)??'','/'));
+             if(in_array($base,$files,true)||$base==='31rN7twcMYL._SL500_.jpg'){
+              $row[$k]=($i===65?'':$source);$meta[$i][]=$k;
+             }
+            }
+            if($i===164){
+             if(($row['image']??'')!==$source||($row['eyecatch']??'')!==$source)throw new RuntimeException('Unexpected guide shared thumbnail source');
+             $row['eyecatch_alt']='ランニング用の靴下と靴で試着を確認するイメージ写真（Pexels）';
+            }elseif(isset($meta[$i])&&$i===112&&array_key_exists('eyecatch_alt',$row)){
+             $row['eyecatch_alt']='シューズの試着イメージ写真（Pexels）';
+            }elseif(isset($meta[$i])&&$i===65&&array_key_exists('eyecatch_alt',$row)){
+             $row['eyecatch_alt']='';
+            }
+            $row['body']=$body;$rows[$ind]=$row;
+           }
+           if(count($found)!==3)throw new RuntimeException('Target rows missing');
+           $backup=tempnam(DATA,'before-confirmed-amazon-image-fix-');
+           if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new RuntimeException('Backup failed');
+           try{
+            writej('articles.json',$rows);
+            if(loadj('articles.json')!==$rows)throw new RuntimeException('Readback mismatch');
+           }catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           echo 'UPDATE_COUNTS='.json_encode($matched).PHP_EOL.'META='.json_encode($meta).PHP_EOL;
+           echo 'BACKUP='.basename($backup).PHP_EOL.'AFTER_HASH='.hash_file('sha256',DATA.'articles.json').PHP_EOL;
+          }finally{flock($l,LOCK_UN);fclose($l);}
+          PHP_E
+          } > update.php
+          run_ssh(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" php; }
+          run_ssh < update.php | tee update.log
+          if ! python3 check.py after; then
+            b=$(sed -n 's/^BACKUP=//p' update.log)
+            h=$(sed -n 's/^AFTER_HASH=//p' update.log)
+            [[ "$b" =~ ^before-confirmed-amazon-image-fix-[A-Za-z0-9]+$ ]]
+            [[ "$h" =~ ^[a-f0-9]{64}$ ]]
+            {
+              printf "<?php\n \$backup='%s';\$expected='%s';\n" "$b" "$h"
+              cat <<'PHP_R'
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $l=fopen(DATA.'write.lock','c');
+          if(!$l||!flock($l,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+            if(hash_file('sha256',DATA.'articles.json')!==$expected)throw new RuntimeException('Concurrent write; preserve newer article data');
+            $old=json_decode(file_get_contents(DATA.$backup),true,512,JSON_THROW_ON_ERROR);
+            writej('articles.json',$old);
+            if(loadj('articles.json')!==$old)throw new RuntimeException('Rollback readback failed');
+            echo "ROLLBACK_OK\n";
+          }finally{flock($l,LOCK_UN);fclose($l);}
+          PHP_R
+            } > rollback.php
+            run_ssh < rollback.php
+            exit 1
+          fi
