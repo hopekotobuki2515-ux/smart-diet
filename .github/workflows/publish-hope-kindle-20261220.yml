@@ -78,7 +78,9 @@ jobs:
              for home in (root,canonical,root+'hope-mobile/'):
               page.route(home,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
              for u,key in ((book,'index.html'),(book+'cover.webp','cover.webp')):
-              page.route(u,lambda r,k=key:r.fulfill(content_type=assets[k][0],body=assets[k][1]))
+              def serve_asset(k):
+               return lambda r:r.fulfill(content_type=assets[k][0],body=assets[k][1])
+              page.route(u,serve_asset(key))
             resp=page.goto(root,wait_until='domcontentloaded',timeout=35000)
             page.locator('.hope-kindle-launch').first.wait_for(state='attached',timeout=16000)
             print('HOME',w,resp.status,page.url,page.locator('.hope-kindle-launch').count(),flush=True)
