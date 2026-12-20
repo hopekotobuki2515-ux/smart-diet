@@ -1,0 +1,160 @@
+name: Clarify the first steps in two Sakura HOPE articles
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-article-intros-20261220.yml']
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Clarify introductions on Sakura articles 23 and 152'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Safeguard and update two public article introductions only
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          python3 -m pip install --disable-pip-version-check requests beautifulsoup4 playwright
+          cat > intro.json <<'DATA_JSON'
+          {"23":"<div data-hope-intro-20261220=\"23\" style=\"box-sizing:border-box;margin:0 0 1.25em;padding:14px 16px;border-left:4px solid #f39a32;background:#fff8ed;color:#32251c;border-radius:8px;overflow-wrap:anywhere\"><p style=\"margin:0 0 .55em\"><strong>スライドボードだけで簡単に痩せるわけではありません。</strong> ただ、自宅で有酸素運動を続けるための道具にはなります。集合住宅なら、足音や床の振動、左右に動けるスペースも先に確認しましょう。</p><p style=\"margin:0\"><a href=\"https://www.rakudadou.jp/hope-blog/blog-entry-55.html\" style=\"color:#8b300d;text-decoration:underline;font-weight:700\">スライドボードの使い方・おすすめ10選を見る →</a></p></div>","152":"<div data-hope-intro-20261220=\"152\" style=\"box-sizing:border-box;margin:0 0 1.25em;padding:14px 16px;border-left:4px solid #f39a32;background:#fff8ed;color:#32251c;border-radius:8px;overflow-wrap:anywhere\"><p style=\"margin:0 0 .55em\"><strong>たんぱく質だけでなく、食事で足りないエネルギーも補いたい人に向くのがウエイトゲイナーです。</strong> 知りたいところから読めます。</p><ul style=\"margin:0;padding-left:1.25em\"><li><a href=\"#parent-topic-3\" style=\"color:#8b300d;text-decoration:underline;font-weight:700\">普通のプロテインとの違い</a></li><li><a href=\"#parent-topic-5\" style=\"color:#8b300d;text-decoration:underline;font-weight:700\">Kentai ウェイトゲインの特徴・成分</a></li></ul></div>"}
+          DATA_JSON
+          cat > verify.py <<'PY'
+          from pathlib import Path
+          from bs4 import BeautifulSoup
+          from urllib.parse import urljoin, urlsplit
+          import requests,json,sys
+          from playwright.sync_api import sync_playwright
+          base='https://www.rakudadou.jp/hope-blog/'
+          urls={i:base+f'blog-entry-{i}.html' for i in (23,152)}
+          after=sys.argv[1]=='after'
+          def page(u):
+           r=requests.get(u,headers={'Cache-Control':'no-cache','User-Agent':'Mozilla/5.0','Accept':'text/html,application/xhtml+xml'},timeout=25)
+           r.raise_for_status()
+           return BeautifulSoup(r.content,'html.parser')
+          dest=page(base+'blog-entry-55.html')
+          assert dest.select_one('#e55 .blog_entry_text')
+          a={}
+          for i,u in urls.items():
+           p=page(u)
+           b=p.select_one(f'#e{i} .blog_entry_text')
+           assert b,(i,'body')
+           mark=b.select(f'[data-hope-intro-20261220="{i}"]')
+           assert len(mark)==int(after),(i,'new intro')
+           if i==152:
+            assert all(p.find(id='parent-topic-'+j) for j in ('3','5')),(i,'missing section')
+           if after:
+            new=mark[0]
+            found=[urljoin(u,x['href']) for x in new.select('a[href]')]
+            desired=[base+'blog-entry-55.html'] if i==23 else [u+'#parent-topic-3',u+'#parent-topic-5']
+            assert found==desired,(i,found)
+            new.decompose()
+           a[str(i)]={'old_links':[str(x) for x in b.select('a[href]')],'old_images':[str(x) for x in b.select('img')],'old_headings':[str(x) for x in b.select('h1,h2,h3,h4')],'old_text':b.get_text(' ',strip=True)}
+          if not after:
+           Path('before.json').write_text(json.dumps(a,ensure_ascii=False))
+          else:
+           before=json.loads(Path('before.json').read_text())
+           assert before==a,[(i,[k for k in a[i] if a[i][k]!=before[i][k]]) for i in a]
+           with sync_playwright() as pw:
+            browser=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+            for w in (390,1366):
+             for i,u in urls.items():
+              x=browser.new_page(viewport={'width':w,'height':830})
+              # Prevent our verification from contributing to the analytics.
+              x.route('**/*',lambda route: route.abort() if any(n in urlsplit(route.request.url).hostname.lower() for n in ('google-analytics.com','googletagmanager.com','analytics.google.com')) else route.continue_())
+              assert x.goto(u,wait_until='domcontentloaded',timeout=35000).status==200
+              b=x.locator(f'#e{i} .blog_entry_text [data-hope-intro-20261220="{i}"]')
+              assert b.is_visible() and b.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+              for l in b.locator('a').all():
+               assert l.is_visible()
+               if i==152:
+                fragment=l.get_attribute('href')
+                l.click()
+                assert x.url.endswith(fragment)
+                assert x.locator(fragment).is_visible()
+              x.close()
+             print('PASS INTRO WIDTH',w,flush=True)
+            browser.close()
+          print('PASS',sys.argv[1],flush=True)
+          PY
+          python3 verify.py before
+          {
+          cat <<'PHP_S'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          set_exception_handler(function(Throwable $e){fwrite(STDERR,get_class($e).': '.$e->getMessage().PHP_EOL);exit(43);});
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $intros=json_decode(base64_decode(
+          PHP_S
+          printf "'%s'\n" "$(base64 -w0 intro.json)"
+          cat <<'PHP_E'
+          ),true,512,JSON_THROW_ON_ERROR);
+          $l=fopen(DATA.'write.lock','c');
+          if(!$l||!flock($l,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $rows=loadj('articles.json');$before=$rows;$found=[];
+           foreach($rows as $ind=>$row){
+            $i=(int)($row['id']??0);
+            if(!isset($intros[$i]))continue;
+            if(($row['status']??'')!=='public'||isset($found[$i]))throw new RuntimeException('Not one public row '.$i);
+            $body=$row['body']??'';
+            if(!$body||str_contains($body,'data-hope-intro-20261220'))throw new RuntimeException('Missing or already updated '.$i);
+            if($i===23&&!str_contains($body,'blog-entry-55.html'))throw new RuntimeException('Unexpected comparison URL');
+            if($i===152&&(!str_contains($body,'parent-topic-3')||!str_contains($body,'parent-topic-5')))throw new RuntimeException('Unexpected section IDs');
+            $found[$i]=true;
+            $rows[$ind]['body']=$intros[$i]."\n".$body;
+            if(substr($rows[$ind]['body'],strlen($intros[$i])+1)!==$body)throw new RuntimeException('Body changed');
+           }
+           if(count($found)!==2)throw new RuntimeException('Target rows missing');
+           $backup=tempnam(DATA,'before-hope-intro-20261220-');
+           if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new RuntimeException('Backup failed');
+           try{
+            writej('articles.json',$rows);
+            if(loadj('articles.json')!==$rows)throw new RuntimeException('Readback mismatch');
+           }catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           echo 'UPDATED='.implode(',',array_keys($found)).PHP_EOL;
+           echo 'BACKUP='.basename($backup).PHP_EOL.'AFTER_HASH='.hash_file('sha256',DATA.'articles.json').PHP_EOL;
+          }finally{flock($l,LOCK_UN);fclose($l);}
+          PHP_E
+          } > update.php
+          if command -v php >/dev/null; then php -l update.php; fi
+          run_ssh(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" php; }
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'php -d display_errors=stderr' < update.php | tee update.log
+          if ! python3 verify.py after; then
+            b=$(sed -n 's/^BACKUP=//p' update.log)
+            h=$(sed -n 's/^AFTER_HASH=//p' update.log)
+            [[ "$b" =~ ^before-hope-intro-20261220-[A-Za-z0-9]+$ ]]
+            [[ "$h" =~ ^[a-f0-9]{64}$ ]]
+            {
+              printf "<?php\n \$backup='%s';\$expected='%s';\n" "$b" "$h"
+              cat <<'PHP_R'
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $l=fopen(DATA.'write.lock','c');
+          if(!$l||!flock($l,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+            if(hash_file('sha256',DATA.'articles.json')!==$expected)throw new RuntimeException('Concurrent write; preserve newer article data');
+            $old=json_decode(file_get_contents(DATA.$backup),true,512,JSON_THROW_ON_ERROR);
+            writej('articles.json',$old);
+            if(loadj('articles.json')!==$old)throw new RuntimeException('Rollback readback failed');
+            echo "ROLLBACK_OK\n";
+          }finally{flock($l,LOCK_UN);fclose($l);}
+          PHP_R
+            } > rollback.php
+            run_ssh < rollback.php
+            exit 1
+          fi
