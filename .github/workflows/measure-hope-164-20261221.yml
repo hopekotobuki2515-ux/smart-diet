@@ -1,0 +1,213 @@
+name: Measure HOPE article 164 product button views
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/measure-hope-164-20261221.yml']
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Measure product button views on HOPE article 164'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Add display measurement to public article 164 only
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          cat > verify.py <<'PY'
+          from urllib.request import Request,urlopen
+          from pathlib import Path
+          import sys,re,time
+          def get():
+           url='https://www.rakudadou.jp/hope-blog/blog-entry-164.html'
+           for n in range(4):
+            try:
+             with urlopen(Request(url+'?verify164='+str(time.time_ns()),headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=14) as r:
+              return r.read().decode()
+            except Exception:
+             if n==3:raise
+             time.sleep(2)
+          page=get()
+          article=re.search(r'<article id="hope-shoe-fit-112"[^>]*>.*?</article>',page,re.S).group()
+          assert all(article.count(x+'?tag=muratakensaku-22')==1 for x in ('B0D5GZDCKR','B0DPFHYQPX'))
+          assert 'G-Y4G18KF9NV' in page and 'amazon_click' in page
+          marker='<script id="hope164-cta-measure-v1">'
+          if sys.argv[1]=='before':
+           assert marker not in page
+           Path('before164.html').write_text(article)
+          else:
+           assert article==Path('before164.html').read_text(), 'Visible article content changed'
+           assert page.count(marker)==1
+           block=page.split(marker,1)[1].split('</script>',1)[0].strip()
+           assert block==Path('measure.js').read_text().strip(), 'Measurement script not rendered intact'
+          print('Verified article 164:',sys.argv[1])
+          PY
+          cat > measure.js <<'JS_E'
+          (function () {
+            'use strict';
+            if (location.pathname !== '/hope-blog/blog-entry-164.html' || !('IntersectionObserver' in window)) return;
+            const query = new URLSearchParams(location.search);
+            if (query.has('preview_entry')) return;
+            const eventName = query.get('hope_measure') === 'work' ? 'hope_amazon_cta_view_test' : 'hope_amazon_cta_view';
+            const productIds = ['B0D5GZDCKR', 'B0DPFHYQPX'];
+            const buttons = [...document.querySelectorAll('#hope-shoe-fit-112 a.product-cta[data-amazon-link]')].filter(function (el) {
+              const u = new URL(el.href, location.href);
+              return u.hostname === 'www.amazon.co.jp' && productIds.includes(u.pathname.split('/')[2]) && u.searchParams.get('tag') === 'muratakensaku-22';
+            });
+            if (buttons.length !== 2) return;
+            const pending = new Map();
+            const sent = new Set();
+            function cancel(el) {
+              if (pending.has(el)) clearTimeout(pending.get(el));
+              pending.delete(el);
+            }
+            const observer = new IntersectionObserver(function (entries) {
+              entries.forEach(function (entry) {
+                const el = entry.target;
+                if (!entry.isIntersecting || entry.intersectionRatio < 0.5 || document.hidden) { cancel(el); return; }
+                if (sent.has(el) || pending.has(el)) return;
+                pending.set(el, setTimeout(function () {
+                  pending.delete(el);
+                  if (document.hidden || typeof window.gtag !== 'function') return;
+                  window.gtag('event', eventName, {
+                    article_id: '164',
+                    product_name: el.dataset.productName,
+                    amazon_link_type: el.dataset.amazonLinkType || 'button',
+                    link_url: el.href,
+                    page_location: location.origin + location.pathname
+                  });
+                  sent.add(el);
+                  observer.unobserve(el);
+                }, 1000));
+              });
+            }, {threshold: [0.5]});
+            document.addEventListener('visibilitychange', function () {
+              buttons.forEach(function (el) {
+                cancel(el);
+                if (sent.has(el)) return;
+                observer.unobserve(el);
+                if (!document.hidden) observer.observe(el);
+              });
+            });
+            buttons.forEach(function (el) { observer.observe(el); });
+          })();
+          JS_E
+          node --check measure.js
+          python3 verify.py before
+          cat > update.php <<'PHP_E'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          set_exception_handler(function(Throwable $e){fwrite(STDERR,get_class($e).': '.$e->getMessage().PHP_EOL);exit(43);});
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $db=DATA.'articles.json';
+          $lock=fopen(DATA.'write.lock','c');
+          if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $rows=loadj('articles.json');$before=$rows;$idx=[];
+           foreach($rows as $i=>$r)if((int)($r['id']??0)===164)$idx[]=$i;
+           if(count($idx)!==1)throw new RuntimeException('Wrong article');
+           $i=$idx[0];$r=$rows[$i];$body=$r['body']??'';
+           if(($r['status']??'')!=='public'||!str_starts_with($r['title']??'','ランニングシューズの横幅がきついときは？')||!str_contains($body,'id="hope-shoe-fit-112"')||str_contains($body,'hope164-cta-measure-v1'))throw new RuntimeException('Article changed');
+           foreach(['B0D5GZDCKR','B0DPFHYQPX'] as $asin)if(substr_count($body,$asin.'?tag=muratakensaku-22')!==1)throw new RuntimeException('Product mismatch');
+           $script=<<<'HTML'
+          <script id="hope164-cta-measure-v1">
+          (function () {
+            'use strict';
+            if (location.pathname !== '/hope-blog/blog-entry-164.html' || !('IntersectionObserver' in window)) return;
+            const query = new URLSearchParams(location.search);
+            if (query.has('preview_entry')) return;
+            const eventName = query.get('hope_measure') === 'work' ? 'hope_amazon_cta_view_test' : 'hope_amazon_cta_view';
+            const productIds = ['B0D5GZDCKR', 'B0DPFHYQPX'];
+            const buttons = [...document.querySelectorAll('#hope-shoe-fit-112 a.product-cta[data-amazon-link]')].filter(function (el) {
+              const u = new URL(el.href, location.href);
+              return u.hostname === 'www.amazon.co.jp' && productIds.includes(u.pathname.split('/')[2]) && u.searchParams.get('tag') === 'muratakensaku-22';
+            });
+            if (buttons.length !== 2) return;
+            const pending = new Map();
+            const sent = new Set();
+            function cancel(el) {
+              if (pending.has(el)) clearTimeout(pending.get(el));
+              pending.delete(el);
+            }
+            const observer = new IntersectionObserver(function (entries) {
+              entries.forEach(function (entry) {
+                const el = entry.target;
+                if (!entry.isIntersecting || entry.intersectionRatio < 0.5 || document.hidden) { cancel(el); return; }
+                if (sent.has(el) || pending.has(el)) return;
+                pending.set(el, setTimeout(function () {
+                  pending.delete(el);
+                  if (document.hidden || typeof window.gtag !== 'function') return;
+                  window.gtag('event', eventName, {
+                    article_id: '164',
+                    product_name: el.dataset.productName,
+                    amazon_link_type: el.dataset.amazonLinkType || 'button',
+                    link_url: el.href,
+                    page_location: location.origin + location.pathname
+                  });
+                  sent.add(el);
+                  observer.unobserve(el);
+                }, 1000));
+              });
+            }, {threshold: [0.5]});
+            document.addEventListener('visibilitychange', function () {
+              buttons.forEach(function (el) {
+                cancel(el);
+                if (sent.has(el)) return;
+                observer.unobserve(el);
+                if (!document.hidden) observer.observe(el);
+              });
+            });
+            buttons.forEach(function (el) { observer.observe(el); });
+          })();
+          </script>
+          HTML;
+           $rows[$i]['body']=$body."\n".$script;
+           $backup=tempnam(DATA,'before-hope-measure164-20261221-');
+           if(!$backup||!copy($db,$backup)||!chmod($backup,0600)||hash_file('sha256',$db)!==hash_file('sha256',$backup))throw new RuntimeException('Backup failed');
+           try {writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new RuntimeException('Readback mismatch');}
+           catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           echo "UPDATED=164\nBACKUP=".basename($backup)."\nAFTER_HASH=".hash_file('sha256',$db)."\n";
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          PHP_E
+          php -l update.php
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'php -d display_errors=stderr'; }
+          connect < update.php | tee update.log
+          if ! python3 verify.py after; then
+            b=$(sed -n 's/^BACKUP=//p' update.log)
+            h=$(sed -n 's/^AFTER_HASH=//p' update.log)
+            [[ "$b" =~ ^before-hope-measure164-20261221-[A-Za-z0-9]+$ ]] && [[ "$h" =~ ^[a-f0-9]{64}$ ]] || exit 1
+            {
+              printf "<?php\n \$backup='%s';\$expected='%s';\n" "$b" "$h"
+              cat <<'PHP_R'
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $l=fopen(DATA.'write.lock','c');
+          if(!$l||!flock($l,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $db=DATA.'articles.json';
+           if(hash_file('sha256',$db)!==$expected)throw new RuntimeException('Concurrent write; refusing rollback');
+           $old=json_decode(file_get_contents(DATA.$backup),true,512,JSON_THROW_ON_ERROR);
+           writej('articles.json',$old);
+           if(loadj('articles.json')!==$old)throw new RuntimeException('Rollback readback failed');
+           echo "ROLLBACK_OK\n";
+          }finally{flock($l,LOCK_UN);fclose($l);}
+          PHP_R
+            } > rollback.php
+            connect < rollback.php
+            exit 1
+          fi
