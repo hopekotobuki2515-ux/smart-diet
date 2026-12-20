@@ -1,0 +1,137 @@
+name: Link Sakura home training to its dumbbell guide
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/link-hope-home-training-76-dumbbell-117-20261220.yml']
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Connect Sakura home training 76 to dumbbell guide 117'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Add only the approved reading path on Sakura 76
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          cat > verify.py <<'PY'
+          from html.parser import HTMLParser
+          from urllib.parse import urlsplit,parse_qs,urljoin
+          from urllib.request import Request,urlopen
+          from pathlib import Path
+          import re, time, sys, json
+          root='https://www.rakudadou.jp'
+          base=root+'/hope-blog/blog-entry-76.html'
+          guide=root+'/hope-blog/blog-entry-117.html'
+          before=sys.argv[1]=='before'
+          def get(u):
+           with urlopen(Request(u+'?linkcheck='+str(time.time_ns()),headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=18) as r: return r.read().decode()
+          def getter(u):
+           for i in range(3):
+            try:return get(u)
+            except Exception:
+             if i==2:raise
+             time.sleep(2)
+          class Content(HTMLParser):
+           def __init__(self):
+            super().__init__();self.d=0;self.links=[];self.photos=[];self.ids=[];self.mark=[]
+           def handle_starttag(self,t,a):
+            a=dict(a)
+            if t=='div' and 'blog_entry_text' in a.get('class','').split():self.d=1;return
+            if not self.d:return
+            if t=='div':self.d+=1
+            if t=='img':self.photos.append(a.get('src',''))
+            if t=='a':
+             x=urljoin(base,a.get('href',''));self.links.append(x)
+             if a.get('id')=='hope76-dumbbell-buying-guide':self.mark.append(x)
+            if a.get('id'):self.ids.append(a['id'])
+           def handle_endtag(self,t):
+            if t=='div' and self.d:self.d-=1
+          b=Content();b.feed(getter(base))
+          assert 'home06' in b.ids and len(b.photos)>0
+          g=Content();g.feed(getter(guide))
+          assert 'sakura-dumbbell-usage-guide-117' in g.ids
+          assert {urlsplit(x).path for x in g.links if 'amazon.co.jp' in x and parse_qs(urlsplit(x).query).get('tag')==['muratakensaku-22']}=={'/dp/B0041ISYZK','/dp/B0851FR5LS'}
+          previous=root+'/hope-blog/blog-entry-78.html'
+          if before:
+           assert 'hope76-start-without-equipment' not in b.ids and b.links.count(previous)==1 and not b.mark
+           Path('before.json').write_text(json.dumps([b.links,b.photos]))
+          else:
+           old_links,old_photos=json.loads(Path('before.json').read_text())
+           assert b.ids.count('hope76-start-without-equipment')==1 and b.mark==[guide]
+           assert b.links==[guide if x==previous else x for x in old_links]
+           assert b.photos==old_photos
+          print('VERIFIED',sys.argv[1])
+          PY
+          python3 verify.py before
+          cat > update.php <<'PHP_E'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          set_exception_handler(function(Throwable $e){fwrite(STDERR,get_class($e).': '.$e->getMessage().PHP_EOL);exit(43);});
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $db=DATA.'articles.json';
+          $l=fopen(DATA.'write.lock','c');
+          if(!$l||!flock($l,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $rows=loadj('articles.json');$before=$rows;$matches=[];
+           foreach($rows as $i=>$row){if((int)($row['id']??0)===76)$matches[]=$i;}
+           if(count($matches)!==1)throw new RuntimeException('Expected one article 76');
+           $i=$matches[0];$old=$rows[$i];$body=$old['body']??'';
+           if(($old['status']??'')!=='public'||!str_starts_with($old['title']??'','自宅筋トレ初心者の3か月メニュー')||str_contains($body,'hope76-dumbbell-buying-guide'))throw new RuntimeException('Article changed');
+           $from=['<h3>最初からダンベルとベンチが必要？</h3>', '関連記事｜ダンベル・ベンチの選び方', 'ダンベルやトレーニングベンチの購入を検討している方は、器具選びを詳しく解説した記事も参考にしてください。'];
+           $to=['<h3 id="hope76-start-without-equipment" style="scroll-margin-top:6rem">最初からダンベルとベンチが必要？</h3>','ダンベルを買い足したくなったら','まずは器具なしで始めても大丈夫です。続けてみて、いまの運動にもう少し重さを足したいと思ったら、鍛えたい部位や置き場所から、自分に合うダンベルを選べます。'];
+           foreach($from as $k=>$a){if(substr_count($body,$a)!==1)throw new RuntimeException('Expected passage not unique: '.$k);$body=str_replace($a,$to[$k],$body);}
+           $pat='~<a(?=[^>]*\bhref=["\'](?:/hope-blog/|https://(?:www[.]rakudadou[.]jp/hope-blog/|hope-fitness[.]jp/))blog-entry-78[.]html["\'])[^>]*>\s*初心者向けダンベルの選び方 ＞\s*</a>~u';
+           $newlink='<a id="hope76-dumbbell-buying-guide" href="https://www.rakudadou.jp/hope-blog/blog-entry-117.html" style="color:#a52820;font-weight:700;text-decoration:underline;">腕・背中や脚・置き場所からダンベルを選ぶ →</a>';
+           $body=preg_replace($pat,$newlink,$body,1,$count);
+           if(!$body||$count!==1)throw new RuntimeException('Expected old article link not found');
+           $rows[$i]['body']=$body;
+           $backup=tempnam(DATA,'before-hope-bridge76-20261220-');
+           if(!$backup||!copy($db,$backup)||!chmod($backup,0600)||hash_file('sha256',$db)!==hash_file('sha256',$backup))throw new RuntimeException('Backup failed');
+           try { writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new RuntimeException('Readback mismatch');}
+           catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           echo "UPDATED=76\nBACKUP=".basename($backup)."\nAFTER_HASH=".hash_file('sha256',$db)."\n";
+          }finally{flock($l,LOCK_UN);fclose($l);}
+          PHP_E
+          php -l update.php
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'php -d display_errors=stderr'; }
+          connect < update.php | tee update.log
+          if ! python3 verify.py after; then
+            b=$(sed -n 's/^BACKUP=//p' update.log)
+            h=$(sed -n 's/^AFTER_HASH=//p' update.log)
+            [[ "$b" =~ ^before-hope-bridge76-20261220-[A-Za-z0-9]+$ ]] && [[ "$h" =~ ^[a-f0-9]{64}$ ]] || exit 1
+            {
+              printf "<?php\n \$backup='%s';\$expected='%s';\n" "$b" "$h"
+              cat <<'PHP_R'
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $l=fopen(DATA.'write.lock','c');
+          if(!$l||!flock($l,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $db=DATA.'articles.json';
+           if(hash_file('sha256',$db)!==$expected)throw new RuntimeException('Concurrent write; refusing rollback');
+           $old=json_decode(file_get_contents(DATA.$backup),true,512,JSON_THROW_ON_ERROR);
+           writej('articles.json',$old);
+           if(loadj('articles.json')!==$old)throw new RuntimeException('Rollback readback failed');
+           echo "ROLLBACK_OK\n";
+          }finally{flock($l,LOCK_UN);fclose($l);}
+          PHP_R
+            } > rollback.php
+            connect < rollback.php
+            exit 1
+          fi
