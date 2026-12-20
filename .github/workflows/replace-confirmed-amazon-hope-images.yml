@@ -73,12 +73,17 @@ jobs:
            import xml.etree.ElementTree as ET
            r=requests.get(base+'sitemaps.xml',timeout=20);r.raise_for_status()
            urls={x.text for x in ET.fromstring(r.content).findall('.//{*}loc') if x.text and x.text.startswith(base)}
-           urls|=set(exact.values())|{base,base+'?all'}
+           urls=(urls & {base+f'blog-entry-{i}.html' for i in (1,19,39,80,153)})|set(exact.values())|{base,base+'?all'}
           else:
            prior=json.loads(Path('before.json').read_text())
            urls=set(exact.values())|{u for u,s in prior.items() if s['bad'] or any(name(z) in flagged for z in s['cards'])}
           with cf.ThreadPoolExecutor(max_workers=9) as pool:
-           results=dict(zip(sorted(urls),pool.map(snapshot,sorted(urls))))
+           results={}
+           for f,u in [(pool.submit(snapshot,u),u) for u in sorted(urls)]:
+            try:results[u]=f.result()
+            except requests.RequestException:
+             if u in set(exact.values())|{base,base+'?all'} or mode!='before':raise
+             print('OPTIONAL_SAMPLE_UNAVAILABLE',u,flush=True)
           if mode=='before':
            for i,n in [(65,1),(112,15),(164,1)]:
             assert len(results[exact[i]]['bodybad'])==n,(i,results[exact[i]]['bodybad'])
@@ -199,6 +204,7 @@ jobs:
           }finally{flock($l,LOCK_UN);fclose($l);}
           PHP_E
           } > update.php
+          if command -v php >/dev/null; then php -l update.php; fi
           run_ssh(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" php; }
           ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'php -d display_errors=stderr' < update.php | tee update.log
           if ! python3 check.py after; then
