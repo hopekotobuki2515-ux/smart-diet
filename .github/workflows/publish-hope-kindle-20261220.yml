@@ -41,13 +41,10 @@ jobs:
           book=dec('index.html');cover=dec('cover.webp');panel=dec('panel.html').strip()
           assert data.count(b'<section id="hope-first-visit-photo"')==2 and b'hope-kindle-launch' not in data
           assert data.count(b'<section id="hope-trial-voices"')==2 and b'<div id="homePage">' in data
-          mobile=b'<p>'+ '入会金なし・無理な勧誘なし'.encode() + b'</p></div></div><div class="features"'
-          assert data.count(mobile)==1
-          split=mobile.index(b'<div class="features"')
-          mobile_new=mobile[:split]+panel+mobile[split:]
+          mobile=b'<section id="hope-first-visit-photo" aria-labelledby="hope-first-visit-title" style="padding:24px 16px;'
           desk=b'<section id="hope-first-visit-photo" aria-labelledby="hope-first-visit-title" style="padding:clamp(36px,4.5cqw,76px) 8.33%;'
-          assert data.count(desk)==1
-          revised=data.replace(mobile,mobile_new).replace(desk,panel+desk)
+          assert data.count(mobile)==1 and data.count(desk)==1
+          revised=data.replace(mobile,panel+mobile).replace(desk,panel+desk)
           assert revised.count(panel)==2 and revised.replace(panel,b'')==data
           assert book.count(b'href="https://www.amazon.co.jp/dp/B0HWZZ9J3F"')==2
           assert cover[:4]==b'RIFF' and cover[8:12]==b'WEBP' and 20000<len(cover)<240000
@@ -86,7 +83,8 @@ jobs:
             page.locator('.hope-kindle-launch').first.wait_for(state='attached',timeout=16000)
             print('HOME',w,resp.status,page.url,page.locator('.hope-kindle-launch').count(),flush=True)
             assert resp.status==200 and page.locator('.hope-kindle-launch').count()>=1
-            a=page.get_by_role('link',name='本の紹介を見る',exact=False).filter(visible=True)
+            a=page.locator('.hope-kindle-launch a:visible')
+            print('PANEL',w,page.locator('.hope-kindle-launch').evaluate_all('els=>els.map(e=>[e.getBoundingClientRect().height,e.parentElement.id,e.innerText])'),flush=True)
             assert a.count()==1 and a.get_attribute('href')==book,(w,a.count())
             assert page.get_by_role('link',name='体験のご相談',exact=False).filter(visible=True).count()>=1,('main booking missing',w)
             a.click(timeout=15000)
