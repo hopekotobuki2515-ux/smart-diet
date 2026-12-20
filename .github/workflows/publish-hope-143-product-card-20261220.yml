@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event.head_commit.message == 'Publish the image and Amazon card on Sakura article 143 as verified direct link'
+    if: github.event.head_commit.message == 'Publish verified Kentai card without changing existing body links'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -59,9 +59,6 @@ jobs:
            import base64
            assert asset.content==base64.b64decode(Path('card.webp.b64').read_bytes())
            card.decompose()
-           links=b.find_all('a',href=dest)
-           assert len(links)==1
-           links[0]['href']=prior
           assert len(b.find_all('a',href=prior))==1
           snap={'body':b.get_text(' ',strip=True),'links':[str(a) for a in b.select('a[href]')],'imgs':[str(i) for i in b.select('img')],'headings':[str(h) for h in b.select('h1,h2,h3,h4')]}
           if not after:
@@ -121,14 +118,7 @@ jobs:
             $body=$row['body']??'';
             $marker='data-hope-kentai-nav-20261220="143"';
             if(!str_contains($body,$marker)||str_contains($body,'kentai-143-product-card'))throw new RuntimeException('Unexpected intro or card state');
-            $matched=0;
-            $body=preg_replace_callback('~(\bhref\s*=\s*)(["\x27])([^"\x27]*B0aGQZf0d[^"\x27]*)\2~i',function($m)use($dest,&$matched){
-             $u=html_entity_decode($m[3],ENT_QUOTES|ENT_HTML5,'UTF-8');
-             if(!in_array($u,['https://link.amazon/B0aGQZf0d','https://amzn.to/B0aGQZf0d','https://amzlinks.in/B0aGQZf0d'],true))throw new RuntimeException('Unknown link host or path: '.(parse_url($u,PHP_URL_HOST)??'(relative)'));
-             ++$matched;
-             return $m[1].$m[2].$dest.$m[2];
-            },$body);
-            if($matched!==1)throw new RuntimeException('Unexpected number of short destinations: '.$matched.' (token occurrences '.substr_count($body,'B0aGQZf0d').')');
+            if(!str_contains($body,'B0aGQZf0d'))throw new RuntimeException('Expected older product link not present');
             $start=strpos($body,$marker);$end=strpos($body,'</div>',$start);
             if($end===false)throw new RuntimeException('Missing intro end');
             $insert=$end+6;
