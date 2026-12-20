@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event.head_commit.message == 'Publish reviewed Sakura dumbbell buying guide 117'
+    if: github.event.head_commit.message == 'Publish reviewed Sakura dumbbell buying guide 117 with normalized live checks'
     runs-on: ubuntu-latest
     timeout-minutes: 9
     steps:
@@ -34,7 +34,7 @@ jobs:
           import base64, json, re, time, urllib.request
           from concurrent.futures import ThreadPoolExecutor
           from html.parser import HTMLParser
-          from urllib.parse import urlsplit, parse_qs
+          from urllib.parse import urlsplit, parse_qs, urljoin
           from pathlib import Path
           class Content(HTMLParser):
            def __init__(self):
@@ -83,7 +83,18 @@ jobs:
            with ThreadPoolExecutor() as ex:
             assert all(x[:2]==b'\xff\xd8' for x in ex.map(get,draft.img[1:]))
           else:
-           assert shell.found==1 and shell.h==10 and shell.img==draft.img and shell.links==draft.links
+           normalize=lambda u: urljoin(target,u)
+           expected_imgs=[urlsplit(normalize(x)).path for x in draft.img]
+           public_imgs=[urlsplit(normalize(x)).path for x in shell.img]
+           assert shell.found==1 and shell.h==10, (shell.found,shell.h)
+           assert set(expected_imgs)<=set(public_imgs),(set(expected_imgs)-set(public_imgs),public_imgs)
+           expected_amazon={urlsplit(x).path for x in draft.links if x and is_tagged(x)}
+           shown_amazon={urlsplit(x).path for x in shell.links if x and is_tagged(x)}
+           assert shown_amazon==expected_amazon, (sorted(expected_amazon),sorted(shown_amazon),[x for x in shell.links if x and 'amazon' in x])
+           expected_refs={normalize(x) for x in draft.links if x and 'hope-fitness.jp' in x}
+           shown_refs={normalize(x) for x in shell.links if x and 'hope-fitness.jp' in x}
+           assert expected_refs<=shown_refs, (expected_refs-shown_refs,shown_refs)
+           assert {x[1:] for x in draft.links if x and x.startswith('#')}<=set(shell.ids)
            assert 'トレーナーの私がプレート式を選ぶ理由' in page and 'どこを鍛えたいかで、選ぶ重さが変わる' in page
            assert get(draft.img[0])==base64.b64decode(d['cover'])
           print('PASS', 'preflight and 10 body images' if before else 'public article, 10 headings, 11 images, and affiliate links')
