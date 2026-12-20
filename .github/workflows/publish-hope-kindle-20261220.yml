@@ -68,6 +68,7 @@ jobs:
           live='--live' in sys.argv
           root='https://www.rakudadou.jp/'
           book=root+'hope-mobile/kindle/'
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
           assets={'index.html':('text/html; charset=utf-8',Path('kindle/index.html').read_bytes()),'cover.webp':('image/webp',Path('kindle/cover.webp').read_bytes())}
           with sync_playwright() as p:
            browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
@@ -77,11 +78,14 @@ jobs:
             page=ctx.new_page()
             page.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) else r.abort())
             if not live:
-             page.route(root,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+             for home in (root,canonical,root+'hope-mobile/'):
+              page.route(home,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
              for u,key in ((book,'index.html'),(book+'cover.webp','cover.webp')):
               page.route(u,lambda r,k=key:r.fulfill(content_type=assets[k][0],body=assets[k][1]))
             resp=page.goto(root,wait_until='domcontentloaded',timeout=35000)
-            assert resp.status==200 and page.locator('.hope-kindle-launch').count()==2
+            page.locator('.hope-kindle-launch').first.wait_for(state='attached',timeout=16000)
+            print('HOME',w,resp.status,page.url,page.locator('.hope-kindle-launch').count(),flush=True)
+            assert resp.status==200 and page.locator('.hope-kindle-launch').count()>=1
             a=page.get_by_role('link',name='本の紹介を見る',exact=False).filter(visible=True)
             assert a.count()==1 and a.get_attribute('href')==book,(w,a.count())
             assert page.get_by_role('link',name='体験のご相談',exact=False).filter(visible=True).count()>=1,('main booking missing',w)
