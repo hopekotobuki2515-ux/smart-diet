@@ -1,0 +1,133 @@
+name: Publish quick comparison for home squat guide
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-squat-quick-compare-20261221.yml']
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Publish a quick comparison for the HOPE home squat guide'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Add comparison only to the verified home squat guide
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          cat > verify.py <<'PY'
+          from urllib.request import Request,urlopen
+          from urllib.parse import quote
+          from pathlib import Path
+          import re,sys,time
+          url=quote('https://www.rakudadou.jp/hope-blog/スクワット-自宅-家トレ-自宅トレ-ダイエット-おすすめ-補助台-シシースクワット/',safe=':/')
+          for attempt in range(4):
+           try:
+            req=Request(url+'?verify_squat='+str(time.time_ns()),headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'})
+            with urlopen(req,timeout=15) as response: p=response.read().decode()
+            break
+           except Exception:
+            if attempt==3:raise
+            time.sleep(2)
+          assert '<link rel="canonical" href="https://www.rakudadou.jp/hope-blog/スクワット-自宅-家トレ-自宅トレ-ダイエット-おすすめ-補助台-シシースクワット/">' in p
+          scope=p.split('class="blog_entry_text">',1)[1]
+          clip=scope[:scope.index('<h3 class="relate_list_title">')]
+          links=re.findall(r'<a[^>]*href="https://(?:link.amazon|www.amazon.co.jp|amzn.to)[^"]+"[^>]*>',clip)
+          assert len(links)>=6
+          start='<!-- hope-squat-quick-compare-start -->'
+          end='<!-- hope-squat-quick-compare-end -->'
+          assert clip.count('id="section-6"')==1
+          if sys.argv[1]=='before':
+           assert start not in clip and clip.count('<h2>目次</h2>')==1
+           Path('squat-visible-before.html').write_text(clip)
+           Path('squat-title-before.txt').write_text(re.search(r'<title>.*?</title>',p,re.S).group())
+          else:
+           assert clip.count(start)==clip.count(end)==1
+           a,new=clip.split(start,1); added,b=new.split(end,1)
+           assert 'href="#section-6"' in added and a.endswith('\n')
+           assert a[:-1]+b[1:]==Path('squat-visible-before.html').read_text(), 'Original content or product links changed'
+           assert re.search(r'<title>.*?</title>',p,re.S).group()==Path('squat-title-before.txt').read_text()
+          print('Squat public page checks:',sys.argv[1])
+          PY
+          python3 verify.py before
+          cat > update.php <<'PHP_E'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          set_exception_handler(function(Throwable $e){fwrite(STDERR,get_class($e).': '.$e->getMessage().PHP_EOL);exit(43);});
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $db=DATA.'articles.json';
+          $lock=fopen(DATA.'write.lock','c');
+          if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $rows=loadj('articles.json');$before=$rows;$idx=[];
+           foreach($rows as $i=>$r)if(($r['status']??'')==='public'&&($r['title']??'')==='自宅用スクワット器具おすすめ6選｜補助台と専用マシンを比較')$idx[]=$i;
+           if(count($idx)!==1)throw new RuntimeException('Expected exactly one matching public article');
+           $i=$idx[0];$r=$rows[$i];$body=$r['body']??'';
+           if(substr_count($body,'<h2>目次</h2>')!==1||substr_count($body,'id="section-6"')!==1||str_contains($body,'hope-squat-quick-compare')||!str_contains($body,'高さ調節・吸盤付きスクワット補助台'))throw new RuntimeException('Article changed');
+           $card=<<<'HTML'
+          <!-- hope-squat-quick-compare-start -->
+          <aside id="hope-squat-quick-compare" aria-labelledby="hope-squat-quick-heading" style="box-sizing:border-box;width:100%;margin:1.3rem 0 1.6rem;padding:clamp(12px,3vw,21px);border:1px solid #e8c8a8;border-top:4px solid #f39a32;border-radius:12px;background:#fff9f1;color:#2c2018">
+          <p id="hope-squat-quick-heading" style="margin:0 0 .6rem;font-size:1.18em;line-height:1.5"><strong>自宅用スクワット器具は、何を支えてほしいかで選ぶ</strong></p>
+          <p style="margin:0 0 .8rem">太ももの前を狙って鍛えたいのか、しゃがむ動きを補助してほしいのか。先に目的を決めると、6つの候補を絞りやすくなります。</p>
+          <table aria-label="自宅用スクワット器具のタイプ別比較" style="width:100%;table-layout:fixed;border-collapse:collapse;margin:0 0 .9rem;font-size:.94em;line-height:1.55;overflow-wrap:anywhere;background:#fff;color:#2c2018">
+          <colgroup><col style="width:37%"><col style="width:63%"></colgroup>
+          <thead><tr style="background:#f7e5d4"><th scope="col" style="border:1px solid #e4d2c3;padding:8px;text-align:left">器具のタイプ</th><th scope="col" style="border:1px solid #e4d2c3;padding:8px;text-align:left">どんなときに選ぶ？</th></tr></thead>
+          <tbody>
+          <tr><th scope="row" style="border:1px solid #e4d2c3;padding:8px;text-align:left;vertical-align:top">高さ調節式の補助台</th><td style="border:1px solid #e4d2c3;padding:8px;vertical-align:top">大型マシンを置きたくないとき。台の高さと、固定具が床に合うかを確認。</td></tr>
+          <tr><th scope="row" style="border:1px solid #e4d2c3;padding:8px;text-align:left;vertical-align:top">動きを補助するマシン</th><td style="border:1px solid #e4d2c3;padding:8px;vertical-align:top">しゃがむ・立つ動きを補助してほしいとき。使うときの寸法と補助の仕組みを確認。</td></tr>
+          <tr><th scope="row" style="border:1px solid #e4d2c3;padding:8px;text-align:left;vertical-align:top">シシースクワット専用マシン</th><td style="border:1px solid #e4d2c3;padding:8px;vertical-align:top">足元を支えて、太ももの前側を意識して鍛えたいとき。足元のパッド調整と設置寸法を確認。</td></tr>
+          </tbody></table>
+          <p style="margin:0"><a href="#section-6" style="display:inline-block;padding:.58em .85em;border-radius:8px;background:#863811;color:#fff;text-decoration:none;font-weight:bold;line-height:1.45">おすすめ6商品の比較へ ↓</a></p>
+          </aside>
+          <!-- hope-squat-quick-compare-end -->
+          HTML;
+           $pos=strpos($body,'<h2>目次</h2>');
+           $rows[$i]['body']=substr($body,0,$pos)."\n".$card."\n".substr($body,$pos);
+           $backup=tempnam(DATA,'before-hope-squat-quick-20261221-');
+           if(!$backup||!copy($db,$backup)||!chmod($backup,0600)||hash_file('sha256',$db)!==hash_file('sha256',$backup))throw new RuntimeException('Backup failed');
+           try {writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new RuntimeException('Readback mismatch');}
+           catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           echo "UPDATED=".(int)$r['id']."\nBACKUP=".basename($backup)."\nAFTER_HASH=".hash_file('sha256',$db)."\n";
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          PHP_E
+          php -l update.php
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'php -d display_errors=stderr'; }
+          connect < update.php | tee update.log
+          if ! python3 verify.py after; then
+            b=$(sed -n 's/^BACKUP=//p' update.log)
+            h=$(sed -n 's/^AFTER_HASH=//p' update.log)
+            [[ "$b" =~ ^before-hope-squat-quick-20261221-[A-Za-z0-9]+$ ]] && [[ "$h" =~ ^[a-f0-9]{64}$ ]] || exit 1
+            {
+              printf "<?php\n \$backup='%s';\$expected='%s';\n" "$b" "$h"
+              cat <<'PHP_R'
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $l=fopen(DATA.'write.lock','c');
+          if(!$l||!flock($l,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $db=DATA.'articles.json';
+           if(hash_file('sha256',$db)!==$expected)throw new RuntimeException('Concurrent write; refusing rollback');
+           $old=json_decode(file_get_contents(DATA.$backup),true,512,JSON_THROW_ON_ERROR);
+           writej('articles.json',$old);
+           if(loadj('articles.json')!==$old)throw new RuntimeException('Rollback readback failed');
+           echo "ROLLBACK_OK\n";
+          }finally{flock($l,LOCK_UN);fclose($l);}
+          PHP_R
+            } > rollback.php
+            connect < rollback.php
+            exit 1
+          fi
