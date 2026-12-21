@@ -1,0 +1,94 @@
+name: Publish 15 FC2 ranking shoe illustrations
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope112-ranking-images-20261221.yml']
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Publish verified ranking illustrations for FC2 article 112'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install and verify 15 static images without article changes
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          python3 - <<'PYDATA'
+          from pathlib import Path
+          import os,base64,json,re
+          source=Path(os.environ['GITHUB_WORKSPACE'])/'hope-deploy/shoe112-rank-20261221'
+          total={}
+          for i in (1,2,3):
+           p=json.loads((source/('assets-'+str(i)+'.json')).read_text())
+           assert not set(total)&set(p) and len(p)==5
+           total.update(p)
+          expected=['hope112-rank-%02d-visual-20261221.jpg'%i for i in range(1,16)]
+          assert sorted(total)==expected
+          for name in expected:
+           Path(name).write_bytes(base64.b64decode(total[name],validate=True))
+          PYDATA
+          {
+          cat <<'PHP'
+          <?php
+          set_exception_handler(function(Throwable $e){fwrite(STDERR,$e->getMessage().PHP_EOL);exit(43);});
+          $dir='/home/rakudadou/www/hope-blog/assets/hope-blog-images/';
+          if(!is_dir($dir))throw new RuntimeException('Missing asset folder');
+          $assets=[
+          PHP
+          for f in hope112-*-visual-20261221.jpg; do
+           printf "'%s'=>'%s',\n" "$f" "$(base64 -w0 "$f")"
+          done
+          cat <<'PHP'
+          ];
+          $names=array_map(fn($i)=>sprintf('hope112-rank-%02d-visual-20261221.jpg',$i),range(1,15));
+          if(array_keys($assets)!==$names)throw new RuntimeException('Wrong files');
+          foreach($assets as $name=>$encoded){
+           $data=base64_decode($encoded,true);$size=$data?getimagesizefromstring($data):false;
+           if(!$size||$size[0]!==640||$size[1]!==426||$size['mime']!=='image/jpeg')throw new RuntimeException('Invalid image dimensions');
+           $dest=$dir.$name;
+           if(file_exists($dest)){
+            if(hash_file('sha256',$dest)!==hash('sha256',$data))throw new RuntimeException('Would overwrite asset');
+            continue;
+           }
+           $temp=tempnam($dir,'hope112-visual-');
+           if(!$temp||file_put_contents($temp,$data)!==strlen($data)||!chmod($temp,0644)||!rename($temp,$dest))throw new RuntimeException('Upload failed');
+          }
+          echo "Shoe illustration assets installed\n";
+          PHP
+          } > upload.php
+          php -l upload.php
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'php -d display_errors=stderr' < upload.php
+          python3 - <<'PYVERIFY'
+          from concurrent.futures import ThreadPoolExecutor
+          from urllib.request import urlopen,Request
+          from pathlib import Path
+          import time
+          def check(f):
+           for i in range(3):
+            try:
+             url='https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/'+f.name+'?workverify='+str(time.time_ns())
+             with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=15) as r: assert r.read()==f.read_bytes()
+             return
+            except Exception:
+             if i==2:raise
+          with ThreadPoolExecutor(max_workers=6) as pool: list(pool.map(check, sorted(Path('.').glob('hope112-rank-*.jpg'))))
+          print('Verified all 15 asset URLs')
+          PYVERIFY
