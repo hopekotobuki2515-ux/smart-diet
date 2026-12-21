@@ -50,6 +50,50 @@ jobs:
            m['data']=base64.b64encode((Path('assets')/m['file']).read_bytes()).decode('ascii')
           print(base64.b64encode(json.dumps(x).encode()).decode(),file=open('package.b64','w'))
           PY
+          cat > verify.py <<'VERIFY_PY'
+          from urllib.request import Request,urlopen
+          from urllib.parse import quote
+          from pathlib import Path
+          from concurrent.futures import ThreadPoolExecutor
+          import re,sys,time,json
+          asset_path='/hope-blog/assets/hope-blog-images/'
+          root='https://www.rakudadou.jp'
+          canonical=root+'/hope-blog/スクワット-自宅-家トレ-自宅トレ-ダイエット-おすすめ-補助台-シシースクワット/'
+          manifest=json.loads(Path('images.json').read_text())
+          def get(url):
+           for n in range(4):
+            try:
+             req=Request(url,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'})
+             with urlopen(req,timeout=18) as r:return r.read()
+            except Exception:
+             if n==3:raise
+             time.sleep(2)
+          page=get(quote(canonical,safe=':/')+'?verify_art='+str(time.time_ns())).decode()
+          assert '<link rel="canonical" href="'+canonical+'">' in page
+          clip=page.split('class="blog_entry_text">',1)[1].split('<h3 class="relate_list_title">',1)[0]
+          assert clip.count('id="section-6"')==1 and clip.count('id="hope-squat-quick-compare"')==1
+          links=re.findall(r'<a[^>]+href="([^"]+)"[^>]*>',clip)
+          assert len([a for a in links if a.startswith('https://link.amazon/')])==6
+          title=re.search(r'<title>.*?</title>',page,re.S).group()
+          label='AIで作成した器具のイメージです。実際の商品写真ではありません。'
+          def canonicalize(html):
+           for i,m in enumerate(manifest,1):
+            old=r'<img\b[^>]*\bsrc="[^"]*'+re.escape(m['old'])+r'"[^>]*>'
+            new=r'<figure\b[^>]*id="hope-squat-art-'+str(i)+r'"[^>]*>[^<]*<img\b[^>]*src="[^"]*'+re.escape(m['file'])+r'"[^>]*>[^<]*<figcaption[^>]*>'+label+r'</figcaption>[^<]*</figure>'
+            assert len(re.findall(old if before else new,html))==1, i
+            if not before: assert not re.search(old,html), i
+            html=re.sub(old if before else new, f'<IMAGE-{i}>',html)
+           return re.sub(r'>\s+<','><',html.strip())
+          before=sys.argv[1]=='before'
+          info=[title,links,canonicalize(clip)]
+          if before:Path('before.json').write_text(json.dumps(info))
+          else:
+           assert info==json.loads(Path('before.json').read_text()), 'Article or links changed outside targeted illustrations'
+           def asset(m):
+            assert get(root+asset_path+m['file'])==(Path('assets')/m['file']).read_bytes(),m['file']
+           with ThreadPoolExecutor() as ex:list(ex.map(asset,manifest))
+          print('PASS',sys.argv[1], '123, 6 targeted placements, unchanged cover and article, all links preserved')
+          VERIFY_PY
           python3 verify.py before
           {
           cat <<'FIRST'
