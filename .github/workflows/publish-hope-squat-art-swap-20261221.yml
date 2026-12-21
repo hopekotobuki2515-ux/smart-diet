@@ -1,0 +1,118 @@
+name: Correct two squat equipment illustrations
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-squat-art-swap-20261221.yml']
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Correct product illustration placement in the home squat guide'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Swap only illustrations five and six
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          cat > verify.py <<'VERIFY'
+          from pathlib import Path
+          from urllib.request import urlopen,Request
+          from urllib.parse import quote
+          import os,re,sys,time
+          url=quote('https://www.rakudadou.jp/hope-blog/スクワット-自宅-家トレ-自宅トレ-ダイエット-おすすめ-補助台-シシースクワット/',safe=':/')
+          def get(url):
+           for i in range(4):
+            try:
+             with urlopen(Request(url,headers={'Cache-Control':'no-cache','User-Agent':'Mozilla/5.0'}),timeout=15) as h:return h.read().decode()
+            except Exception:
+             if i==3:raise
+             time.sleep(1)
+          raw=get(url+'?verify_swap='+str(time.time_ns())) if len(sys.argv)==2 else Path(sys.argv[2]).read_text()
+          title=re.search(r'<title>.*?</title>',raw,re.S).group()
+          can=re.search(r'<link rel="canonical"[^>]+>',raw).group()
+          clip=raw.split('class="blog_entry_text">',1)[1].split('<h3 class="relate_list_title">',1)[0]
+          assert 'id="hope-squat-quick-compare"' in clip
+          assert len(re.findall(r'href="https://link\.amazon/',clip))==6
+          files=[5,6] if sys.argv[1]=='before' else [6,5]
+          for slot, file, name in zip([5,6],files,['おすすめ⑤ ポンポンスクワット','おすすめ⑥ 高さ調節・吸盤付きスクワット補助台']):
+           section=re.search(fr'<figure id="hope-squat-art-{slot}"[^>]*>.*?</figure>\s*<p><strong>{re.escape(name)}</strong></p>',clip,re.S).group()
+           assert f'squat-type-{file}-illustration-20261221.webp"' in section
+           assert ['squat-type-5-illustration-20261221.webp" alt="丸い座面をバネで支えるスクワット補助器具のイラスト"', 'squat-type-6-illustration-20261221.webp" alt="背の低い土台に載ったクッション型の補助台のイラスト"'][file-5] in section
+          clip=clip.replace(['squat-type-5-illustration-20261221.webp" alt="丸い座面をバネで支えるスクワット補助器具のイラスト"', 'squat-type-6-illustration-20261221.webp" alt="背の低い土台に載ったクッション型の補助台のイラスト"'][files[0]-5],'<SLOT5>').replace(['squat-type-5-illustration-20261221.webp" alt="丸い座面をバネで支えるスクワット補助器具のイラスト"', 'squat-type-6-illustration-20261221.webp" alt="背の低い土台に載ったクッション型の補助台のイラスト"'][files[1]-5],'<SLOT6>')
+          v='\n'.join([title,can,re.sub(r'>\s+<','><',clip.strip())])
+          if sys.argv[1]=='before':Path('swap-snapshot.txt').write_text(v)
+          else:assert v==Path('swap-snapshot.txt').read_text()
+          print('PASS',sys.argv[1],files)
+          VERIFY
+          python3 verify.py before
+          cat > update.php <<'SWAP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          set_exception_handler(function(Throwable $e){fwrite(STDERR,get_class($e).': '.$e->getMessage().PHP_EOL);exit(43);});
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $db=DATA.'articles.json';
+          $lock=fopen(DATA.'write.lock','c');
+          if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $rows=loadj('articles.json');$before=$rows;$idx=[];
+           foreach($rows as $i=>$r)if((int)($r['id']??0)===123)$idx[]=$i;
+           if(count($idx)!==1)throw new RuntimeException('Wrong article');
+           $i=$idx[0];$r=$rows[$i];$body=$r['body']??'';
+           if(($r['status']??'')!=='public'||($r['title']??'')!=='自宅用スクワット器具おすすめ6選｜補助台と専用マシンを比較'||!str_contains($body,'hope-squat-quick-compare'))throw new RuntimeException('Article changed');
+           $pairs=['squat-type-5-illustration-20261221.webp" alt="丸い座面をバネで支えるスクワット補助器具のイラスト"','squat-type-6-illustration-20261221.webp" alt="背の低い土台に載ったクッション型の補助台のイラスト"'];
+           foreach($pairs as $j=>$pair){
+            $slot=$j+5;
+            if(substr_count($body,$pair)!==1||!preg_match('~<figure id="hope-squat-art-'.$slot.'"[^>]*>[^<]*<img[^>]*'.preg_quote($pair,'~').'~',$body))throw new RuntimeException('Unexpected image placement '.$slot);
+           }
+           $body=strtr($body,[$pairs[0]=>$pairs[1],$pairs[1]=>$pairs[0]]);
+           $rows[$i]['body']=$body;
+           $backup=tempnam(DATA,'before-hope-squat-swap-20261221-'); 
+           if(!$backup||!copy($db,$backup)||!chmod($backup,0600)||hash_file('sha256',$db)!==hash_file('sha256',$backup))throw new RuntimeException('Backup failed');
+           try {writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new RuntimeException('Readback mismatch');}
+           catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           echo "UPDATED=123\nBACKUP=".basename($backup)."\nAFTER_HASH=".hash_file('sha256',$db)."\n";
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          SWAP
+          php -l update.php
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'php -d display_errors=stderr'; }
+          connect < update.php | tee update.log
+          grep -qx "UPDATED=123" update.log
+          if ! python3 verify.py after; then
+            b=$(sed -n 's/^BACKUP=//p' update.log)
+            h=$(sed -n 's/^AFTER_HASH=//p' update.log)
+            [[ "$b" =~ ^before-hope-squat-swap-20261221-[A-Za-z0-9]+$ ]] && [[ "$h" =~ ^[a-f0-9]{64}$ ]] || exit 1
+            {
+              printf "<?php\n \$backup='%s';\$expected='%s';\n" "$b" "$h"
+              cat <<'PHP_R'
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $l=fopen(DATA.'write.lock','c');
+          if(!$l||!flock($l,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $db=DATA.'articles.json';
+           if(hash_file('sha256',$db)!==$expected)throw new RuntimeException('Concurrent write; refusing rollback');
+           $old=json_decode(file_get_contents(DATA.$backup),true,512,JSON_THROW_ON_ERROR);
+           writej('articles.json',$old);
+           if(loadj('articles.json')!==$old)throw new RuntimeException('Rollback readback failed');
+           echo "ROLLBACK_OK\n";
+          }finally{flock($l,LOCK_UN);fclose($l);}
+          PHP_R
+            } > rollback.php
+            connect < rollback.php
+            exit 1
+          fi
