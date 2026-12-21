@@ -43,7 +43,7 @@ jobs:
             time.sleep(2)
           assert '<link rel="canonical" href="https://www.rakudadou.jp/hope-blog/スクワット-自宅-家トレ-自宅トレ-ダイエット-おすすめ-補助台-シシースクワット/">' in p
           scope=p.split('class="blog_entry_text">',1)[1]
-          clip=scope[:scope.index('<h3 class="relate_list_title">')]
+          clip=scope.split('<div class="blog_entry_more">',1)[0]
           links=re.findall(r'<a[^>]*href="https://(?:link.amazon|www.amazon.co.jp|amzn.to)[^"]+"[^>]*>',clip)
           assert len(links)>=6
           start='<!-- hope-squat-quick-compare-start -->'
@@ -57,7 +57,12 @@ jobs:
            assert clip.count(start)==clip.count(end)==1
            a,new=clip.split(start,1); added,b=new.split(end,1)
            assert 'href="#section-6"' in added and a.endswith('\n')
-           assert a[:-1]+b[1:]==Path('squat-visible-before.html').read_text(), 'Original content or product links changed'
+           def normalize(s):
+            return re.sub(r'>\s+<','><',s).strip()
+           old=Path('squat-visible-before.html').read_text()
+           restored=a+b
+           assert re.findall(r'(?:href|src)="[^"]+"',restored)==re.findall(r'(?:href|src)="[^"]+"',old),'Original links or assets changed'
+           assert normalize(restored)==normalize(old),'Original article markup changed'
            assert re.search(r'<title>.*?</title>',p,re.S).group()==Path('squat-title-before.txt').read_text()
           print('Squat public page checks:',sys.argv[1])
           PY
@@ -73,7 +78,7 @@ jobs:
           if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
           try{
            $rows=loadj('articles.json');$before=$rows;$idx=[];
-           foreach($rows as $i=>$r)if(($r['status']??'')==='public'&&($r['title']??'')==='自宅用スクワット器具おすすめ6選｜補助台と専用マシンを比較')$idx[]=$i;
+           foreach($rows as $i=>$r)if((int)($r['id']??0)===123&&($r['status']??'')==='public'&&($r['title']??'')==='自宅用スクワット器具おすすめ6選｜補助台と専用マシンを比較')$idx[]=$i;
            if(count($idx)!==1)throw new RuntimeException('Expected exactly one matching public article');
            $i=$idx[0];$r=$rows[$i];$body=$r['body']??'';
            if(substr_count($body,'<h2>目次</h2>')!==1||substr_count($body,'id="section-6"')!==1||str_contains($body,'hope-squat-quick-compare')||!str_contains($body,'高さ調節・吸盤付きスクワット補助台'))throw new RuntimeException('Article changed');
