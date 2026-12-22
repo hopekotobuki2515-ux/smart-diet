@@ -1,0 +1,132 @@
+name: Publish HOPE deduplicated feature section
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-hide-repeated-features-below-hero-20261222.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Remove the old repeated three-feature strip below the approved HOPE hero'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Remove only the old duplicate white feature strip below the new hero
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          data=Path('original.html').read_bytes()
+          split=b'<template id="hope-v10">'
+          assert data.count(split)==1
+          mobile,desk=data.split(split)
+          old_ratio=b'aspect-ratio:1440/906;position:relative;overflow:hidden'
+          new_ratio=b'aspect-ratio:1440/660;position:relative;overflow:hidden'
+          old_transform=b'transform:translateY(-44.074074074%)'
+          new_transform=b'transform:translateY(-59.259259259%)'
+          old_alt='alt="HOPEの3つの特徴・こんなお悩みありませんか？"'.encode()
+          new_alt='alt="こんなお悩みはありませんか？"'.encode()
+          assert desk.count(old_ratio)==1 and desk.count(old_transform)==1 and desk.count(old_alt)==1 and b'hope-published-hero' in desk
+          out=desk.replace(old_ratio,new_ratio,1).replace(old_transform,new_transform,1).replace(old_alt,new_alt,1)
+          assert out.replace(new_ratio,old_ratio,1).replace(new_transform,old_transform,1).replace(new_alt,old_alt,1)==desk
+          revised=mobile+split+out
+          print('Only the old image strip from y714 to y960 hidden; retained concerns and other sections. Approved new hero unchanged.')
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('Only two seasonal link panels inserted; all existing bytes preserved')
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          with sync_playwright() as p:
+           browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,mobile in ((1366,False),(760,False),(390,True),(320,True)):
+            ctx=browser.new_context(viewport={'width':w,'height':920},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page()
+            ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) else r.abort())
+            if not live:
+             for home in (root,canonical,root+'hope-mobile/'):
+              page.route(home,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=45000)
+            assert resp.status==200 and page.locator('.hope-kindle-launch:visible').count()==1 and page.locator('.hope-quick-pair:visible').count()==1
+            if mobile:
+             assert page.locator('.hope-published-hero:visible').count()==0
+            else:
+             hero=page.locator('.hope-published-hero:visible')
+             hero.wait_for(state='visible',timeout=20000)
+             im=hero.locator('img')
+             im.evaluate('el=>el.decode()')
+             assert im.evaluate('el=>[el.naturalWidth,el.naturalHeight]')==[1945,808]
+             assert all(x in im.get_attribute('alt') for x in ['完全予約制','マンツーマン','貸切空間'])
+             rem=page.locator('.hope-hero-remainder:visible')
+             ri=rem.locator('img')
+             ri.evaluate('el=>el.decode()')
+             r=rem.bounding_box()
+             rb=ri.bounding_box()
+             assert ri.get_attribute('alt')=='こんなお悩みはありませんか？'
+             assert abs(r['height']-r['width']*660/1440)<=2 and abs(r['y']-rb['y']-r['width']*960/1440)<=2,(w,r,rb)
+             lower=page.locator('a[aria-label="体験のご案内"]')
+             lower.wait_for(state='visible',timeout=15000)
+             lb=lower.bounding_box()
+             assert r['y']<=lb['y'] and lb['y']+lb['height']<=r['y']+r['height']
+             assert page.locator('.hope-home-nav-slot nav a:visible').count()==7 and page.locator('.hope-side-banner:visible').count()==6
+             assert hero.locator('a.hope-generated-hero-book:visible').count()==1
+            print('PASS', 'LIVE' if live else 'PREVIEW', w, 'duplicate strip removed from desktop only',flush=True)
+            ctx.close()
+           browser.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_DUPLICATE_FEATURES_REMOVED_LIVE
