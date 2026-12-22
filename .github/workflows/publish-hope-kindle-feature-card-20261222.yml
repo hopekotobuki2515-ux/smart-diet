@@ -1,0 +1,123 @@
+name: Publish HOPE Kindle feature card
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-kindle-feature-card-20261222.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Improve visibility of the HOPE Kindle book on desktop and mobile'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Update only the Kindle announcement on both homepage layouts
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          data=Path('original.html').read_bytes()
+          import base64
+          old_panel=base64.b64decode('PGFzaWRlIGNsYXNzPSJob3BlLWtpbmRsZS1sYXVuY2giIGFyaWEtbGFiZWw9IkhPUEXku6Pooajjga5LaW5kbGXmlrDliIoiIHN0eWxlPSJib3gtc2l6aW5nOmJvcmRlci1ib3g7d2lkdGg6Y2FsYygxMDAlIC0gMzJweCk7bWF4LXdpZHRoOjg4MHB4O21hcmdpbjoyNHB4IGF1dG87cGFkZGluZzoxNnB4IGNsYW1wKDEzcHgsM3Z3LDI4cHgpO2Rpc3BsYXk6ZmxleDtmbGV4LXdyYXA6d3JhcDthbGlnbi1pdGVtczpjZW50ZXI7anVzdGlmeS1jb250ZW50OnNwYWNlLWJldHdlZW47Z2FwOjhweCAyMHB4O2JhY2tncm91bmQ6I2ZmZjlmMTtib3JkZXI6MXB4IHNvbGlkICNlN2M4YTU7Ym9yZGVyLWxlZnQ6NHB4IHNvbGlkICNhODJlMjQ7Ym9yZGVyLXJhZGl1czoxMnB4O2NvbG9yOiMzMzI2MjA7bGluZS1oZWlnaHQ6MS41Ij48ZGl2IHN0eWxlPSJtaW4td2lkdGg6MDtmbGV4OjEgMSAxOTVweCI+PHNwYW4gc3R5bGU9ImRpc3BsYXk6YmxvY2s7Y29sb3I6IzhkMjkyOTtmb250LXNpemU6Ljc5cmVtO2ZvbnQtd2VpZ2h0Ojc1MCI+SE9QReS7o+ihqOODu+adkeeUsOWBpeS9nOOBrktpbmRsZeaWsOWIijwvc3Bhbj48c3Ryb25nIHN0eWxlPSJkaXNwbGF5OmJsb2NrO2ZvbnQtc2l6ZTpjbGFtcCguOThyZW0sMnZ3LDEuMTdyZW0pO21hcmdpbi10b3A6NHB4Ij7nl6njgZvjgZ/jgYTjgILjgafjgoLjgIHlpInjgo/jgorjgZ/jgY/jgarjgYTjgII8L3N0cm9uZz48L2Rpdj48YSBocmVmPSJodHRwczovL3d3dy5yYWt1ZGFkb3UuanAvaG9wZS1tb2JpbGUva2luZGxlLyIgc3R5bGU9ImJveC1zaXppbmc6Ym9yZGVyLWJveDtkaXNwbGF5OmlubGluZS1mbGV4O21pbi1oZWlnaHQ6NDRweDthbGlnbi1pdGVtczpjZW50ZXI7cGFkZGluZzo1cHggMTFweDtjb2xvcjojODMyMzIyO2ZvbnQtc2l6ZTouOTFyZW07Zm9udC13ZWlnaHQ6NzYwO3RleHQtZGVjb3JhdGlvbjp1bmRlcmxpbmU7dGV4dC11bmRlcmxpbmUtb2Zmc2V0OjNweCI+5pys44Gu57S55LuL44KS6KaL44KLIDxzcGFuIGFyaWEtaGlkZGVuPSJ0cnVlIiBzdHlsZT0ibWFyZ2luLWxlZnQ6LjRlbSI+4oaSPC9zcGFuPjwvYT48L2FzaWRlPgo=').strip()
+          panel="<aside class=\"hope-kindle-launch\" aria-label=\"村田健作のKindle新刊\" style=\"box-sizing:border-box;width:calc(100% - 32px);max-width:980px;margin:28px auto;padding:clamp(13px,3vw,28px);display:grid;grid-template-columns:minmax(84px,26%) minmax(0,1fr);gap:12px clamp(12px,3vw,26px);align-items:center;border:2px solid #c99c62;border-radius:16px;background:linear-gradient(135deg,#fff6d9,#fffdf7 68%);box-shadow:0 6px 20px #52201820;color:#3b261b;line-height:1.55\"><figure style=\"min-width:0;box-sizing:border-box;margin:0;align-self:center\"><img src=\"https://www.rakudadou.jp/hope-mobile/kindle/cover.webp\" width=\"713\" height=\"1140\" alt=\"村田健作のKindle新刊『痩せたい。でも、変わりたくない。』の表紙\" style=\"display:block;width:100%;height:auto;max-width:200px;margin:0 auto;border-radius:3px 8px 8px 3px;box-shadow:0 8px 15px #40241e35\"></figure><div style=\"min-width:0;align-self:center\"><span style=\"display:inline-block;background:#9b2828;color:#fff;border-radius:4px;padding:4px 8px;font-size:clamp(.7rem,1.5vw,.87rem);font-weight:750\">HOPE代表・村田健作のKindle新刊</span><strong style=\"display:block;color:#8d2929;font-size:clamp(1.13rem,2.8vw,2rem);line-height:1.4;margin:10px 0 8px;font-weight:850\">痩せたい。<br>でも、変わりたくない。</strong><p style=\"margin:0 0 9px;color:#6b3b2b;font-size:clamp(.8rem,1.6vw,1.02rem);font-weight:750\">食事制限が続かない。そんなあなたへ。</p><p style=\"margin:0;font-size:clamp(.82rem,1.5vw,.98rem)\">食事や体重を記録し、自分の食べ方と向き合う12週間。忙しい日にも続けられる工夫を探すための一冊です。</p></div><div style=\"grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 14px\"><a href=\"https://www.rakudadou.jp/hope-mobile/kindle/\" style=\"box-sizing:border-box;width:100%;max-width:420px;min-height:52px;display:inline-flex;align-items:center;justify-content:center;text-align:center;gap:8px;padding:10px 12px;border-radius:8px;background:#9b2828;color:#fff;font-weight:800;text-decoration:none;font-size:1rem\">本の内容を見てみる <span aria-hidden=\"true\">→</span></a><span style=\"color:#765644;font-size:.8rem\">Amazon Kindleで販売中</span></div></aside>".encode('utf-8')
+          assert data.count(old_panel)==2 and data.count(b'hope-year-end-gourmet')==2
+          revised=data.replace(old_panel,panel)
+          assert revised.count(panel)==2 and revised.replace(panel,old_panel)==data
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('Only the two Kindle panels replaced; all other bytes preserved')
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          target="https://www.rakudadou.jp/hope-mobile/kindle/"
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          with sync_playwright() as p:
+           browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w in (390,1366,320):
+            mobile=w<600
+            ctx=browser.new_context(viewport={'width':w,'height':875},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page()
+            page.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) or r.request.url==target.split('#')[0] else r.abort())
+            if not live:
+             for home in (root,canonical,root+'hope-mobile/'):
+              page.route(home,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=35000)
+            a=page.locator('.hope-kindle-launch a:visible')
+            a.wait_for(state='visible',timeout=16000)
+            assert resp.status==200 and a.count()==1 and a.get_attribute('href')==target,(w,a.count())
+            assert page.locator('.hope-year-end-gourmet a:visible').count()==1
+            assert page.get_by_role('link',name='体験のご相談',exact=False).filter(visible=True).count()>=1
+            cover=page.locator('.hope-kindle-launch img:visible')
+            assert cover.count()==1
+            cover.evaluate('el=>el.decode()')
+            assert cover.evaluate('el=>el.naturalWidth')==713 and cover.evaluate('el=>el.naturalHeight')==1140
+            imagebox=cover.bounding_box()
+            assert imagebox['width']>=80 and imagebox['height']>=125 and imagebox['x']>=0 and imagebox['x']+imagebox['width']<=w+1,(w,imagebox)
+            box=a.bounding_box()
+            card=page.locator('.hope-kindle-launch:visible').bounding_box()
+            assert box['height']>=44 and card['x']>=-1 and card['x']+card['width']<=w+1 and box['x']+box['width']<=w+1,(w,box,card)
+            if live:
+             a.click(timeout=15000)
+             page.wait_for_url(target,wait_until='domcontentloaded',timeout=35000)
+             assert page.title().startswith('痩せたい。でも、変わりたくない。')
+             assert page.get_by_role('link',name='AmazonでKindle版を見る',exact=False).get_attribute('href')=='https://www.amazon.co.jp/dp/B0HWZZ9J3F'
+             assert page.locator('.cover').evaluate('img=>img.decode()') is None
+            print('PASS', 'LIVE' if live else 'PREVIEW', w, 'HOPE -> Kindle book feature',flush=True)
+            ctx.close()
+           browser.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_KINDLE_CARD_LIVE
