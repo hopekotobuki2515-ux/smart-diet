@@ -1,0 +1,148 @@
+name: Publish HOPE refreshed hero typography and medallions
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-hero-copy-and-feature-medallions-20261222.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Refine HOPE hero typography and arrange the three circular features as a balanced cluster'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Use playful typography and a deliberate triangular group of circular features while preserving the original photo
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          data=Path('original.html').read_bytes()
+          import re
+          split=b'<template id="hope-v10">'
+          assert data.count(split)==1
+          mobile,desk=data.split(split)
+          style=re.search(rb'<style id="hope-photo-features-style">.*?</style>',desk,re.S)
+          soft=re.search(rb'<style id="hope-home-soft-style">.*?</style>',desk,re.S)
+          assert style and soft and b'hope-hero-copy' not in desk
+          trimmed_soft=b'\n'.join(l for l in soft.group(0).splitlines() if b'hope-photo-feature' not in l)
+          css="<style id=\"hope-photo-features-style\">\n#homePage .hope-top-photo .hope-photo-features{position:absolute;z-index:1;right:2.7%;top:3.8%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));justify-items:center;align-items:center;gap:clamp(6px,.85vw,12px);width:clamp(196px,25vw,310px);max-width:31%;box-sizing:border-box;pointer-events:none}\n#homePage .hope-top-photo .hope-photo-feature-card{box-sizing:border-box;width:clamp(88px,10.5vw,133px);max-width:100%;aspect-ratio:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(4px,.6vw,8px);padding:5px 2px;border-radius:50%;background:radial-gradient(circle at 28% 16%,#fffdf6,#f6e6d5);border:1px solid #fff9e7;box-shadow:inset 0 0 0 3px #fff9e8,inset 0 0 0 4px #d3ad8d,0 4px 15px #48231d44;color:#85383b;text-align:center;white-space:nowrap;transform:none}\n#homePage .hope-top-photo .hope-photo-feature-card:nth-child(3){grid-column:1/-1;margin-top:-2px}\n#homePage .hope-top-photo .hope-photo-feature-icon{display:grid;place-items:center;flex:none;width:clamp(27px,3.1vw,42px);height:clamp(27px,3.1vw,42px);border:0;border-radius:50%;background:#f6e8dc;box-shadow:none;color:#85383b;transform:none}\n#homePage .hope-top-photo .hope-photo-feature-icon svg{width:77%;height:77%}\n#homePage .hope-top-photo .hope-photo-feature-card strong{font-size:clamp(12px,1.3vw,17px);font-weight:850;line-height:1.2;letter-spacing:0;color:#783434;text-shadow:none}\n#homePage .hope-hero-copy{box-sizing:border-box;position:absolute;z-index:1;inset:0 auto 0 0;width:50.5%;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:2.6% 3% 2.6% 8.333%;background:linear-gradient(90deg,#faf7f0 0%,#faf7f0 90%,rgba(250,247,240,.98) 92%,rgba(250,247,240,0) 100%);color:#3b2923;line-height:1.42}\n#homePage .hope-hero-eyebrow{font-family:Georgia,serif;color:#a25a45;letter-spacing:.18em;font-size:clamp(8px,.95vw,14px);font-weight:700;margin:0 0 clamp(5px,.7vw,10px);display:flex;align-items:center;gap:8px}\n#homePage .hope-hero-eyebrow:before{content:\"\";display:block;width:clamp(16px,2.6vw,36px);height:2px;background:#ca9b74;border-radius:2px}\n#homePage .hope-hero-intro{font-size:clamp(10px,1.18vw,16px);color:#71635b;line-height:1.4;margin:0 0 clamp(9px,1.4vw,20px)}\n#homePage .hope-hero-catch{display:flex;flex-direction:column;gap:clamp(2px,.45vw,7px);font-family:\"Yu Mincho\",\"Hiragino Mincho ProN\",\"Noto Serif CJK JP\",serif;font-weight:850;font-size:clamp(21px,3.36vw,48px);line-height:1.38;margin:0;letter-spacing:.025em}\n#homePage .hope-hero-catch>span{display:block;white-space:nowrap}\n#homePage .hope-hero-catch>span:nth-child(2){margin-left:clamp(8px,1.15vw,16px)}\n#homePage .hope-hero-catch em{font-style:normal;color:#913e3d;background:linear-gradient(transparent 74%,#e8c9a8 74%,#e8c9a8 91%,transparent 91%)}\n#homePage .hope-hero-tagline{font-size:clamp(10px,1.26vw,17px);color:#61534c;margin:clamp(9px,1.3vw,18px) 0 clamp(10px,1.5vw,20px)}\n#homePage .hope-hero-book{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:clamp(12px,2vw,24px);max-width:100%;padding:clamp(7px,1vw,14px) clamp(11px,1.55vw,23px);border-radius:999px;background:#8b373b;color:#fff9ee;text-decoration:none;font-size:clamp(10px,1.2vw,16px);font-weight:800;box-shadow:0 4px 10px #55202120;white-space:nowrap}\n#homePage .hope-hero-book:hover{background:#a64c4d}\n#homePage .hope-hero-price{font-size:clamp(9px,1.03vw,14px);color:#68574d;margin:clamp(5px,.75vw,10px) 0 0;line-height:1.3}\n</style>".encode()
+          copy="<div class=\"hope-hero-copy\"><div class=\"hope-hero-eyebrow\">PERSONAL TRAINING / UBE</div><p class=\"hope-hero-intro\">忙しい大人のためのパーソナルトレーニングジム</p><h1 class=\"hope-hero-catch\"><span><em>好きな服</em>を着る。</span><span><em>好きなこと</em>を楽しむ。</span></h1><p class=\"hope-hero-tagline\">これからの人生を、もっと自分らしく。</p><a href=\"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/#contact\" class=\"hope-hero-book\" aria-label=\"体験の日程を相談する\">体験トレーニングを予約する <span aria-hidden=\"true\">→</span></a><p class=\"hope-hero-price\">初回パーソナルトレーニング　60分 3,000円</p></div>".encode()
+          marker=b'<div class="hope-photo-features"'
+          assert desk.count(marker)==1
+          # Replace the old invisible CTA hotspot with a real, accessible link embedded in the new copy.
+          old_cta=re.search(rb'add\(a,27,116,92,25,[^\n;]+\);',desk)
+          assert old_cta and b'#trial' in old_cta.group(0) or old_cta and '体験'.encode() in old_cta.group(0)
+          revised_desk=desk.replace(style.group(0),css,1).replace(soft.group(0),trimmed_soft,1).replace(marker,copy+marker,1).replace(old_cta.group(0),b'',1)
+          assert revised_desk.count(copy)==1 and revised_desk.count(marker)==1
+          revised=mobile+split+revised_desk
+          print('Photo unaltered. Recreated original headline and booking CTA as responsive typography and arranged existing feature icons as a triangular cluster.')
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('Only two seasonal link panels inserted; all existing bytes preserved')
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          cta="https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/#contact"
+          with sync_playwright() as p:
+           browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,mobile in ((1366,False),(760,False),(390,True),(320,True)):
+            ctx=browser.new_context(viewport={'width':w,'height':920},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page()
+            ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) else r.abort())
+            if not live:
+             for home in (root,canonical,root+'hope-mobile/'):
+              page.route(home,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=45000)
+            assert resp.status==200 and page.locator('.hope-kindle-launch:visible').count()==1
+            if mobile:
+             assert page.locator('.hope-hero-copy:visible').count()==0 and page.locator('.hope-photo-features:visible').count()==0
+            else:
+             f=page.locator('.hope-top-photo .hope-photo-features:visible')
+             f.wait_for(state='visible',timeout=20000)
+             assert f.locator('strong').all_inner_texts()==['完全予約制','マンツーマン','貸切空間'] and f.locator('svg:visible').count()==3
+             hero=page.locator('.hope-top-photo')
+             image=hero.locator('img.mock'); image.evaluate('el=>el.decode()')
+             assert image.evaluate('el=>[el.naturalWidth,el.naturalHeight]')==[1440,1620]
+             h=hero.bounding_box(); b=f.bounding_box()
+             assert abs(h['width']-page.locator('main').bounding_box()['width'])<=2 and abs(h['height']-h['width']*644/1440)<=2
+             assert h['x']+h['width']*.65<b['x'] and b['x']+b['width']<=h['x']+h['width'] and b['y']+b['height']<=h['y']+h['height']*.73,(w,h,b)
+             cards=f.locator('.hope-photo-feature-card')
+             boxes=[q.bounding_box() for q in cards.all()]
+             assert all(abs(q['width']-q['height'])<=1 for q in boxes)
+             assert abs(boxes[0]['y']-boxes[1]['y'])<=2 and boxes[2]['y']>boxes[0]['y']+boxes[0]['height']-4
+             assert abs((boxes[2]['x']+boxes[2]['width']/2)-(boxes[0]['x']+boxes[1]['x']+boxes[1]['width'])/2)<=3
+             assert all(c.evaluate('el=>el.scrollWidth<=el.clientWidth+1') for c in cards.all())
+             copy=page.locator('.hope-hero-copy:visible')
+             assert copy.locator('h1>span').all_inner_texts()==['好きな服を着る。','好きなことを楽しむ。']
+             assert copy.locator('.hope-hero-price').inner_text().endswith('60分 3,000円')
+             cb=copy.bounding_box()
+             assert cb['x']+cb['width']<b['x']
+             assert copy.evaluate('el=>el.scrollHeight<=el.clientHeight+1')
+             for label in copy.locator('h1>span').all():
+              assert label.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+             a=copy.locator('a.hope-hero-book')
+             assert a.get_attribute('href')==cta and page.locator('a[aria-label="体験の日程を相談する"]').count()==1
+             ab=a.bounding_box()
+             assert ab['x']>=h['x'] and ab['x']+ab['width']<=cb['x']+cb['width'] and ab['y']>=h['y'] and ab['y']+ab['height']<=h['y']+h['height']
+             assert a.evaluate('el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}')
+             assert page.locator('.hope-home-nav-slot nav a:visible').count()==7 and page.locator('.hope-side-banner:visible').count()==6
+            print('PASS', 'LIVE' if live else 'PREVIEW', w, 'playful hero typography, direct CTA and balanced three medallions',flush=True)
+            ctx.close()
+           browser.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_HERO_COPY_MEDALLIONS_LIVE
