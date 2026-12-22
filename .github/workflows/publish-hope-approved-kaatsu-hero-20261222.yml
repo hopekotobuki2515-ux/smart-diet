@@ -1,0 +1,153 @@
+name: Publish approved HOPE KAATSU hero
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-approved-kaatsu-hero-20261222.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Publish the approved KAATSU Master Pro hero image on HOPE desktop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Publish the exact approved hero composition, retain the booking button and all other content
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          curl --fail --silent --show-error -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/git/blobs/5eda075806f9d0dea8d271087b575b0276697454" > approved-hero.json
+          python3 -m pip install --quiet pillow
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          data=Path('original.html').read_bytes()
+          import json,base64,io
+          from PIL import Image
+          photo=json.loads(Path('approved-hero.json').read_text())
+          assert photo['sha']=='5eda075806f9d0dea8d271087b575b0276697454' and photo['encoding']=='base64'
+          original=base64.b64decode(photo['content'])
+          im=Image.open(io.BytesIO(original))
+          iw,ih=im.size
+          assert iw>=1400 and 2.2<iw/ih<2.6
+          im.convert('RGB').save('hope-header-kaatsu-master-pro-20261222.webp','WEBP',quality=94,method=6)
+          assert 30000<Path('hope-header-kaatsu-master-pro-20261222.webp').stat().st_size<1500000
+          print('APPROVED_HERO',iw,ih,len(original),'webp',Path('hope-header-kaatsu-master-pro-20261222.webp').stat().st_size,flush=True)
+          split=b'<template id="hope-v10">'
+          assert data.count(split)==1 and b'hope-published-hero' not in data
+          mobile,desk=data.split(split)
+          start=desk.index(b'<div class="hope-top-photo">')
+          end=desk.index(b'<div class="hope-home-nav-slot"',start)
+          old=desk[start:end]
+          assert b'hope-hero-copy' in old and b'hope-photo-features' in old and b'hope-hero-book' in old
+          new="<div class=\"hope-top-photo hope-published-hero\" style=\"aspect-ratio:__W__/__H__;position:relative;overflow:hidden\"><img class=\"mock\" width=\"__W__\" height=\"__H__\" src=\"https://www.rakudadou.jp/hope-mobile/hope-header-kaatsu-master-pro-20261222.webp\" alt=\"好きな服を着る。好きなことを楽しむ。忙しい大人のためのパーソナルトレーニングジム。これからの人生を、もっと自分らしく。初回60分3,000円。加圧トレーニング専用機器 加圧マスタープロ。完全予約制、マンツーマン、貸切空間。\" style=\"width:100%;height:auto;display:block\"><a class=\"hope-generated-hero-book\" href=\"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/#contact\" aria-label=\"体験の日程を相談する\" title=\"体験トレーニングを予約する\" style=\"position:absolute;z-index:3;display:block;left:5.8%;top:72.3%;width:36%;height:13.4%;border-radius:999px;\"></a></div><p class=\"hope-hero-ai-note\" style=\"font-size:10px;color:#73635d;text-align:right;margin:3px 2% 4px;line-height:1.3\">実際の店内・機器写真を基にAIで構成したイメージです。</p>".encode().replace(b'__W__',str(iw).encode()).replace(b'__H__',str(ih).encode())
+          revised=mobile+split+desk[:start]+new+desk[end:]
+          assert revised.replace(new,old,1)==data
+          print('Only the original desktop top photo block was replaced; existing lower image and all other homepage content preserved.')
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('Only two seasonal link panels inserted; all existing bytes preserved')
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          from PIL import Image
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          photo="https://www.rakudadou.jp/hope-mobile/hope-header-kaatsu-master-pro-20261222.webp"
+          cta="https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/#contact"
+          iw,ih=Image.open('hope-header-kaatsu-master-pro-20261222.webp').size
+          with sync_playwright() as p:
+           browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,mobile in ((1366,False),(760,False),(390,True),(320,True)):
+            ctx=browser.new_context(viewport={'width':w,'height':920},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page()
+            ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) else r.abort())
+            if not live:
+             page.route(photo,lambda r:r.fulfill(content_type='image/webp',path='hope-header-kaatsu-master-pro-20261222.webp'))
+             for home in (root,canonical,root+'hope-mobile/'):
+              page.route(home,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=45000)
+            assert resp.status==200 and page.locator('.hope-kindle-launch:visible').count()==1 and page.locator('.hope-quick-pair:visible').count()==1
+            assert page.locator('.hope-year-end-gourmet:visible').count()==1
+            if mobile:
+             assert page.locator('.hope-published-hero:visible').count()==0
+            else:
+             hero=page.locator('.hope-published-hero:visible')
+             hero.wait_for(state='visible',timeout=20000)
+             im=hero.locator('img.mock')
+             im.evaluate('el=>el.decode()')
+             assert im.get_attribute('src')==photo and im.evaluate('el=>[el.naturalWidth,el.naturalHeight]')==[iw,ih]
+             h=hero.bounding_box(); b=im.bounding_box()
+             assert abs(h['width']-page.locator('main').bounding_box()['width'])<=2 and abs(h['height']-h['width']*ih/iw)<=2
+             assert abs(h['height']-b['height'])<=2 and abs(h['width']-b['width'])<=2
+             a=hero.locator('a.hope-generated-hero-book')
+             assert a.get_attribute('href')==cta and page.locator('a[aria-label="体験の日程を相談する"]').count()==1
+             ab=a.bounding_box()
+             assert abs(ab['x']-(h['x']+.058*h['width']))<2 and abs(ab['y']-(h['y']+.723*h['height']))<2
+             assert a.evaluate('el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}')
+             assert page.locator('.hope-home-nav-slot nav a:visible').count()==7 and page.locator('.hope-side-banner:visible').count()==6
+             assert page.locator('.hope-hero-remainder:visible').count()==1 and page.locator('header a[href="tel:0836398200"]:visible').count()==1
+             assert page.locator('.hope-hero-ai-note:visible').count()==1
+             if live and w==1366:
+              a.click(timeout=15000)
+              page.wait_for_url(cta,wait_until='domcontentloaded',timeout=35000)
+            print('PASS', 'LIVE' if live else 'PREVIEW', w, 'approved full hero image and booking hotspot verified',flush=True)
+            ctx.close()
+           browser.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha hope-header-kaatsu-master-pro-20261222.webp | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html && test ! -e hope-header-kaatsu-master-pro-20261222.webp && test ! -L hope-header-kaatsu-master-pro-20261222.webp
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html" "$stage/hope-header-kaatsu-master-pro-20261222.webp"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+            [ ! -f hope-header-kaatsu-master-pro-20261222.webp ] || mv hope-header-kaatsu-master-pro-20261222.webp "$stage/failed-image.webp"
+          }
+          trap recover EXIT
+          mv "$stage/hope-header-kaatsu-master-pro-20261222.webp" hope-header-kaatsu-master-pro-20261222.webp
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          mv hope-header-kaatsu-master-pro-20261222.webp "$stage/failed-image.webp"
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_APPROVED_KAATSU_HERO_LIVE
