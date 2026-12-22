@@ -1,0 +1,159 @@
+name: Publish HOPE desktop two-column side banners
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-two-column-side-banners-20261222.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Publish the approved HOPE desktop two-column layout and sidebar banner order'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Apply five approved vertical banners without resizing the hero or changing the mobile layout
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          data=Path('original.html').read_bytes()
+          import re
+          split=b'<template id="hope-v10">'
+          assert data.count(split)==1 and b'hope-after-hero' not in data
+          mobile,desk=data.split(split)
+          hero='alt="トップページのメインビジュアル・特徴・お悩み">'.encode('utf-8')
+          assert desk.count(hero)==1
+          # Reuse currently published consultation and blog visuals rather than altering them.
+          first=desk.split(b'<section id="hope-first-visit-photo"',1)[1].split(b'</section>',1)[0]
+          blog_slide=desk.split(b'<article class="slide" data-slide="0">',1)[1].split(b'</article>',1)[0]
+          def src(fragment):
+           m=re.search(rb'<img\b[^>]*?\bsrc="([^"]+)"',fragment,re.S)
+           assert m,'Existing image source not found'
+           return m.group(1)
+          trial_image=src(first)
+          blog_image=src(blog_slide)
+          sidebar="<aside class=\"hope-side-banners\" aria-label=\"HOPEのおすすめ案内\"><div class=\"hope-side-title\">HOPEのご案内</div><a class=\"hope-side-banner hope-side-trial\" data-banner=\"trial\" href=\"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/\"><img src=\"__TRIAL_IMAGE__\" alt=\"HOPEの初回相談の様子\"><div class=\"hope-side-copy\"><small>まずはお気軽に</small><strong>体験のご案内</strong><span>詳しく見る →</span></div></a><a class=\"hope-side-banner hope-side-kindle\" data-banner=\"kindle\" href=\"https://www.rakudadou.jp/hope-mobile/kindle/\"><img src=\"https://www.rakudadou.jp/hope-mobile/kindle/cover.webp\" alt=\"『痩せたい。でも、変わりたくない。』公式表紙\"><div class=\"hope-side-copy\"><small>村田健作のKindle新刊</small><strong>痩せたい。でも、変わりたくない。</strong><span>本の内容を見る →</span></div></a><a class=\"hope-side-banner hope-side-feature\" id=\"hope-seasonal-feature-banner\" data-banner=\"feature\" href=\"https://rakudadou.sakura.ne.jp/kurashi/%E8%87%AA%E5%AE%85%E7%AD%8B%E3%83%88%E3%83%AC%E5%99%A8%E5%85%B7%E3%83%BB%E3%83%97%E3%83%AD%E3%83%86%E3%82%A4%E3%83%B3%E3%83%BB%E6%8E%83%E9%99%A4%E7%94%A8%E5%93%81/#kurashi-year-end-gourmet\"><img src=\"https://www.rakudadou.jp/hope-mobile/year-end-gourmet-20261222.webp\" alt=\"年末年始のごちそうのAIイメージ\"><div class=\"hope-side-copy\"><small>季節の特集 ・ AIイメージ</small><strong>年末年始 ご褒美グルメ特集</strong><span>特集を見る →</span></div></a><a class=\"hope-side-banner hope-side-blog\" data-banner=\"blog\" href=\"https://www.rakudadou.jp/hope-blog/?all=\"><img src=\"__BLOG_IMAGE__\" alt=\"HOPEブログの紹介画像\"><div class=\"hope-side-copy\"><small>運動と健康のヒント</small><strong>HOPEブログ</strong><span>記事を読む →</span></div></a><a class=\"hope-side-banner hope-side-kurashi\" data-banner=\"kurashi\" href=\"https://rakudadou.sakura.ne.jp/kurashi/\"><img src=\"https://rakudadou.sakura.ne.jp/kurashi/assets/kurashi-home-kitchen-20261221.webp\" alt=\"暮らしのいいもの案内所のキッチンイメージ\"><div class=\"hope-side-copy\"><small>Amazon・楽天で比較</small><strong>暮らしのいいもの案内所</strong><span>商品を見る →</span></div></a></aside>".encode('utf-8').replace(b'__TRIAL_IMAGE__',trial_image).replace(b'__BLOG_IMAGE__',blog_image)
+          css="<style id=\"hope-two-column-style\">.hope-after-hero{display:block}.hope-side-banners{display:none}.hope-main-column{min-width:0;container-type:inline-size}\n@media(min-width:701px){#homePage .hope-after-hero{display:grid;grid-template-columns:clamp(150px,19%,236px) minmax(0,1fr);gap:clamp(12px,1.6vw,24px);margin:0 auto;width:calc(100% - 24px);max-width:1380px;align-items:start;padding:16px 0 0}.hope-side-banners{display:flex;flex-direction:column;gap:14px;min-width:0}.hope-side-title{background:#8b3033;color:#fff;font-size:clamp(.82rem,1.4vw,1rem);font-weight:800;text-align:center;border-radius:7px;padding:10px 6px;letter-spacing:.04em}.hope-side-banner{display:flex;flex-direction:column;overflow:hidden;border:1px solid #dcc9b4;border-radius:10px;text-decoration:none;color:#422c25;background:#fff9ef;box-shadow:0 3px 10px #45241413;min-width:0;transition:box-shadow .16s,transform .16s}.hope-side-banner:hover{transform:translateY(-2px);box-shadow:0 6px 16px #45241425}.hope-side-banner:focus-visible{outline:3px solid #8b3033;outline-offset:3px}.hope-side-banner>img{display:block;width:100%;height:auto;aspect-ratio:4/4.2;object-fit:cover;background:#eee3d3}.hope-side-kindle>img{object-fit:contain;padding:7px;background:linear-gradient(135deg,#f6ead5,#fff9ed)}.hope-side-copy{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 8px 14px;text-align:center;line-height:1.38}.hope-side-copy small{font-weight:700;color:#8b3033;font-size:clamp(.68rem,1.05vw,.79rem)}.hope-side-copy strong{font-weight:850;font-size:clamp(.94rem,1.45vw,1.2rem);overflow-wrap:anywhere}.hope-side-copy span{display:block;width:100%;background:#8b3033;color:#fff;font-size:clamp(.72rem,1vw,.89rem);font-weight:700;padding:9px 3px;border-radius:5px;margin-top:auto}.hope-side-trial .hope-side-copy span{background:#852b30}.hope-side-feature .hope-side-copy span{background:#9c4a17}.hope-side-kindle .hope-side-copy span{background:#764a24}.hope-side-kurashi .hope-side-copy span{background:#9b252d}.hope-side-banner[data-banner=feature]{border-color:#bd8a45}.hope-main-column .hope-quick-pair{margin-top:0!important}.hope-main-column .hope-quick-pair,.hope-main-column .hope-kindle-launch,.hope-main-column .hope-year-end-gourmet{width:100%!important}.hope-main-column .hope-year-end-gourmet{max-width:100%!important}.hope-main-column .hope-kindle-launch{max-width:100%!important}.hope-main-column .slider{overflow:hidden}}\n@media (max-width:1000px) and (min-width:701px){.hope-main-column .slider-track{gap:10px}.hope-main-column .slide{flex-basis:calc((100% - 20px)/3)}.hope-main-column .slide-body{padding:10px 5px}.hope-main-column .slide-body h3{font-size:14px}.hope-main-column .slide-body a{font-size:12px;padding:5px}}\n</style>".encode('utf-8')
+          opening=b'<div class="hope-after-hero">'+sidebar+b'<div class="hope-main-column">'
+          closing=b'</div></div>'
+          marker=b'</div><div id="trainingPage" class="hidden">'
+          assert desk.count(marker)==1 and desk.index(hero)<desk.index(marker)
+          revised_desk=css+desk.replace(hero,hero+opening,1).replace(marker,closing+marker,1)
+          assert revised_desk.replace(css,b'',1).replace(opening,b'',1).replace(closing+marker,marker,1)==desk
+          revised=mobile+split+revised_desk
+          assert revised.split(split)[0]==mobile
+          print('Original mobile bytes, hero and preexisting links unchanged, only desktop sidebar and content wrapper added')
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('Only two seasonal link panels inserted; all existing bytes preserved')
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          guide_img="https://rakudadou.sakura.ne.jp/kurashi/assets/kurashi-home-kitchen-20261221.webp"
+          with sync_playwright() as p:
+           browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,mobile in ((1366,False),(760,False),(390,True),(320,True)):
+            ctx=browser.new_context(viewport={'width':w,'height':920},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page()
+            ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) or r.request.url==guide_img or r.request.url.startswith('https://rakudadou.sakura.ne.jp/hope-mobile/') else r.abort())
+            if not live:
+             for home in (root,canonical,root+'hope-mobile/'):
+              page.route(home,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=45000)
+            assert resp.status==200
+            assert page.locator('.hope-quick-pair:visible').count()==1
+            assert page.locator('.hope-kindle-launch a:visible').count()==1
+            assert page.locator('.hope-year-end-gourmet a:visible').count()==1
+            assert page.get_by_role('link',name='体験のご相談',exact=False).filter(visible=True).count()>=1
+            if mobile:
+             assert page.locator('.hope-side-banners:visible').count()==0
+            else:
+             side=page.locator('.hope-side-banners:visible')
+             side.wait_for(state='visible',timeout=20000)
+             banners=side.locator('a.hope-side-banner')
+             assert banners.count()==5 and banners.evaluate_all('es=>es.map(e=>e.dataset.banner)')==['trial','kindle','feature','blog','kurashi']
+             assert banners.evaluate_all('es=>es.map(e=>e.href)')==["https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/","https://www.rakudadou.jp/hope-mobile/kindle/","https://rakudadou.sakura.ne.jp/kurashi/%E8%87%AA%E5%AE%85%E7%AD%8B%E3%83%88%E3%83%AC%E5%99%A8%E5%85%B7%E3%83%BB%E3%83%97%E3%83%AD%E3%83%86%E3%82%A4%E3%83%B3%E3%83%BB%E6%8E%83%E9%99%A4%E7%94%A8%E5%93%81/#kurashi-year-end-gourmet","https://www.rakudadou.jp/hope-blog/?all=","https://rakudadou.sakura.ne.jp/kurashi/"]
+             for im in side.locator('img').all():
+              im.evaluate('el=>el.decode()')
+              assert im.evaluate('el=>el.naturalWidth')>80
+             hero=page.locator('#homePage > img.mock').first
+             h=hero.bounding_box()
+             main=page.locator('.hope-main-column:visible').bounding_box()
+             sb=side.bounding_box()
+             assert abs(h['width']-page.locator('main').bounding_box()['width'])<=2
+             assert h['y']+h['height']<=sb['y']<=h['y']+h['height']+35
+             assert abs(sb['y']-main['y'])<=2 and sb['x']+sb['width']<main['x'] and main['x']+main['width']<=w+1
+             for a in banners.all():
+              b=a.bounding_box()
+              assert b['height']>b['width']*1.2 and abs(b['width']-sb['width'])<=2,(w,b,sb)
+             assert page.locator('#homePage img.mock').count()==3
+             assert page.locator('header nav a:visible').count()>=9
+             if live and w==1366:
+              for href in banners.evaluate_all('es=>es.map(e=>e.href)'):
+               public=ctx.request.get(href,timeout=25000)
+               assert public.ok,(href,public.status)
+               print('PUBLIC DESTINATION',public.status,href,flush=True)
+             if live:
+              page.locator('.hope-side-kindle').click(timeout=15000)
+              page.wait_for_url("https://www.rakudadou.jp/hope-mobile/kindle/",wait_until='domcontentloaded',timeout=35000)
+              assert page.title().startswith('痩せたい。でも、変わりたくない。')
+            print('PASS', 'LIVE' if live else 'PREVIEW', w, 'hero width unchanged, five ordered banners desktop only',flush=True)
+            ctx.close()
+           browser.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_TWO_COLUMN_LIVE
