@@ -1,0 +1,122 @@
+name: Publish HOPE hero right-corner feature design
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-hero-right-feature-design-20261222.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Redesign the HOPE hero features as three clear icon cards in the right corner'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Replace the small hero feature row with three polished icon cards on the right
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          data=Path('original.html').read_bytes()
+          import re
+          split=b'<template id="hope-v10">'
+          assert data.count(split)==1 and b'hope-photo-feature-card' not in data
+          mobile,desk=data.split(split)
+          old_style=re.search(rb'<style id="hope-photo-features-style">.*?</style>',desk,re.S)
+          old_overlay=re.search(rb'<div class="hope-photo-features" aria-label="[^"]+"><span>[^<]*</span><span>[^<]*</span><span>[^<]*</span></div>',desk,re.S)
+          assert old_style and old_overlay
+          overlay="<div class=\"hope-photo-features\" aria-label=\"HOPEの3つの特徴\"><span class=\"hope-photo-feature-card\"><span class=\"hope-photo-feature-icon\"><svg viewBox=\"0 0 32 32\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"4.5\" y=\"7\" width=\"23\" height=\"21\" rx=\"4\"/><path d=\"M4.5 13h23M10 4.5v5M22 4.5v5M11 20l3.5 3.5 6.5-7\"/></svg></span><strong>完全予約制</strong></span><span class=\"hope-photo-feature-card\"><span class=\"hope-photo-feature-icon\"><svg viewBox=\"0 0 32 32\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"10.5\" cy=\"10\" r=\"4\"/><circle cx=\"22\" cy=\"10\" r=\"4\"/><path d=\"M3.7 26v-2.5a6.8 6.8 0 0 1 13.6 0V26m2.3-8a6.8 6.8 0 0 1 9.1 6.4V26M5 26h22\"/></svg></span><strong>マンツーマン</strong></span><span class=\"hope-photo-feature-card\"><span class=\"hope-photo-feature-icon\"><svg viewBox=\"0 0 32 32\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"7\" y=\"13.5\" width=\"18\" height=\"14\" rx=\"3\"/><path d=\"M11 13.5V9.5a5 5 0 0 1 10 0v4M16 19v3.5\"/></svg></span><strong>貸切空間</strong></span></div>".encode()
+          css="<style id=\"hope-photo-features-style\">#homePage .hope-top-photo .hope-photo-features{position:absolute;z-index:1;left:auto;bottom:auto;right:3.1%;top:5.2%;display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(4px,.65vw,9px);width:clamp(140px,23vw,302px);max-width:28%;box-sizing:border-box;pointer-events:none}#homePage .hope-photo-feature-card{box-sizing:border-box;display:flex;align-items:center;gap:clamp(7px,1.1vw,14px);min-width:0;padding:clamp(5px,.75vw,10px) clamp(8px,1vw,14px);background:rgba(255,251,245,.96);border:1px solid rgba(255,255,255,.96);border-left:4px solid #8b3033;border-radius:7px;box-shadow:0 3px 13px rgba(63,20,19,.22);color:#6b2529;text-align:left;white-space:nowrap}#homePage .hope-photo-feature-icon{display:grid;place-items:center;flex:none;width:clamp(22px,2.6vw,40px);height:clamp(22px,2.6vw,40px);border-radius:50%;background:#f4e5df;color:#8b3033}#homePage .hope-photo-feature-icon svg{width:70%;height:70%}#homePage .hope-photo-feature-card strong{display:block;font-size:clamp(14px,1.7vw,24px);line-height:1.3;letter-spacing:.025em;font-weight:800}</style>".encode()
+          updated=desk.replace(old_style.group(0),css,1).replace(old_overlay.group(0),overlay,1)
+          assert updated.replace(css,old_style.group(0),1).replace(overlay,old_overlay.group(0),1)==desk
+          revised=mobile+split+updated
+          print('Only feature overlay photo styling and feature cards changed; existing image, dimensions and all links unchanged.')
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('Only two seasonal link panels inserted; all existing bytes preserved')
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          with sync_playwright() as p:
+           browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,mobile in ((1366,False),(760,False),(390,True),(320,True)):
+            ctx=browser.new_context(viewport={'width':w,'height':920},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page()
+            ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) else r.abort())
+            if not live:
+             for home in (root,canonical,root+'hope-mobile/'):
+              page.route(home,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=45000)
+            assert resp.status==200 and page.locator('.hope-kindle-launch:visible').count()==1
+            if mobile:
+             assert page.locator('.hope-photo-features:visible').count()==0
+            else:
+             f=page.locator('.hope-top-photo .hope-photo-features:visible')
+             f.wait_for(state='visible',timeout=20000)
+             assert f.locator('strong').all_inner_texts()==['完全予約制','マンツーマン','貸切空間'] and f.locator('svg:visible').count()==3
+             h=page.locator('.hope-top-photo').bounding_box(); b=f.bounding_box()
+             cards=f.locator('.hope-photo-feature-card')
+             assert abs(h['width']-page.locator('main').bounding_box()['width'])<=2 and abs(h['height']-h['width']*644/1440)<=2
+             assert h['x']+h['width']*.68<b['x'] and b['x']+b['width']<=h['x']+h['width'] and h['y']<=b['y']<h['y']+h['height']*.12 and b['y']+b['height']<=h['y']+h['height']*.52,(w,h,b)
+             assert all(c.evaluate('el=>el.scrollWidth<=el.clientWidth+1') for c in cards.all())
+             assert all(float(c.evaluate('el=>getComputedStyle(el).fontSize').replace('px',''))>=14 for c in f.locator('strong').all())
+             assert page.locator('.hope-home-nav-slot nav a:visible').count()==7 and page.locator('.hope-side-banner:visible').count()==6
+            print('PASS', 'LIVE' if live else 'PREVIEW', w, 'three readable right corner photo cards with icons',flush=True)
+            ctx.close()
+           browser.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_HERO_RIGHT_FEATURE_DESIGN_LIVE
