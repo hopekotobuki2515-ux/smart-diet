@@ -1,0 +1,145 @@
+name: Publish verified warm HOPE homepage colors
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-full-home-background-final-20261222.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Publish verified warm HOPE homepage colors'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Apply warm desktop background without changing content or mobile
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          data=Path('original.html').read_bytes()
+          import re
+          split=b'<template id="hope-v10">'
+          assert data.count(split)==1
+          mobile,desk=data.split(split)
+          css="<style id=\"hope-home-full-background-style\">\nbody:has(#homePage:not(.hidden)){background:#efdfd1;background-image:linear-gradient(180deg,#f8eee4 0%,#efdfd1 850px,#f3e6d9 100%);color:#2e2926}\nbody:has(#homePage:not(.hidden)) header:has(.head){background:#fff8ef;box-shadow:0 1px 0 #d9bfae}\n#homePage .hope-home-nav-slot[aria-label]{background:#fff8ef;border-color:#dfc9b7;box-shadow:0 4px 12px #56392212;border-radius:12px}\n#homePage .hope-after-hero{background:transparent}\n#homePage .hope-hero-remainder{border-radius:16px;box-shadow:0 3px 15px #573b2615}\n#homePage .new-pillars{background:#e8d4c1}\n#homePage .new-benefits{background:#f8ecdf}\n#homePage .slider{background:#e9d7c5}\nbody:has(#homePage:not(.hidden)) .foot{background:#e3cdb9;color:#5f4a3d}\n</style>".encode('utf-8')
+          assert b'hope-home-full-background-style' not in desk and b'<div id="homePage">' in desk
+          after=css+desk
+          revised=mobile+split+after
+          assert revised[:len(mobile)]==mobile and after[len(css):]==desk
+          print('Only desktop home background CSS inserted; all original content and mobile source preserved.')
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          expected=[root+'hope-blog/blog-entry-'+str(i)+'.html' for i in (137,133,85,139)]
+          with sync_playwright() as p:
+           browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,mobile in ((1366,False),(760,False),(390,True),(320,True)):
+            ctx=browser.new_context(viewport={'width':w,'height':920},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page()
+            ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) else r.abort())
+            if not live:
+             for home in (root,canonical,root+'hope-mobile/'):
+              page.route(home,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=45000)
+            assert resp.status==200 and page.locator('.hope-kindle-launch:visible').count()==1 and page.locator('.hope-year-end-gourmet:visible').count()==1
+            if mobile:
+             assert page.locator('#hope-home-full-background-style').count()==0
+             assert page.locator('#hope-worry-slider:visible').count()==0 and page.locator('.hope-quick-pair:visible').count()==1
+            else:
+             sel=page.locator('#hope-worry-slider:visible')
+             sel.wait_for(state='visible',timeout=20000)
+             assert page.locator('body').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(239, 223, 209)'
+             assert page.locator('body').evaluate('e=>getComputedStyle(e).backgroundImage').startswith('linear-gradient')
+             assert page.locator('header:has(.head)').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(255, 248, 239)'
+             assert page.locator('.hope-home-nav-slot').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(255, 248, 239)'
+             assert 'rgb(239, 216, 207)' in sel.evaluate('el=>getComputedStyle(el).backgroundImage')
+             slides=sel.locator('a.hw-slide')
+             assert slides.count()==4 and slides.evaluate_all('es=>es.map(e=>e.href)')==expected
+             for img in slides.locator('img').all():
+              img.evaluate('el=>el.decode()')
+              assert img.evaluate('el=>el.naturalWidth')>=300
+             box=sel.bounding_box(); rem=page.locator('.hope-hero-remainder:visible').bounding_box()
+             assert 0<=box['y']-rem['y']-rem['height']<=32 and box['x']+box['width']<=w+1
+             win=sel.locator('.hw-window')
+             assert win.evaluate('el=>el.scrollWidth>=el.clientWidth*3.9')
+             assert page.locator('.hope-side-banner:visible').count()==6 and page.locator('.hope-published-hero:visible').count()==1
+             assert page.locator('.hope-quick-pair:visible').count()==0
+             assert page.locator('.hope-side-equi:visible').count()==1 and page.locator('.hope-side-kindle:visible').count()==1
+             # Await real four-second automatic changes without navigating to any affiliate destination.
+             current=sel.get_attribute('data-current-index')
+             page.wait_for_function('(v)=>document.querySelector("#hope-worry-slider").dataset.currentIndex!==v',arg=current,timeout=6500)
+             index=sel.get_attribute('data-current-index')
+             sel.locator('.hw-toggle').click()
+             assert sel.locator('.hw-toggle').get_attribute('aria-label')=='自動切り替えを再生'
+             sel.locator('[data-hw-dot="2"]').click()
+             assert sel.get_attribute('data-current-index')=='2'
+             page.wait_for_function('()=>{const el=document.querySelector("#hope-worry-slider .hw-window");return Math.abs(el.scrollLeft-el.clientWidth*2)<5}',timeout=3500)
+             sel.locator('.hw-prev').click()
+             assert sel.get_attribute('data-current-index')=='1'
+             if live and w==1366:
+              for url in expected:
+               r=ctx.request.get(url,timeout=25000)
+               assert r.ok,(url,r.status)
+             print('AUTOPLAY_CHANGE',current,index,'manual and pause pass',flush=True)
+            print('PASS', 'LIVE' if live else 'PREVIEW', w, 'warm desktop background and unchanged mobile, all six sidebar banners and carousel retained',flush=True)
+            ctx.close()
+           browser.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_FULL_BACKGROUND_LIVE
