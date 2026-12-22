@@ -1,0 +1,149 @@
+name: Publish HOPE two banners below hero
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-quick-banner-below-hero-20261222.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Move the HOPE quick link pair below the top visual'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Add two equal-width banners below the top image and remove the extra homepage header row
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          data=Path('original.html').read_bytes()
+          import re
+          pair="<aside class=\"hope-quick-pair\" aria-label=\"エクイネリスとKindle電子書籍\" style=\"box-sizing:border-box;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(8px,1.4vw,18px);max-width:1120px;width:calc(100% - 32px);margin:16px auto 24px\"><a class=\"hope-quick-equi\" href=\"https://rakudadou.sakura.ne.jp/smart-diet/equineris/\" target=\"_blank\" rel=\"noopener\" style=\"box-sizing:border-box;min-width:0;min-height:90px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:13px 8px;text-align:center;line-height:1.35;background:linear-gradient(135deg,#722025,#a8383b);color:#fff;border:1px solid #a15d5e;border-radius:10px;box-shadow:0 3px 8px #59232624;text-decoration:none\"><strong style=\"font-size:clamp(1rem,2.4vw,1.6rem);font-weight:800\">エクイネリス</strong><span style=\"font-size:clamp(.71rem,1.2vw,.9rem);color:#fff1e4\">12週間の食事・体重管理</span><span aria-hidden=\"true\" style=\"font-size:1rem\">→</span></a><a class=\"hope-quick-book\" href=\"https://www.rakudadou.jp/hope-mobile/kindle/\" style=\"box-sizing:border-box;min-width:0;min-height:90px;display:flex;align-items:center;justify-content:center;gap:clamp(6px,1.2vw,15px);padding:10px 8px;text-align:center;line-height:1.35;background:linear-gradient(135deg,#fff4d7,#f5dfb0);color:#68302e;border:1px solid #c99c62;border-radius:10px;box-shadow:0 3px 8px #59232624;text-decoration:none\"><img src=\"https://www.rakudadou.jp/hope-mobile/kindle/cover.webp\" alt=\"\" width=\"40\" height=\"64\" style=\"flex:0 0 auto;width:clamp(28px,5vw,53px);height:auto;max-width:30%;border-radius:2px;box-shadow:0 2px 5px #52201828\"><span style=\"min-width:0;display:flex;flex-direction:column;align-items:center;gap:5px\"><strong style=\"font-size:clamp(.95rem,2.4vw,1.6rem);font-weight:800\">Kindle新刊</strong><span style=\"font-size:clamp(.71rem,1.2vw,.9rem)\">痩せたい。でも、変わりたくない。</span><span aria-hidden=\"true\" style=\"font-size:1rem\">→</span></span></a></aside>".encode('utf-8')
+          css="body:has(#homePage:not(.hidden)) header .head .actions a.hope-equi{display:none!important}body:has(#homePage:not(.hidden)) header .head{margin-bottom:0!important}".encode('utf-8')
+          split=b'<template id="hope-v10">'
+          assert data.count(split)==1 and b'hope-quick-pair' not in data
+          mobile,desktop=data.split(split)
+          kindle=b'<aside class="hope-kindle-launch"'
+          assert mobile.count(kindle)==1 and desktop.count(kindle)==1
+          mobile_new=mobile.replace(kindle,pair+kindle,1)
+          hero='alt="トップページのメインビジュアル・特徴・お悩み">'.encode('utf-8')
+          assert desktop.count(hero)==1
+          match=re.search(rb'<style id="hope-equi-style">.*?</style>',desktop,re.S)
+          assert match and b'hope-equi' in match.group(0) and b'230px' in match.group(0)
+          old_style=match.group(0)
+          new_style=old_style.replace(b'</style>',css+b'</style>')
+          desktop_new=desktop.replace(old_style,new_style,1).replace(hero,hero+pair,1)
+          assert mobile_new.replace(pair,b'',1)==mobile
+          assert desktop_new.replace(pair,b'',1).replace(new_style,old_style,1)==desktop
+          revised=mobile_new+split+desktop_new
+          assert revised.count(pair)==2
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('Added banner pair under the desktop hero and near the mobile homepage feature; header row hidden on home only')
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          equi="https://rakudadou.sakura.ne.jp/smart-diet/equineris/"
+          book="https://www.rakudadou.jp/hope-mobile/kindle/"
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          with sync_playwright() as p:
+           browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,mobile in ((390,True),(1366,False),(760,False),(320,True)):
+            ctx=browser.new_context(viewport={'width':w,'height':875},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page()
+            ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) or r.request.url==equi else r.abort())
+            if not live:
+             for home in (root,canonical,root+'hope-mobile/'):
+              page.route(home,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=35000)
+            q=page.locator('.hope-quick-pair:visible')
+            q.wait_for(state='visible',timeout=16000)
+            assert resp.status==200 and q.count()==1
+            a=q.locator('a.hope-quick-equi')
+            b=q.locator('a.hope-quick-book')
+            assert a.get_attribute('href')==equi and b.get_attribute('href')==book
+            q.locator('img').evaluate('el=>el.decode()')
+            assert q.locator('img').evaluate('el=>el.naturalWidth')==713
+            ab,bb=a.bounding_box(),b.bounding_box()
+            assert abs(ab['y']-bb['y'])<=1 and abs(ab['height']-bb['height'])<=1 and abs(ab['width']-bb['width'])<=1 and ab['width']>=130 and bb['x']+bb['width']<=w+1,(w,ab,bb)
+            assert page.locator('.hope-kindle-launch a:visible').count()==1
+            assert page.locator('.hope-year-end-gourmet a:visible').count()==1
+            assert page.get_by_role('link',name='体験のご相談',exact=False).filter(visible=True).count()>=1
+            if not mobile:
+             assert page.locator('header a.hope-equi:visible').count()==0
+             assert page.locator('header nav a:visible').count()>=9
+             hero=page.locator('#homePage > img.mock').first
+             assert hero.is_visible()
+             h=hero.bounding_box()
+             assert 0<=ab['y']-(h['y']+h['height'])<=32,(w,ab,h)
+            if live:
+             b.click(timeout=15000)
+             page.wait_for_url(book,wait_until='domcontentloaded',timeout=35000)
+             assert page.title().startswith('痩せたい。でも、変わりたくない。')
+             page.go_back(wait_until='domcontentloaded',timeout=35000)
+             a=page.locator('.hope-quick-pair:visible a.hope-quick-equi')
+             with page.expect_popup(timeout=20000) as pop:
+              a.click(timeout=15000)
+             target=pop.value
+             target.wait_for_url(equi,wait_until='domcontentloaded',timeout=35000)
+             assert 'EQUINERIS' in target.title().upper() or 'EQUINERIS' in target.locator('body').inner_text().upper()
+             target.close()
+            print('PASS', 'LIVE' if live else 'PREVIEW', w, 'equal-width quick banners',flush=True)
+            ctx.close()
+           browser.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_QUICK_BANNERS_LIVE
