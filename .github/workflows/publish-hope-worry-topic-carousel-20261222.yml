@@ -1,0 +1,141 @@
+name: Publish HOPE four-second topic carousel
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-worry-topic-carousel-20261222.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Add four-second visual topic carousel beneath HOPE homepage concerns'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Add four visual topic banners with autoplay and manual slide controls
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          data=Path('original.html').read_bytes()
+          split=b'<template id="hope-v10">'
+          assert data.count(split)==1 and b'hope-worry-slider' not in data
+          mobile,desk=data.split(split)
+          marker=b'<aside class="hope-quick-pair"'
+          hook=b'new ResizeObserver(areas).observe(document.querySelector(\'main\'));'
+          assert desk.count(marker)==1 and desk.count(hook)==1 and b'hope-hero-remainder' in desk
+          panel="<section id=\"hope-worry-slider\" aria-label=\"お悩み別のおすすめ記事\"><header class=\"hw-heading\"><span class=\"hw-kicker\">HOPE COLUMN</span><h2>気になるお悩みから記事を探す</h2></header><div class=\"hw-window\" tabindex=\"0\" aria-label=\"横にスライドできる4つの記事\"><a class=\"hw-slide\" href=\"https://www.rakudadou.jp/hope-blog/blog-entry-137.html\" data-topic=\"0\" aria-label=\"疲れやすくなった：働く大人の体力づくり\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/kaatsu14-3f5a0618/lifestyle-tired-work.webp\" alt=\"仕事中に疲れを感じる男性のイメージ\" width=\"438\" height=\"216\"><div class=\"hw-copy\"><span class=\"hw-tag\">疲れやすくなった</span><strong>働く大人の体力づくり</strong><p>疲れやすさを見直す生活習慣と運動の工夫。</p><span class=\"hw-cta\">記事を読む <span aria-hidden=\"true\">→</span></span></div></a><a class=\"hw-slide\" href=\"https://www.rakudadou.jp/hope-blog/blog-entry-133.html\" data-topic=\"1\" aria-label=\"体型が気になってきた：体重だけにとらわれない身体づくり\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/kaatsu14-3f5a0618/lifestyle-meal.webp\" alt=\"主食・主菜・副菜のそろった食事のイメージ\" width=\"438\" height=\"216\"><div class=\"hw-copy\"><span class=\"hw-tag\">体型が気になってきた</span><strong>体重だけにとらわれない身体づくり</strong><p>食事と運動を見直し、筋力維持を考える。</p><span class=\"hw-cta\">記事を読む <span aria-hidden=\"true\">→</span></span></div></a><a class=\"hw-slide\" href=\"https://www.rakudadou.jp/hope-blog/blog-entry-85.html\" data-topic=\"2\" aria-label=\"肩や腰が気になる：無理なく始めるストレッチ\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/kaatsu14-3f5a0618/lifestyle-desk-work.webp\" alt=\"デスクワークをする女性のイメージ\" width=\"438\" height=\"216\"><div class=\"hw-copy\"><span class=\"hw-tag\">肩や腰が気になる</span><strong>無理なく始めるストレッチ</strong><p>首・肩・股関節の動きを整えるヒント。</p><span class=\"hw-cta\">記事を読む <span aria-hidden=\"true\">→</span></span></div></a><a class=\"hw-slide\" href=\"https://www.rakudadou.jp/hope-blog/blog-entry-139.html\" data-topic=\"3\" aria-label=\"運動不足を感じている：40代からの運動の始め方\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/kaatsu14-3f5a0618/lifestyle-couple.webp\" alt=\"笑顔の中年男女のイメージ\" width=\"438\" height=\"216\"><div class=\"hw-copy\"><span class=\"hw-tag\">運動不足を感じている</span><strong>40代からの運動の始め方</strong><p>運動不足が気になる大人の加圧トレーニング入門。</p><span class=\"hw-cta\">記事を読む <span aria-hidden=\"true\">→</span></span></div></a></div><div class=\"hw-controls\"><button type=\"button\" class=\"hw-prev\" aria-label=\"前のトピック\">‹</button><div class=\"hw-dots\" aria-label=\"トピックの選択\"><button type=\"button\" data-hw-dot=\"0\" aria-label=\"疲れやすくなったへ\" aria-current=\"true\"></button><button type=\"button\" data-hw-dot=\"1\" aria-label=\"体型が気になってきたへ\"></button><button type=\"button\" data-hw-dot=\"2\" aria-label=\"肩や腰が気になるへ\"></button><button type=\"button\" data-hw-dot=\"3\" aria-label=\"運動不足を感じているへ\"></button></div><button type=\"button\" class=\"hw-next\" aria-label=\"次のトピック\">›</button><button type=\"button\" class=\"hw-toggle\" aria-label=\"自動切り替えを一時停止\">Ⅱ</button></div><p class=\"hw-note\">画像は説明用のイメージです。</p></section>".encode()
+          css="<style id=\"hope-worry-slider-style\">#hope-worry-slider{box-sizing:border-box;margin:18px 0 24px;background:#fffaf1;border:1px solid #e7d8c5;border-radius:17px;padding:clamp(12px,1.7vw,22px);box-shadow:0 4px 15px #52201811;min-width:0;color:#3c2b27}#hope-worry-slider .hw-heading{position:static;background:transparent;box-shadow:none;display:block;margin:0 0 11px}#hope-worry-slider .hw-kicker{display:block;color:#9b3b3e;font:700 11px Georgia,serif;letter-spacing:.19em}#hope-worry-slider h2{color:#813336;font-size:clamp(17px,2vw,25px);margin:4px 0 0;line-height:1.3}#hope-worry-slider .hw-window{display:flex;width:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;border-radius:12px;min-width:0;overscroll-behavior-x:contain}#hope-worry-slider .hw-window::-webkit-scrollbar{display:none}#hope-worry-slider .hw-slide{box-sizing:border-box;flex:0 0 100%;min-width:0;display:grid;grid-template-columns:minmax(0,43%) minmax(0,57%);align-items:stretch;min-height:clamp(155px,16vw,205px);background:#fff;border:1px solid #eadcce;border-radius:12px;overflow:hidden;color:#442c27;text-decoration:none;scroll-snap-align:start}#hope-worry-slider .hw-slide img{display:block;width:100%;height:100%;min-height:100%;object-fit:cover;object-position:center;align-self:stretch}#hope-worry-slider .hw-copy{box-sizing:border-box;min-width:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:7px;padding:clamp(10px,1.9vw,23px);line-height:1.45}#hope-worry-slider .hw-tag{display:inline-block;border-radius:999px;background:#f1ded5;color:#8b3134;padding:4px 10px;font-weight:750;font-size:clamp(11px,1.2vw,13px)}#hope-worry-slider .hw-copy strong{font-size:clamp(16px,2.1vw,25px);color:#813336;line-height:1.35;font-weight:850}#hope-worry-slider .hw-copy p{font-size:clamp(11px,1.2vw,14px);margin:0;color:#65514b}#hope-worry-slider .hw-cta{margin-top:3px;background:#8b373b;border-radius:999px;padding:6px 12px;color:#fff;font-size:clamp(11px,1.2vw,14px);font-weight:750}#hope-worry-slider .hw-controls{display:flex;align-items:center;justify-content:center;gap:9px;margin:10px 0 0}#hope-worry-slider .hw-controls button{cursor:pointer;border:1px solid #d8beb0;background:#fffaf4;color:#84383a;border-radius:50%;width:36px;height:36px;padding:0;font-size:20px;line-height:1}#hope-worry-slider .hw-dots{display:flex;gap:7px;align-items:center}#hope-worry-slider .hw-dots button{width:11px;height:11px;border:1px solid #9d5452;background:#edd6ca}#hope-worry-slider .hw-dots button[aria-current=true]{background:#8b373b}#hope-worry-slider .hw-toggle{font-size:14px!important}#hope-worry-slider .hw-note{margin:5px 0 0;color:#756760;font-size:10px;text-align:right}#hope-worry-slider a:focus-visible,#hope-worry-slider button:focus-visible,#hope-worry-slider .hw-window:focus-visible{outline:3px solid #a54e48;outline-offset:2px}@media(max-width:900px){#hope-worry-slider .hw-slide{grid-template-columns:40% 60%}#hope-worry-slider .hw-copy{gap:5px;padding:10px}#hope-worry-slider .hw-tag{padding:3px 7px}}</style>".encode()
+          js="(()=>{const root=document.getElementById('hope-worry-slider');if(!root)return;const win=root.querySelector('.hw-window'),slides=[...win.querySelectorAll('.hw-slide')],dots=[...root.querySelectorAll('[data-hw-dot]')],toggle=root.querySelector('.hw-toggle');const reduced=matchMedia('(prefers-reduced-motion: reduce)');let index=0,paused=reduced.matches,hover=false,focus=false,timer,scrollTimer,programUntil=0;function sync(){root.dataset.currentIndex=String(index);dots.forEach((d,i)=>i===index?d.setAttribute('aria-current','true'):d.removeAttribute('aria-current'));}function go(i,animate=true){index=(i+slides.length)%slides.length;programUntil=Date.now()+850;win.scrollTo({left:slides[index].offsetLeft-slides[0].offsetLeft,behavior:animate&&!reduced.matches?'smooth':'instant'});sync();}function start(){clearInterval(timer);if(!paused&&!hover&&!focus&&!document.hidden&&!document.querySelector('#homePage')?.classList.contains('hidden'))timer=setInterval(()=>go(index+1),4000);}function updateToggle(){toggle.textContent=paused?'▶':'Ⅱ';toggle.setAttribute('aria-label',paused?'自動切り替えを再生':'自動切り替えを一時停止');}root.querySelector('.hw-prev').addEventListener('click',()=>{go(index-1);start()});root.querySelector('.hw-next').addEventListener('click',()=>{go(index+1);start()});dots.forEach((d,i)=>d.addEventListener('click',()=>{go(i);start()}));toggle.addEventListener('click',()=>{paused=!paused;updateToggle();start()});root.addEventListener('mouseenter',()=>{hover=true;start()});root.addEventListener('mouseleave',()=>{hover=false;start()});root.addEventListener('focusin',()=>{focus=true;start()});root.addEventListener('focusout',()=>setTimeout(()=>{focus=root.contains(document.activeElement);start()},0));win.addEventListener('scroll',()=>{clearTimeout(scrollTimer);scrollTimer=setTimeout(()=>{if(Date.now()<programUntil)return;index=Math.max(0,Math.min(slides.length-1,Math.round(win.scrollLeft/Math.max(1,win.clientWidth))));sync();start()},140)},{passive:true});win.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();go(index+(e.key==='ArrowRight'?1:-1));start()}});addEventListener('resize',()=>go(index,false));addEventListener('hashchange',start);document.addEventListener('visibilitychange',start);updateToggle();sync();start()})();".encode()
+          out=css+desk.replace(marker,panel+marker,1).replace(hook,js+hook,1)
+          revised=mobile+split+out
+          assert revised.replace(css,b'',1).replace(panel,b'',1).replace(js,b'',1)==data
+          print('Added only the four-topic desktop carousel below the concerns; all existing content preserved.')
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('Only two seasonal link panels inserted; all existing bytes preserved')
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          expected=[root+'hope-blog/blog-entry-'+str(i)+'.html' for i in (137,133,85,139)]
+          with sync_playwright() as p:
+           browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,mobile in ((1366,False),(760,False),(390,True),(320,True)):
+            ctx=browser.new_context(viewport={'width':w,'height':920},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page()
+            ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) else r.abort())
+            if not live:
+             for home in (root,canonical,root+'hope-mobile/'):
+              page.route(home,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=45000)
+            assert resp.status==200 and page.locator('.hope-kindle-launch:visible').count()==1
+            if mobile:
+             assert page.locator('#hope-worry-slider:visible').count()==0
+            else:
+             sel=page.locator('#hope-worry-slider:visible')
+             sel.wait_for(state='visible',timeout=20000)
+             slides=sel.locator('a.hw-slide')
+             assert slides.count()==4 and slides.evaluate_all('es=>es.map(e=>e.href)')==expected
+             for img in slides.locator('img').all():
+              img.evaluate('el=>el.decode()')
+              assert img.evaluate('el=>el.naturalWidth')>=300
+             box=sel.bounding_box(); rem=page.locator('.hope-hero-remainder:visible').bounding_box()
+             assert 0<=box['y']-rem['y']-rem['height']<=32 and box['x']+box['width']<=w+1
+             win=sel.locator('.hw-window')
+             assert win.evaluate('el=>el.scrollWidth>=el.clientWidth*3.9')
+             assert page.locator('.hope-side-banner:visible').count()==6 and page.locator('.hope-published-hero:visible').count()==1
+             # Await real four-second automatic changes without navigating to any affiliate destination.
+             current=sel.get_attribute('data-current-index')
+             page.wait_for_function('(v)=>document.querySelector("#hope-worry-slider").dataset.currentIndex!==v',arg=current,timeout=6500)
+             index=sel.get_attribute('data-current-index')
+             sel.locator('.hw-toggle').click()
+             assert sel.locator('.hw-toggle').get_attribute('aria-label')=='自動切り替えを再生'
+             sel.locator('[data-hw-dot="2"]').click()
+             assert sel.get_attribute('data-current-index')=='2'
+             page.wait_for_function('()=>{const el=document.querySelector("#hope-worry-slider .hw-window");return Math.abs(el.scrollLeft-el.clientWidth*2)<5}',timeout=3500)
+             sel.locator('.hw-prev').click()
+             assert sel.get_attribute('data-current-index')=='1'
+             if live and w==1366:
+              for url in expected:
+               r=ctx.request.get(url,timeout=25000)
+               assert r.ok,(url,r.status)
+             print('AUTOPLAY_CHANGE',current,index,'manual and pause pass',flush=True)
+            print('PASS', 'LIVE' if live else 'PREVIEW', w, 'four visual topics and four-second automatic switching',flush=True)
+            ctx.close()
+           browser.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_WORRY_TOPICS_LIVE
