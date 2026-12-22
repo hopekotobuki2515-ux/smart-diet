@@ -1,0 +1,139 @@
+name: Publish HOPE gourmet feature photo
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-year-end-gourmet-photo-20261222.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Enhance the HOPE holiday gourmet feature with an original photograph'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Publish the photo and update only the seasonal feature panels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          curl --fail --silent --show-error -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/git/blobs/057ec506c648dd78efd9f94368418bc84b06f62e" > photo.json
+          python3 -m pip install --quiet pillow
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          data=Path('original.html').read_bytes()
+          old_panel="<aside class=\"hope-year-end-gourmet\" aria-label=\"年末年始のご褒美グルメ特集\" style=\"box-sizing:border-box;width:calc(100% - 32px);max-width:880px;margin:24px auto;padding:20px clamp(14px,3vw,28px);border:1px solid #e5c397;border-left:5px solid #a22929;border-radius:14px;background:linear-gradient(120deg,#fff8e9,#fffdf8);color:#3b261b;line-height:1.55;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between\"><div style=\"flex:1 1 240px;min-width:0\"><span style=\"display:block;color:#9b2828;font-weight:750;font-size:.83rem\">暮らしのいいもの案内所｜年末年始特集</span><strong style=\"display:block;font-size:clamp(1.12rem,2vw,1.35rem);margin:5px 0\">一年、身体を気づかってきたあなたへ。</strong><p style=\"margin:0;font-size:.92rem\">せっかくの年末年始。お肉・かに・おせち・スイーツなど、ちょっと贅沢なご褒美を。</p></div><a href=\"https://rakudadou.sakura.ne.jp/kurashi/%E8%87%AA%E5%AE%85%E7%AD%8B%E3%83%88%E3%83%AC%E5%99%A8%E5%85%B7%E3%83%BB%E3%83%97%E3%83%AD%E3%83%86%E3%82%A4%E3%83%B3%E3%83%BB%E6%8E%83%E9%99%A4%E7%94%A8%E5%93%81/#kurashi-year-end-gourmet\" style=\"box-sizing:border-box;display:inline-flex;flex:0 1 auto;max-width:100%;min-height:48px;align-items:center;justify-content:center;padding:10px 18px;border-radius:8px;background:#9b2828;color:#fff;text-align:center;text-decoration:none;font-size:.95rem;font-weight:750;white-space:normal\">ご褒美グルメ特集を見る <span aria-hidden=\"true\" style=\"margin-left:.5em\">→</span></a></aside>".encode('utf-8')
+          panel="<aside class=\"hope-year-end-gourmet\" aria-label=\"年末年始のご褒美グルメ特集\" style=\"box-sizing:border-box;width:calc(100% - 32px);max-width:980px;margin:28px auto;display:flex;flex-wrap:wrap;gap:0;align-items:stretch;overflow:hidden;border:2px solid #ba8746;border-radius:16px;background:#fff8ec;box-shadow:0 6px 20px #52201820;color:#3b261b;line-height:1.55\"><figure style=\"box-sizing:border-box;flex:1 1 340px;min-width:0;margin:0;padding:0;background:#6b1d1c;display:flex;flex-direction:column;justify-content:center\"><img src=\"https://www.rakudadou.jp/hope-mobile/year-end-gourmet-20261222.webp\" width=\"900\" height=\"600\" alt=\"お肉、かに、おせち、スイーツを並べた年末年始の食卓のイメージ\" style=\"box-sizing:border-box;display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover;max-width:100%;margin:0\"><figcaption style=\"font-size:10px;line-height:1.4;color:#fff5e1;padding:6px 10px;text-align:center\">AIで作成したイメージです。実際の商品写真ではありません。</figcaption></figure><div style=\"box-sizing:border-box;flex:1 1 310px;min-width:0;padding:clamp(16px,3vw,32px);display:flex;flex-direction:column;justify-content:center;align-items:flex-start\"><span style=\"display:inline-block;background:#9b2828;color:#fff;border-radius:4px;padding:5px 10px;font-weight:750;font-size:.82rem\">年末年始限定特集</span><strong style=\"display:block;color:#91272b;font-weight:850;font-size:clamp(1.48rem,3vw,2.05rem);line-height:1.35;margin:10px 0 8px\">一年、身体を気づかってきたあなたへ。</strong><p style=\"margin:0 0 14px;font-size:.97rem\">せっかくの年末年始。お肉・かに・おせち・スイーツなど、ちょっと贅沢なご褒美を。</p><a href=\"https://rakudadou.sakura.ne.jp/kurashi/%E8%87%AA%E5%AE%85%E7%AD%8B%E3%83%88%E3%83%AC%E5%99%A8%E5%85%B7%E3%83%BB%E3%83%97%E3%83%AD%E3%83%86%E3%82%A4%E3%83%B3%E3%83%BB%E6%8E%83%E9%99%A4%E7%94%A8%E5%93%81/#kurashi-year-end-gourmet\" style=\"box-sizing:border-box;display:inline-flex;width:100%;max-width:340px;min-height:52px;align-items:center;justify-content:center;padding:11px 12px;border-radius:8px;background:#9b2828;color:#fff;text-align:center;text-decoration:none;font-size:1rem;font-weight:800;white-space:normal\">ご褒美グルメ特集を見る <span aria-hidden=\"true\" style=\"margin-left:.5em\">→</span></a><span style=\"display:block;color:#775644;font-size:.78rem;margin-top:7px\">暮らしのいいもの案内所へ</span></div></aside>".encode('utf-8')
+          assert data.count(old_panel)==2 and b'year-end-gourmet-20261222.webp' not in data
+          revised=data.replace(old_panel,panel)
+          assert revised.count(panel)==2 and revised.replace(panel,old_panel)==data
+          import json,base64,io
+          from PIL import Image, ImageOps
+          photo=json.loads(Path('photo.json').read_text())
+          assert photo['sha']=='057ec506c648dd78efd9f94368418bc84b06f62e' and photo['encoding']=='base64'
+          im=Image.open(io.BytesIO(base64.b64decode(photo['content'])))
+          assert im.width>=900 and im.height>=600
+          im=ImageOps.fit(im.convert('RGB'),(900,600),method=Image.Resampling.LANCZOS)
+          im.save('year-end-gourmet-20261222.webp',format='WEBP',quality=86,method=6)
+          assert 15000<Path('year-end-gourmet-20261222.webp').stat().st_size<300000
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('Only two seasonal panels replaced and one optimized image created')
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          target="https://rakudadou.sakura.ne.jp/kurashi/%E8%87%AA%E5%AE%85%E7%AD%8B%E3%83%88%E3%83%AC%E5%99%A8%E5%85%B7%E3%83%BB%E3%83%97%E3%83%AD%E3%83%86%E3%82%A4%E3%83%B3%E3%83%BB%E6%8E%83%E9%99%A4%E7%94%A8%E5%93%81/#kurashi-year-end-gourmet"
+          photo="https://www.rakudadou.jp/hope-mobile/year-end-gourmet-20261222.webp"
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          with sync_playwright() as p:
+           browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w in (390,1366,320):
+            mobile=w<600
+            ctx=browser.new_context(viewport={'width':w,'height':875},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page()
+            page.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) or r.request.url==target.split('#')[0] else r.abort())
+            if not live:
+             page.route(photo,lambda r:r.fulfill(content_type='image/webp',path='year-end-gourmet-20261222.webp'))
+             for home in (root,canonical,root+'hope-mobile/'):
+              page.route(home,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=35000)
+            a=page.locator('.hope-year-end-gourmet a:visible')
+            a.wait_for(state='visible',timeout=16000)
+            assert resp.status==200 and a.count()==1 and a.get_attribute('href')==target,(w,a.count())
+            assert page.locator('.hope-kindle-launch a:visible').count()==1
+            assert page.get_by_role('link',name='体験のご相談',exact=False).filter(visible=True).count()>=1
+            image=page.locator('.hope-year-end-gourmet img:visible')
+            assert image.count()==1
+            image.evaluate('el=>el.decode()')
+            assert image.evaluate('el=>el.naturalWidth')==900 and image.evaluate('el=>el.naturalHeight')==600
+            imagebox=image.bounding_box()
+            assert imagebox['width']>=210 and imagebox['height']>=140 and imagebox['x']>=0 and imagebox['x']+imagebox['width']<=w+1,(w,imagebox)
+            box=a.bounding_box()
+            card=page.locator('.hope-year-end-gourmet:visible').bounding_box()
+            assert box['height']>=44 and card['x']>=-1 and card['x']+card['width']<=w+1 and box['x']+box['width']<=w+1,(w,box,card)
+            if live:
+             a.click(timeout=15000)
+             page.wait_for_url(target,wait_until='domcontentloaded',timeout=35000)
+             assert page.locator('#kurashi-year-end-gourmet').count()==1
+             assert page.locator('#kurashi-year-end-gourmet .kg26-card').count()==6
+            print('PASS', 'LIVE' if live else 'PREVIEW', w, 'HOPE -> gourmet feature',flush=True)
+            ctx.close()
+           browser.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha year-end-gourmet-20261222.webp | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html && test ! -e year-end-gourmet-20261222.webp && test ! -L year-end-gourmet-20261222.webp
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html" "$stage/year-end-gourmet-20261222.webp"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+            [ ! -f year-end-gourmet-20261222.webp ] || mv year-end-gourmet-20261222.webp "$stage/failed-image.webp"
+          }
+          trap recover EXIT
+          mv "$stage/year-end-gourmet-20261222.webp" year-end-gourmet-20261222.webp
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          mv year-end-gourmet-20261222.webp "$stage/failed-image.webp"
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_GOURMET_PHOTO_LIVE
