@@ -1,0 +1,118 @@
+name: Publish HOPE gourmet feature link
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-year-end-gourmet-link-20261222.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Add HOPE year-end gourmet feature link to both home layouts'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Publish only the seasonal feature link on the homepage
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          data=Path('original.html').read_bytes()
+          panel="<aside class=\"hope-year-end-gourmet\" aria-label=\"年末年始のご褒美グルメ特集\" style=\"box-sizing:border-box;width:calc(100% - 32px);max-width:880px;margin:24px auto;padding:20px clamp(14px,3vw,28px);border:1px solid #e5c397;border-left:5px solid #a22929;border-radius:14px;background:linear-gradient(120deg,#fff8e9,#fffdf8);color:#3b261b;line-height:1.55;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between\"><div style=\"flex:1 1 240px;min-width:0\"><span style=\"display:block;color:#9b2828;font-weight:750;font-size:.83rem\">暮らしのいいもの案内所｜年末年始特集</span><strong style=\"display:block;font-size:clamp(1.12rem,2vw,1.35rem);margin:5px 0\">一年、身体を気づかってきたあなたへ。</strong><p style=\"margin:0;font-size:.92rem\">せっかくの年末年始。お肉・かに・おせち・スイーツなど、ちょっと贅沢なご褒美を。</p></div><a href=\"https://rakudadou.sakura.ne.jp/kurashi/%E8%87%AA%E5%AE%85%E7%AD%8B%E3%83%88%E3%83%AC%E5%99%A8%E5%85%B7%E3%83%BB%E3%83%97%E3%83%AD%E3%83%86%E3%82%A4%E3%83%B3%E3%83%BB%E6%8E%83%E9%99%A4%E7%94%A8%E5%93%81/#kurashi-year-end-gourmet\" style=\"box-sizing:border-box;display:inline-flex;flex:0 1 auto;max-width:100%;min-height:48px;align-items:center;justify-content:center;padding:10px 18px;border-radius:8px;background:#9b2828;color:#fff;text-align:center;text-decoration:none;font-size:.95rem;font-weight:750;white-space:normal\">ご褒美グルメ特集を見る <span aria-hidden=\"true\" style=\"margin-left:.5em\">→</span></a></aside>".encode('utf-8')
+          assert data.count(b'<section id="hope-first-visit-photo"')==2 and b'hope-year-end-gourmet' not in data
+          assert data.count(b'hope-kindle-launch')>=2
+          mobile=b'<section id="hope-first-visit-photo" aria-labelledby="hope-first-visit-title" style="padding:24px 16px;'
+          desk=b'<section id="hope-first-visit-photo" aria-labelledby="hope-first-visit-title" style="padding:clamp(36px,4.5cqw,76px) 8.33%;'
+          assert data.count(mobile)==1 and data.count(desk)==1
+          revised=data.replace(mobile,panel+mobile).replace(desk,panel+desk)
+          assert revised.count(panel)==2 and revised.replace(panel,b'')==data
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('Only two seasonal link panels inserted; all existing bytes preserved')
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          target="https://rakudadou.sakura.ne.jp/kurashi/%E8%87%AA%E5%AE%85%E7%AD%8B%E3%83%88%E3%83%AC%E5%99%A8%E5%85%B7%E3%83%BB%E3%83%97%E3%83%AD%E3%83%86%E3%82%A4%E3%83%B3%E3%83%BB%E6%8E%83%E9%99%A4%E7%94%A8%E5%93%81/#kurashi-year-end-gourmet"
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          with sync_playwright() as p:
+           browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w in (390,1366,320):
+            mobile=w<600
+            ctx=browser.new_context(viewport={'width':w,'height':875},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page()
+            page.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) or r.request.url==target.split('#')[0] else r.abort())
+            if not live:
+             for home in (root,canonical,root+'hope-mobile/'):
+              page.route(home,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=35000)
+            a=page.locator('.hope-year-end-gourmet a:visible')
+            a.wait_for(state='visible',timeout=16000)
+            assert resp.status==200 and a.count()==1 and a.get_attribute('href')==target,(w,a.count())
+            assert page.locator('.hope-kindle-launch a:visible').count()==1
+            assert page.get_by_role('link',name='体験のご相談',exact=False).filter(visible=True).count()>=1
+            box=a.bounding_box()
+            card=page.locator('.hope-year-end-gourmet:visible').bounding_box()
+            assert box['height']>=44 and card['x']>=-1 and card['x']+card['width']<=w+1 and box['x']+box['width']<=w+1,(w,box,card)
+            if live:
+             a.click(timeout=15000)
+             page.wait_for_url(target,wait_until='domcontentloaded',timeout=35000)
+             assert page.locator('#kurashi-year-end-gourmet').count()==1
+             assert page.locator('#kurashi-year-end-gourmet .kg26-card').count()==6
+            print('PASS', 'LIVE' if live else 'PREVIEW', w, 'HOPE -> gourmet feature',flush=True)
+            ctx.close()
+           browser.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_GOURMET_LINK_LIVE
