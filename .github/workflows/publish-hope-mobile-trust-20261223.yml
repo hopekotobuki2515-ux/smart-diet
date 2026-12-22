@@ -1,0 +1,254 @@
+name: Publish HOPE mobile first-visit design
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-mobile-trust-20261223.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Redesign HOPE mobile home for first visit confidence'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Rebuild mobile home while preserving desktop and year-end feature
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          cat > mobile-new.html <<'HTML'
+          <main id="hope-mobile-trust" aria-label="HOPEスマートフォン版ホーム">
+          <style id="hope-mobile-trust-style">
+          #hope-mobile-trust{width:100%;max-width:680px;margin:0 auto;background:#fffdf9;color:#28231f;box-shadow:none;font-family:"Noto Sans JP","Hiragino Kaku Gothic ProN",Meiryo,sans-serif;line-height:1.75}
+          #hope-mobile-trust *{box-sizing:border-box}
+          #hope-mobile-trust section{padding:30px 20px;margin:0;border:0;background:#fffdf9;text-align:left}
+          #hope-mobile-trust section.hm-tint{background:#f4ebe2}
+          #hope-mobile-trust h1,#hope-mobile-trust h2,#hope-mobile-trust h3{letter-spacing:.015em;line-height:1.45;color:#332722;margin:0}
+          #hope-mobile-trust h1{font-weight:800;font-size:clamp(25px,6.7vw,36px)}
+          #hope-mobile-trust h2{font-size:25px;font-weight:800;margin:3px 0 13px}
+          #hope-mobile-trust h3{font-size:17px;font-weight:750}
+          #hope-mobile-trust p{margin:8px 0 0;font-size:15px;line-height:1.76}
+          #hope-mobile-trust .hm-label{display:block;color:#963b36;font-size:12px;font-weight:800;letter-spacing:.10em;margin:0 0 9px}
+          #hope-mobile-trust .hm-hero{padding:18px 18px 22px;background:linear-gradient(180deg,#f4e8da,#fffdf9)}
+          #hope-mobile-trust .hm-hero h1{margin-bottom:12px}
+          #hope-mobile-trust .hm-accent{color:#993832}
+          #hope-mobile-trust .hm-hero img{width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border-radius:12px;display:block;max-height:none}
+          #hope-mobile-trust .hm-photo-note{font-size:11px;color:#675c52;margin:4px 0 0;text-align:right}
+          #hope-mobile-trust .hm-badges{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0 0}
+          #hope-mobile-trust .hm-badges span{border:1px solid #d3b4a2;border-radius:7px;background:#fffdf9;color:#704536;text-align:center;font-size:clamp(11px,3.4vw,14px);font-weight:800;padding:8px 2px;white-space:nowrap}
+          #hope-mobile-trust .hm-offer{border:1px solid #ddc7b7;background:white;padding:14px 14px 16px;margin-top:16px;border-radius:12px;box-shadow:0 4px 18px #713b1710}
+          #hope-mobile-trust .hm-price{display:flex;align-items:baseline;justify-content:center;gap:8px;font-weight:750;font-size:17px;line-height:1.1;margin:5px 0 13px}
+          #hope-mobile-trust .hm-price strong{font-size:37px;color:#943b35}
+          #hope-mobile-trust .hm-offer-title{font-size:14px;font-weight:750;text-align:center;margin:0}
+          #hope-mobile-trust .hm-cta,#hope-mobile-trust .hm-secondary{display:flex;text-align:center;align-items:center;justify-content:center;min-height:52px;padding:12px 10px;border-radius:9px;text-decoration:none;font-weight:800;font-size:16px;line-height:1.35}
+          #hope-mobile-trust .hm-cta{background:#973430;color:#fff;box-shadow:0 3px 0 #73271f}
+          #hope-mobile-trust .hm-secondary{background:#fff;color:#943b35;border:1px solid #b47c70;margin-top:12px}
+          #hope-mobile-trust .hm-offer-note{font-size:13px;text-align:center;color:#654c43;margin:10px 0 0}
+          #hope-mobile-trust .hm-photo{width:100%;aspect-ratio:3/2;object-fit:cover;border-radius:12px;max-height:none;margin:14px 0}
+          #hope-mobile-trust .hm-name{font-weight:800;color:#963b36;font-size:14px;margin:10px 0}
+          #hope-mobile-trust .hm-link{font-size:15px;font-weight:750;color:#963b36;text-decoration:none;display:inline-flex;min-height:44px;align-items:center}
+          #hope-mobile-trust .hm-voices{display:grid;gap:12px;margin:18px 0}
+          #hope-mobile-trust .hm-voice{background:#fff;border:1px solid #e3d5c7;border-radius:11px;padding:15px 15px 14px}
+          #hope-mobile-trust .hm-voice h3{color:#943b35;font-size:14px;margin-bottom:6px}
+          #hope-mobile-trust .hm-voice p{margin:0;font-size:15px;font-weight:600}
+          #hope-mobile-trust .hm-small{font-size:12px;color:#6b6159}
+          #hope-mobile-trust .hm-checks{display:grid;gap:8px;margin:14px 0}
+          #hope-mobile-trust .hm-checks div{display:flex;gap:10px;align-items:center;padding:11px 12px;background:white;border:1px solid #e7d9cd;border-radius:8px;font-size:15px;font-weight:700}
+          #hope-mobile-trust .hm-checks b{color:#963b36}
+          #hope-mobile-trust .hm-steps{margin:16px 0;padding:0;list-style:none;display:grid;gap:10px}
+          #hope-mobile-trust .hm-steps li{display:grid;grid-template-columns:36px 1fr;gap:12px;border-bottom:1px solid #e7d9cd;padding:10px 0 14px}
+          #hope-mobile-trust .hm-steps li>span{display:grid;place-items:center;background:#943b35;color:white;border-radius:50%;width:34px;height:34px;font-weight:800;font-size:14px}
+          #hope-mobile-trust .hm-steps p{font-size:14px;margin-top:3px}
+          #hope-mobile-trust .hm-services{display:grid;gap:10px;margin:15px 0}
+          #hope-mobile-trust .hm-service{display:grid;grid-template-columns:100px 1fr;gap:12px;align-items:center;border:1px solid #e8dbcf;background:white;border-radius:10px;padding:10px;color:inherit;text-decoration:none;min-width:0}
+          #hope-mobile-trust .hm-service img{width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:7px}
+          #hope-mobile-trust .hm-service p{font-size:13px;margin-top:3px}
+          #hope-mobile-trust .hm-prices{margin:14px 0 18px;border-radius:10px;background:white;border:1px solid #e3d5c7;padding:2px 14px}
+          #hope-mobile-trust .hm-prices div{display:flex;justify-content:space-between;gap:6px;align-items:center;border-bottom:1px solid #e6dad1;padding:13px 0;font-size:14px}
+          #hope-mobile-trust .hm-prices div:last-child{border-bottom:0}
+          #hope-mobile-trust .hm-prices strong{font-size:18px;color:#943b35;white-space:nowrap}
+          #hope-mobile-trust .hm-resource{display:flex;gap:12px;align-items:center;color:#342a23;text-decoration:none;background:white;border:1px solid #e4d9ce;border-radius:10px;padding:12px;margin-top:10px;min-height:65px}
+          #hope-mobile-trust .hm-resource img{object-fit:contain;width:64px;height:82px;border-radius:4px;flex-shrink:0}
+          #hope-mobile-trust .hm-resource b{display:block;color:#943b35;font-size:15px}#hope-mobile-trust .hm-resource span{font-size:13px;color:#65584e}
+          #hope-mobile-trust .hm-footer{padding:24px 20px 35px;background:#382d27;color:#fff;text-align:center}
+          #hope-mobile-trust .hm-footer p{color:#fcece0}#hope-mobile-trust .hm-footer .hm-cta{margin:15px 0 9px;background:#ae413a}
+          #hope-mobile-trust .hm-footer a:not(.hm-cta){color:white;text-decoration:none;display:inline-flex;min-height:44px;align-items:center}
+          #hope-mobile-trust .hope-year-end-gourmet{margin:15px auto!important;width:100%!important;box-shadow:none!important}
+          @media(max-width:900px) and (hover:none),(pointer:coarse) and (max-width:900px){body:has(#hope-mobile-trust){background:#f4ebe2}body:has(#hope-mobile-trust)>.layout{display:block;padding:0}body:has(#hope-mobile-trust)>.layout>nav{display:none}body:has(#hope-mobile-trust)>header{background:#fffdf9;color:#332722;border-bottom:1px solid #e2d1c2;padding:10px 14px;min-height:54px}body:has(#hope-mobile-trust)>header>a{color:#332722}body:has(#hope-mobile-trust)>header .book{background:#943b35;color:white;border-radius:7px}body:has(#hope-mobile-trust)>header details{display:block;color:#332722;font-size:13px}body:has(#hope-mobile-trust)>header details[open]{background:#382d27;color:white;z-index:5}body:has(#hope-mobile-trust)>header details[open] a{background:#382d27;color:white}}
+          </style>
+          <section class="hm-hero" id="hm-top">
+           <span class="hm-label">山口県宇部市｜加圧パーソナルエクササイズスタジオHOPE</span>
+           <h1>運動に自信がなくても、<br><span class="hm-accent">大丈夫。</span></h1>
+           <img src="https://www.rakudadou.jp/hope-mobile/assets/hope-home-photo-5281-20261210.jpeg" alt="HOPEの実際の店内・トレーニングスペース" width="1200" height="675" fetchpriority="high">
+           <p class="hm-photo-note">HOPEの実際の店内</p>
+           <div class="hm-badges"><span>完全予約制</span><span>マンツーマン</span><span>貸切空間</span></div>
+           <p>好きな服を着る。好きなことを楽しむ。<br>今の体力に合わせて、あなたのペースで。</p>
+           <div class="hm-offer"><p class="hm-offer-title">まずは、初回パーソナルトレーニング</p><div class="hm-price">60分 <strong>3,000円</strong></div><a class="hm-cta" href="__TRIAL__">体験の日程を相談する　→</a><p class="hm-offer-note">入会金なし・無理な勧誘なし</p></div>
+          </section>
+          <section id="hope-first-visit-photo">
+           <span class="hm-label">はじめまして、HOPEです。</span>
+           <h2>初回は、お話から。</h2>
+           <img class="hm-photo hope-consultation-photo" src="__CONSULT__" alt="HOPE代表の村田健作が相談を受けている実際の写真" loading="lazy" decoding="async" width="1100" height="733">
+           <div class="hm-name">代表・村田 健作</div>
+           <p>運動に慣れていない方も、気になることや運動の経験を聞きながら、今の体力に合った方法を一緒に考えます。まずはお気軽に、ご相談ください。</p>
+           <a class="hm-link" href="https://www.rakudadou.jp/hope-mobile/preview-new-20261210-profile.html">トレーナーのプロフィールを見る　→</a>
+          </section>
+          <section class="hm-tint" id="hope-trial-voices">
+           <span class="hm-label">安心して始められる理由</span><h2>体験されたお客様の声</h2>
+           <div class="hm-voices">
+           <article class="hm-voice"><h3>説明のわかりやすさ</h3><p>「説明がわかりやすく、安心してできた。」</p></article>
+           <article class="hm-voice"><h3>マンツーマンでの指導</h3><p>「最初から最後までていねいに指導してもらえたので、トレーニングをしっかり実感できました。」</p></article>
+           <article class="hm-voice"><h3>トレーニング中の雰囲気</h3><p>「会話しながらのトレーニングがとても楽しかったです。」</p></article>
+           </div><p class="hm-small">※体験アンケートより一部抜粋。句読点を整えています。感想は個人のものです。</p>
+          </section>
+          <section id="hm-concerns"><span class="hm-label">あなたの生活に合わせて</span><h2>こんなお悩みはありませんか？</h2><div class="hm-checks"><div><b>✓</b> 以前より疲れやすくなった</div><div><b>✓</b> 体型が気になってきた</div><div><b>✓</b> 肩や腰が気になる</div><div><b>✓</b> 運動する時間がない</div></div><p>一人で頑張る必要はありません。あなたのペースで続けられる身体づくりをサポートします。</p></section>
+          <section class="hm-tint" id="hm-first-step"><span class="hm-label">FIRST VISIT</span><h2>初回体験の流れ</h2><ol class="hm-steps"><li><span>1</span><div><h3>カウンセリング</h3><p>目的や普段の生活、運動経験などをお聞きします。</p></div></li><li><span>2</span><div><h3>体力に合わせたトレーニング</h3><p>今の状態に応じた内容を体験してください。</p></div></li><li><span>3</span><div><h3>これからのご案内</h3><p>無理なく通える方法をご説明します。当日に入会を決める必要はありません。</p></div></li></ol><a class="hm-cta" href="__TRIAL__">初回60分の体験を相談する　→</a><a class="hm-secondary" href="https://www.rakudadou.jp/taiken.htm">体験の詳しい内容を見る</a></section>
+          <section id="hm-training"><span class="hm-label">HOPEの身体づくり</span><h2>トレーニングのご案内</h2><div class="hm-services">
+          <a class="hm-service" href="https://www.rakudadou.jp/hope-mobile/preview-new-20261210-training.html"><img src="https://www.rakudadou.jp/hope-mobile/assets/hope-home-photo-5277-20261210.jpeg" loading="lazy" alt="HOPEの実際のトレーニング設備"><div><h3>加圧・パーソナルトレーニング</h3><p>体力や目的に合わせた運動　→</p></div></a>
+          <a class="hm-service" href="https://www.rakudadou.jp/hope-mobile/preview-new-20261210-about.html"><img src="https://www.rakudadou.jp/hope-mobile/assets/hope-home-photo-5280-20261210.jpeg" alt="実際のHOPE店内" loading="lazy"><div><h3>完全予約制の貸切空間</h3><p>人目を気にせず、自分のペースで　→</p></div></a>
+          <a class="hm-service" href="https://www.rakudadou.jp/hope-mobile/preview-new-20261210-health.html"><div aria-hidden="true" style="background:#f4ebe2;border-radius:7px;display:grid;place-items:center;height:75px;color:#943b35;font-weight:800;text-align:center;font-size:14px">運動<br>食事・休養</div><div><h3>健康と身体づくり</h3><p>無理なく続けるためのサポート　→</p></div></a></div></section>
+          <section class="hm-tint" id="hm-fees"><span class="hm-label">PRICE</span><h2>料金・通い方</h2><div class="hm-prices"><div><span>パーソナル 60分</span><strong>6,000円</strong></div><div><span>加圧 30分</span><strong>3,000円</strong></div><div><span>月会費 月4時間</span><strong>19,800円</strong></div></div><a class="hm-secondary" href="https://www.rakudadou.jp/hope-mobile/preview-new-20261210-price.html">詳しい料金・回数券について　→</a></section>
+          <section id="hm-access"><span class="hm-label">ACCESS</span><h2>アクセス・店舗情報</h2><p><b>加圧パーソナルエクササイズスタジオHOPE</b></p><p>山口県宇部市寿町2丁目5-15<br>11:00〜22:00（最終受付21:30）・年中無休<br>完全予約制</p><a class="hm-secondary" href="https://www.rakudadou.jp/hope-mobile/preview-new-20261210-access.html">地図・アクセスの詳細　→</a><a class="hm-link" href="tel:0836398200">電話 0836-39-8200</a></section>
+          <section class="hm-tint" id="hm-topics"><span class="hm-label">HOPEからのお知らせ</span><h2>年末年始の特集</h2>__SEASONAL__</section>
+          <section id="hm-resources"><span class="hm-label">生活をもっと自分らしく</span><h2>HOPEのおすすめ情報</h2>
+          <a class="hm-resource" href="https://www.rakudadou.jp/hope-mobile/kindle/"><img src="https://www.rakudadou.jp/hope-mobile/kindle/cover.webp" alt="Kindle書籍の公式表紙" loading="lazy"><div><b>痩せたい。でも、変わりたくない。</b><span>村田健作のKindle新刊　→</span></div></a>
+          <a class="hm-resource" href="https://rakudadou.sakura.ne.jp/smart-diet/equineris/"><div><b>エクイネリス</b><span>12週間の食事・体重管理サポート　→</span></div></a>
+          <a class="hm-resource" href="https://www.rakudadou.jp/hope-blog/?all"><div><b>HOPEブログ</b><span>健康・トレーニングのヒント　→</span></div></a>
+          <a class="hm-resource" href="https://rakudadou.sakura.ne.jp/kurashi/"><div><b>暮らしのいいもの案内所</b><span>Amazon・楽天の商品を比較　→</span></div></a>
+          </section>
+          <footer class="hm-footer"><p>今日の一歩が、明日の自分を変える。</p><a class="hm-cta" href="__TRIAL__">体験の日程を相談する　→</a><a href="tel:0836398200">☎ 0836-39-8200</a><p class="hm-small">© 加圧パーソナルエクササイズスタジオHOPE</p></footer>
+          </main>
+          HTML
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import re, hashlib
+          data=Path('original.html').read_bytes()
+          split=b'<template id="hope-v10">'
+          assert data.count(split)==1
+          mobile,desk=data.split(split)
+          start=b'<main><section class="hero">'
+          assert mobile.count(start)==1
+          a=mobile.index(start)
+          end=b'</main></div>'
+          assert mobile.endswith(end), mobile[-100:]
+          old=mobile[a:-len(b'</div>')]
+          assert old.count(b'<aside class="hope-year-end-gourmet"')==1
+          season=re.search(rb'<aside class="hope-year-end-gourmet"[^>]*>.*?</aside>',old,re.S).group(0)
+          consult=re.search(rb'<img class="hope-consultation-photo" src="([^"]+)"',old).group(1)
+          trial=re.search(rb'<a class="button" href="([^"]+)">[^<]*</a>',old).group(1)
+          assert trial.startswith(b'https://www.rakudadou.jp/') and trial.endswith(b'#contact')
+          assert consult.startswith(b'data:image/webp;base64,')
+          new=Path('mobile-new.html').read_bytes().strip().replace(b'__TRIAL__',trial).replace(b'__CONSULT__',consult).replace(b'__SEASONAL__',season)
+          assert all(x not in new for x in [b'__TRIAL__',b'__CONSULT__',b'__SEASONAL__'])
+          assert season in new and new.count(b'hope-year-end-gourmet"')==1
+          newmobile=mobile[:a]+new+b'</div>'
+          revised=newmobile+split+desk
+          assert revised.split(split)[1]==desk
+          assert revised[:a]==mobile[:a]
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('MOBILE_ONLY',len(data),len(revised),'desktop and seasonal feature byte-identical',flush=True)
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          with sync_playwright() as p:
+           browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,mobile in ((320,True),(390,True),(430,True),(768,True),(1366,False)):
+            ctx=browser.new_context(viewport={'width':w,'height':844},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page()
+            ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) else r.abort())
+            if not live:
+             for home in (root,canonical,root+'hope-mobile/'):
+              page.route(home,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=45000)
+            assert resp.status==200
+            if mobile:
+             main=page.locator('#hope-mobile-trust')
+             main.wait_for(state='visible')
+             assert page.locator('main#hope-mobile-trust').count()==1
+             assert page.locator('.hope-year-end-gourmet:visible').count()==1
+             assert main.locator('.hm-voice').count()==3
+             assert main.locator('.hm-resource').count()==4
+             for sel in ('.hm-hero img','.hope-consultation-photo','.hope-year-end-gourmet img','.hm-service img','.hm-resource img'):
+              for img in main.locator(sel).all():
+               img.evaluate('e=>{e.loading="eager";return e.decode()}')
+               assert img.evaluate('e=>e.naturalWidth')>100,sel
+             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),(w,page.evaluate('document.documentElement.scrollWidth'))
+             boxes=[main.locator(sel).bounding_box() for sel in ['#hm-top','#hope-first-visit-photo','#hope-trial-voices','#hm-concerns','#hm-first-step','#hm-training','#hm-fees','#hm-access','#hm-topics','#hm-resources']]
+             assert all(b and b['width']<=w+1 for b in boxes)
+             assert all(a['y']<b['y'] for a,b in zip(boxes,boxes[1:]))
+             cta=main.locator('.hm-hero .hm-cta')
+             assert cta.get_attribute('href').endswith('#contact') and cta.bounding_box()['height']>=48
+             cb=cta.bounding_box()
+             assert cb['y']+cb['height']<=900,(w,cb)
+             assert main.locator('.hope-year-end-gourmet a').get_attribute('href').endswith('#kurashi-year-end-gourmet')
+             assert main.locator('.hm-resource').nth(0).get_attribute('href').endswith('/kindle/')
+             assert main.locator('.hm-footer').is_visible()
+             print('MOBILE',w,'hero CTA bottom',round(cb['y']+cb['height']),'trust and quotes before feature, 4 resources, no overflow',flush=True)
+            else:
+             page.locator('.hope-published-hero:visible').wait_for(state='visible',timeout=20000)
+             assert page.locator('#hope-mobile-trust:visible').count()==0
+             assert page.locator('.hope-side-banner:visible').count()==6
+             assert page.locator('.hope-year-end-gourmet:visible').count()==1
+             assert page.locator('#hope-worry-slider:visible').count()==1
+             nav=page.locator('.hope-home-nav-slot').bounding_box()
+             group=page.locator('.hope-after-hero').bounding_box()
+             assert nav and group and abs(nav['x']-group['x'])<1 and abs(nav['width']-group['width'])<1
+             print('DESKTOP UNCHANGED',w,flush=True)
+            print('PASS','LIVE' if live else 'PREVIEW',w,flush=True)
+            ctx.close()
+           browser.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_MOBILE_TRUST_LIVE
