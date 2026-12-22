@@ -1,0 +1,138 @@
+name: Publish HOPE medallion position adjustment
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-medallions-position-20261222.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Move the HOPE feature medallions down and slightly inward onto the red background'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Adjust the existing three badges without modifying typography or photo
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          data=Path('original.html').read_bytes()
+          split=b'<template id="hope-v10">'
+          assert data.count(split)==1
+          mobile,desk=data.split(split)
+          old=b'right:2.7%;top:3.8%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))'
+          new=b'right:4.2%;top:15.5%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))'
+          assert desk.count(old)==1 and b'hope-hero-copy' in desk
+          revised=mobile+split+desk.replace(old,new,1)
+          assert revised.replace(new,old,1)==data
+          print('Only the feature medallions position changed: top 3.8% to 15.5%, right 2.7% to 4.2%.')
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('Only two seasonal link panels inserted; all existing bytes preserved')
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          cta="https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/#contact"
+          with sync_playwright() as p:
+           browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,mobile in ((1366,False),(760,False),(390,True),(320,True)):
+            ctx=browser.new_context(viewport={'width':w,'height':920},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page()
+            ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) else r.abort())
+            if not live:
+             for home in (root,canonical,root+'hope-mobile/'):
+              page.route(home,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=45000)
+            assert resp.status==200 and page.locator('.hope-kindle-launch:visible').count()==1
+            if mobile:
+             assert page.locator('.hope-hero-copy:visible').count()==0 and page.locator('.hope-photo-features:visible').count()==0
+            else:
+             f=page.locator('.hope-top-photo .hope-photo-features:visible')
+             f.wait_for(state='visible',timeout=20000)
+             assert f.locator('strong').all_inner_texts()==['完全予約制','マンツーマン','貸切空間'] and f.locator('svg:visible').count()==3
+             hero=page.locator('.hope-top-photo')
+             image=hero.locator('img.mock'); image.evaluate('el=>el.decode()')
+             assert image.evaluate('el=>[el.naturalWidth,el.naturalHeight]')==[1440,1620]
+             h=hero.bounding_box(); b=f.bounding_box()
+             assert abs(h['width']-page.locator('main').bounding_box()['width'])<=2 and abs(h['height']-h['width']*644/1440)<=2
+             assert h['x']+h['width']*.65<b['x'] and b['x']+b['width']<=h['x']+h['width'] and abs(b['y']-h['y']-h['height']*.155)<=2 and b['y']+b['height']<=h['y']+h['height']*.82,(w,h,b)
+             cards=f.locator('.hope-photo-feature-card')
+             boxes=[q.bounding_box() for q in cards.all()]
+             assert all(abs(q['width']-q['height'])<=1 for q in boxes)
+             assert abs(boxes[0]['y']-boxes[1]['y'])<=2 and boxes[2]['y']>boxes[0]['y']+boxes[0]['height']-4
+             assert abs((boxes[2]['x']+boxes[2]['width']/2)-(boxes[0]['x']+boxes[1]['x']+boxes[1]['width'])/2)<=3
+             assert all(c.evaluate('el=>el.scrollWidth<=el.clientWidth+1') for c in cards.all())
+             copy=page.locator('.hope-hero-copy:visible')
+             assert copy.locator('h1>span').all_inner_texts()==['好きな服を着る。','好きなことを楽しむ。']
+             assert copy.locator('.hope-hero-price').inner_text().endswith('60分 3,000円')
+             cb=copy.bounding_box()
+             assert cb['x']+cb['width']<b['x']
+             assert copy.evaluate('el=>el.scrollHeight<=el.clientHeight+1')
+             for label in copy.locator('h1>span').all():
+              assert label.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+             a=copy.locator('a.hope-hero-book')
+             assert a.get_attribute('href')==cta and page.locator('a[aria-label="体験の日程を相談する"]').count()==1
+             ab=a.bounding_box()
+             assert ab['x']>=h['x'] and ab['x']+ab['width']<=cb['x']+cb['width'] and ab['y']>=h['y'] and ab['y']+ab['height']<=h['y']+h['height']
+             assert a.evaluate('el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}')
+             assert page.locator('.hope-home-nav-slot nav a:visible').count()==7 and page.locator('.hope-side-banner:visible').count()==6
+            print('PASS', 'LIVE' if live else 'PREVIEW', w, 'medallions moved below pale edge, hero and CTA preserved',flush=True)
+            ctx.close()
+           browser.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_MEDALLIONS_POSITION_LIVE
