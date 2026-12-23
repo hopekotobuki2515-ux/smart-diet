@@ -1,0 +1,211 @@
+name: Add optional question and request field to HOPE trial form
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-trial-questions-20261223.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  form:
+    if: github.event.head_commit.message == 'Add optional question and request field to HOPE trial form'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Add optional question field and verify email
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect "cat '/home/rakudadou/www/hope-mobile/trial-request.php'" > original.php
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          original=Path('original.php').read_bytes()
+          s=original.decode('utf-8')
+          assert b"const MAILBOX = 'reserve@rakudadou.jp';" in original and 'name="goals[]"' in s
+          edits=[
+          (
+              "'date2'=>'','time2'=>''];$sent=false;",
+              "'date2'=>'','time2'=>'','question'=>''];$sent=false;"
+          ),
+          (
+              "if(!valid_name($v['name']))",
+              r"""if(isset($_POST['question'])&&!is_string($_POST['question']))$errors[]='ご質問・その他のご希望の入力をご確認ください。';
+              if(strlen($v['question'])>1200||!preg_match('/\A.{0,300}\z/us',$v['question'])||preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/',$v['question']))$errors[]='ご質問・その他のご希望は300文字以内で入力してください。';
+              if(!valid_name($v['name']))"""
+          ),
+          (
+              r'."\n\n返信例（確定）：',
+              r'."\nご質問・その他のご希望：".($v["question"]===""?"なし":$v["question"])."\n\n返信例（確定）：'
+          ),
+          (
+              'input,select{width:100%;',
+              'input,select,textarea{width:100%;'
+          ),
+          (
+              'input:focus,select:focus,button:focus-visible',
+              'textarea{min-height:100px;resize:vertical}input:focus,select:focus,textarea:focus,button:focus-visible'
+          ),
+          (
+              '<p class="fine">入力情報は、HOPEが体験日程の調整・連絡にのみ利用します。',
+              """<div class="field"><label for="question">ご質問・その他のご希望<span class="optional">任意</span></label><textarea id="question" name="question" maxlength="300" rows="4" placeholder="例：仕事帰りに通えますか？ 体験当日の流れを知りたいです。"><?=e($v['question'])?></textarea><p class="fine">300文字以内。ご質問がなければ空欄のままで送信できます。体調や病歴などの詳細は記入しないでください。</p></div>
+          <p class="fine">入力情報は、HOPEが体験日程の調整・連絡にのみ利用します。"""
+          )
+          ]
+          for old,new in edits:
+           assert s.count(old)==1,old[:80]
+           s=s.replace(old,new,1)
+          back=s
+          for old,new in reversed(edits):
+           assert back.count(new)==1,new[:80]
+           back=back.replace(new,old,1)
+          assert back.encode()==original
+          revised=s.encode()
+          Path('revised.php').write_bytes(revised)
+          Path('orig-php.sha').write_text(hashlib.sha256(original).hexdigest()+'\n')
+          Path('new-php.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('PASS only question field, validation, mail text and styles changed')
+          PY
+          python3 build.py
+          php -l revised.php
+          python3 -m pip install --quiet playwright
+          cat > test.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          from datetime import datetime,timedelta,timezone
+          URL='https://www.rakudadou.jp/hope-mobile/trial-request.php'
+          with sync_playwright() as pw:
+           b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for width in (320,390,1366):
+            p=b.new_page(viewport={'width':width,'height':900})
+            r=p.goto(URL,wait_until='domcontentloaded')
+            assert r.status==200 and p.locator('h1').inner_text()=='体験の日程を相談する'
+            assert p.locator('form').count()==1 and 'no-store' in r.headers.get('cache-control','')
+            assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+            for selector in ('#name','#email','#course','input[name=date1]','select[name=time1]','button[type=submit]'):
+             assert p.locator(selector).is_visible() and p.locator(selector).bounding_box()['height']>=44
+            goals=p.locator('input[name="goals[]"]')
+            assert goals.count()==9 and p.locator('.goal-field').is_visible()
+            assert all(goals.nth(i).is_visible() for i in range(9))
+            assert p.locator('.goal-option').first.bounding_box()['height']>=44
+            assert p.locator('.goal-options').evaluate('(e)=>e.scrollWidth<=e.clientWidth+1')
+            q=p.locator('#question')
+            assert q.count()==1 and q.is_visible() and q.get_attribute('maxlength')=='300'
+            assert q.get_attribute('required') is None and q.bounding_box()['height']>=90
+            print('PASS responsive form, 9 goals, optional question',width,flush=True)
+            p.close()
+           ctx=b.new_context()
+           # Invalid or missing CSRF cannot send a message
+           r=ctx.request.post(URL,form={'name':'invalid test','email':'invalid','course':'personal','date1':'2020-01-01','time1':'12:00','consent':'yes'})
+           assert r.status==422 and '入力をご確認ください' in r.text()
+           print('PASS rejected invalid submission',flush=True)
+           p=ctx.new_page();p.goto(URL,wait_until='domcontentloaded')
+           # One clearly labeled internal functional test to the owner's mailbox
+           p.locator('#name').fill('【動作確認・予約不要】ドギー')
+           p.locator('#email').fill('reserve@rakudadou.jp')
+           p.locator('#course').select_option('personal')
+           p.locator('input[name="goals[]"][value="habit"]').check()
+           p.locator('input[name="goals[]"][value="strength"]').check()
+           assert p.locator('input[name="goals[]"]:checked').count()==2
+           p.locator('#question').fill('【動作確認】体験当日の流れを教えてください。')
+           d=(datetime.now(timezone(timedelta(hours=9)))+timedelta(days=2)).strftime('%Y-%m-%d')
+           p.locator('input[name=date1]').fill(d)
+           p.locator('select[name=time1]').select_option('13:00')
+           p.locator('input[name=consent]').check()
+           csrf=p.locator('input[name=csrf]').input_value()
+           p.wait_for_timeout(2100)
+           p.locator('button[type=submit]').click()
+           p.wait_for_url(URL)
+           assert p.locator('h1').inner_text()=='体験希望を送信しました',p.locator('h1').inner_text()
+           assert p.locator('.done').count()==1 and 'まだ予約は確定していません' in p.locator('.done').inner_text()
+           import re
+           receipt=re.search(r'[A-F0-9]{10}',p.locator('.done strong').first.inner_text()).group()
+           open('receipt.txt','w').write(receipt)
+           print('PASS owner mailbox submission:',receipt,flush=True)
+           r=ctx.request.post(URL,form={'csrf':csrf,'name':'duplicate internal test','email':'reserve@rakudadou.jp','course':'personal','date1':d,'time1':'13:00','consent':'yes'})
+           assert r.status==422
+           print('PASS reused token rejected; no duplicate email',flush=True)
+           ctx.close();b.close()
+          PY
+          cat > probe.php <<'PHP'
+          <?php
+          $id=$argv[1]??'';
+          if(!preg_match('/^[A-F0-9]{10}$/D',$id))exit(2);
+          $expected='【HOPE】体験の日程相談 '.$id;
+          $root='/home/rakudadou/MailBox/reserve';
+          $real=realpath($root);
+          if($real!==$root||!is_dir($real)){echo "TARGET_MAILBOX_NOT_ACCESSIBLE\n";exit(3);}
+          $dirs=0;$checked=0;
+          $iter=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::SELF_FIRST);
+          $iter->setMaxDepth(5);
+          foreach($iter as $entry){
+           if($entry->isLink())continue;
+           if($entry->isDir()){$dirs++;continue;}
+           if(!$entry->isFile()||$entry->getMTime()<time()-1800)continue;
+           if(!preg_match('~/(new|cur|INBOX|inbox|Maildir)/~i',$entry->getPathname())||$entry->getSize()>20000000)continue;
+           if(++$checked>150)break;
+           $f=@fopen($entry->getPathname(),'rb');if(!$f)continue;
+           $header='';while(strlen($header)<16384&&($line=fgets($f,4096))!==false){if(trim($line)==='')break;$header.=$line;}
+           fclose($f);
+           $header=preg_replace('/\r?\n[ \t]+/',' ',$header);
+           if(!preg_match('/^Subject:[ \t]*(.+)$/mi',$header,$m))continue;
+           $subject=trim($m[1]);$decoded=iconv_mime_decode($subject,ICONV_MIME_DECODE_CONTINUE_ON_ERROR,'UTF-8');
+           if(is_string($decoded)&&str_contains($decoded,$id)&&str_contains($decoded,'体験の日程相談')){
+            $raw=file_get_contents($entry->getPathname());$parts=preg_split('/\r?\n\r?\n/',$raw,2);
+            $body=base64_decode(preg_replace('/\s+/','',$parts[1]??''),true);
+            if(!is_string($body)||!str_contains($body,'体験で相談したいこと：運動不足を解消し、運動を習慣にしたい／体力・筋力をつけたい')||!str_contains($body,'ご質問・その他のご希望：【動作確認】体験当日の流れを教えてください。')){echo 'EXPECTED_GOALS_OR_QUESTION_MISSING'.PHP_EOL;exit(5);}
+            echo 'PASS exact test receipt, goals and question '.$id.PHP_EOL;exit(0);
+           }
+          }
+          echo 'Mail folders inspected: '.$dirs.'; recent mail headers checked: '.$checked.PHP_EOL;
+          echo "EXACT_TEST_MESSAGE_NOT_FOUND\n";exit(4);
+          PHP
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.php orig-php.sha new-php.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f trial-request.php && test ! -L trial-request.php
+          test "$(sha256 -q trial-request.php)" = "$(cat "$stage/orig-php.sha")"
+          test "$(sha256 -q "$stage/revised.php")" = "$(cat "$stage/new-php.sha")"
+          php -l "$stage/revised.php"
+          cp -p trial-request.php "$stage/form.backup"
+          chmod 644 "$stage/revised.php"
+          mv -f "$stage/revised.php" trial-request.php
+          REMOTE
+          rollback(){
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q trial-request.php)" = "$(cat "$stage/new-php.sha")"
+          cp -p "$stage/form.backup" "$stage/form.restore"
+          mv -f "$stage/form.restore" trial-request.php
+          ROLLBACK
+          }
+          trap rollback EXIT
+          python3 test.py
+          receipt=$(cat receipt.txt)
+          [[ "$receipt" =~ ^[A-F0-9]{10}$ ]]
+          # Check only the exact test message in the new dedicated mailbox.
+          ok=0
+          for i in 1 2 3 4 5 6; do
+            if connect "php -f /dev/stdin -- '$receipt'" < probe.php; then ok=1; break; fi
+            sleep 5
+          done
+          test "$ok" = 1
+          trap - EXIT
+          echo HOPE_TRIAL_QUESTIONS_LIVE
