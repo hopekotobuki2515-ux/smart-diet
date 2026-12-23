@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   form:
-    if: github.event.head_commit.message == 'Rename HOPE member booking to requested label'
+    if: github.event.head_commit.message == 'Inspect HOPE current layout for LINE'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
