@@ -1,0 +1,139 @@
+name: Verify HOPE mailbox and publish trial web entry
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-trial-request-entry-20261223.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Verify test receipt and publish HOPE trial web entry'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Confirm internal test receipt and publish contact-page link
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          cat > probe.php <<'PHP'
+          <?php
+          $id='933BA3545E';
+          if(!preg_match('/^[A-F0-9]{10}$/D',$id))exit(2);
+          $expected='【HOPE】体験の日程相談 '.$id;
+          $root='/home/rakudadou/MailBox/info';
+          $real=realpath($root);
+          if($real!==$root||!is_dir($real)){echo "TARGET_MAILBOX_NOT_ACCESSIBLE\n";exit(3);}
+          foreach([$root.'/new',$root.'/cur',$root.'/Maildir/new',$root.'/Maildir/cur'] as $dir){
+           if(!is_dir($dir)||is_link($dir)||!str_starts_with((string)realpath($dir),$root.'/'))continue;
+           foreach(new DirectoryIterator($dir) as $entry){
+            if($entry->isDot()||!$entry->isFile()||$entry->isLink()||$entry->getMTime()<time()-1800)continue;
+            $f=@fopen($entry->getPathname(),'rb');if(!$f)continue;
+            $header='';while(strlen($header)<16384&&($line=fgets($f,4096))!==false){if(trim($line)==='')break;$header.=$line;}
+            fclose($f);
+            $header=preg_replace('/\r?\n[ \t]+/',' ',$header);
+            if(!preg_match('/^Subject:[ \t]*(.+)$/mi',$header,$m))continue;
+            $subject=trim($m[1]);
+            $decoded=iconv_mime_decode($subject,ICONV_MIME_DECODE_CONTINUE_ON_ERROR,'UTF-8');
+            if($decoded===$expected){echo 'PASS exact test message received '.$id.PHP_EOL;exit(0);}
+           }
+          }
+          echo "EXACT_TEST_MESSAGE_NOT_FOUND\n";exit(4);
+          PHP
+          # Read only the recent mail headers for the exact internal test message. Never print mailbox contents.
+          connect php < probe.php
+          connect "cat '/home/rakudadou/www/hope-mobile/体験トレーニング/index.html'" > original.html
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          data=Path('original.html').read_bytes()
+          pairs=[
+           ('メール・電話で日程を相談する','Web・メール・電話で日程を相談する'),
+           ('ご希望の体験を選び、メールでお名前と希望日時をお知らせください。どちらを選ぶか迷う方は、お電話でご相談いただけます。','フォームで希望日時をお知らせください。空き状況を確認してHOPEから返信します。メールやお電話でのご相談も受け付けています。'),
+           ('<div class="hope-trial-choices">','<div id="hope-web-trial-20261223" style="box-sizing:border-box;background:#fff8f0;padding:16px;border:1px solid #dfc6b7;border-radius:10px;margin:16px 0;text-align:left;color:#392c26"><p style="font-size:14px;line-height:1.6;margin:0 0 10px"><strong>メールアプリ不要・スマホからかんたん受付</strong><br>お名前、返信先メールアドレス、希望日時を入力するだけ。送信した時点では予約は確定しません。</p><a href="https://www.rakudadou.jp/hope-mobile/trial-request.php" style="box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:100%;text-align:center;padding:12px 10px;min-height:50px;border-radius:8px;font-size:16px;font-weight:800;line-height:1.5;color:#fff;background:#87343a;text-decoration:none">Webで体験の希望日時を送る →</a></div><p style="font-size:14px;font-weight:700;margin:12px 0 4px">メール・電話で相談する方はこちら</p><div class="hope-trial-choices">'),
+           ('メールを開いただけでは予約は確定しません。返信またはお電話で日時をご確認ください。','フォームの送信やメールを開いただけでは予約は確定しません。HOPEからの返信またはお電話で日時をご確認ください。')
+          ]
+          assert b'id="contact"' in data and data.count(b'mailto:info@rakudadou.jp')==2 and b'tel:0836398200' in data
+          assert b'hope-web-trial-20261223' not in data
+          revised=data
+          for before,after in pairs:
+           before,after=before.encode(),after.encode()
+           assert revised.count(before)==1, before[:100]
+           revised=revised.replace(before,after,1)
+          rev=revised
+          for before,after in reversed(pairs):rev=rev.replace(after.encode(),before.encode(),1)
+          assert rev==data
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('PASS only contact copy and Web form CTA changed; other trial page bytes preserved',flush=True)
+          PY
+          python3 build.py
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          from pathlib import Path
+          import sys
+          live='--live' in sys.argv
+          url="https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/"
+          form='https://www.rakudadou.jp/hope-mobile/trial-request.php'
+          with sync_playwright() as pw:
+           b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for width in (320,390,1366):
+            p=b.new_page(viewport={'width':width,'height':900})
+            if not live:p.route(url,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            r=p.goto(url+'#contact',wait_until='domcontentloaded')
+            assert r.status==200
+            a=p.locator('#hope-web-trial-20261223 a');assert a.count()==1 and a.get_attribute('href')==form
+            box=a.bounding_box();assert box and box['x']>=0 and box['x']+box['width']<=width+2 and box['height']>=44
+            assert p.locator('#contact a[href^="mailto:info@rakudadou.jp"]').count()==2 and p.locator('#contact a[href="tel:0836398200"]').count()==1
+            a.click();p.wait_for_url(form);assert p.locator('h1').inner_text()=='体験の日程を相談する'
+            print('PASS','LIVE' if live else 'PREVIEW',width,'form route; mail and telephone preserved',flush=True)
+            p.close()
+           b.close()
+          PY
+          python3 -m pip install --quiet playwright
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile/体験トレーニング
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile/体験トレーニング
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_TRIAL_WEB_ENTRY_LIVE
