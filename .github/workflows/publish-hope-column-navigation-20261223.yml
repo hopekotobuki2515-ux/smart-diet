@@ -1,0 +1,176 @@
+name: Publish HOPE column topic navigation
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-column-navigation-20261223.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Improve verified HOPE concern article navigation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Update only mobile and desktop concern sections
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          cat > column-plan.json <<'PLAN'
+          {"mobileOld":"<section id=\"hm-concerns\"><span class=\"hm-label\">あなたの生活に合わせて</span><h2>こんなお悩みはありませんか？</h2><div class=\"hm-checks\"><div><b>✓</b> 以前より疲れやすくなった</div><div><b>✓</b> 体型が気になってきた</div><div><b>✓</b> 肩や腰が気になる</div><div><b>✓</b> 運動する時間がない</div></div><p>一人で頑張る必要はありません。あなたのペースで続けられる身体づくりをサポートします。</p></section>","mobileNew":"<section id=\"hm-concerns\"><span class=\"hm-label\">HOPE COLUMN</span><h2>こんなお悩みはありませんか？</h2><p>気になることから、身体づくりのヒントを探してみましょう。</p><div class=\"hm-checks hm-concern-links\"><a href=\"https://www.rakudadou.jp/hope-blog/blog-entry-137.html\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/kaatsu14-3f5a0618/lifestyle-tired-work.webp\" alt=\"仕事中の疲れを感じる男性のイメージ\" loading=\"lazy\" width=\"84\" height=\"64\"><span><strong>疲れやすくなった</strong><small>働く大人の体力づくり</small></span><b aria-hidden=\"true\">›</b></a><a href=\"https://www.rakudadou.jp/hope-blog/blog-entry-133.html\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/kaatsu14-3f5a0618/lifestyle-meal.webp\" alt=\"主食・主菜・副菜のそろった食事のイメージ\" loading=\"lazy\" width=\"84\" height=\"64\"><span><strong>体型が気になる</strong><small>体重だけでなく身体づくり</small></span><b aria-hidden=\"true\">›</b></a><a href=\"https://www.rakudadou.jp/hope-blog/blog-entry-85.html\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/kaatsu14-3f5a0618/lifestyle-desk-work.webp\" alt=\"デスクワークをする女性のイメージ\" loading=\"lazy\" width=\"84\" height=\"64\"><span><strong>肩や腰が気になる</strong><small>無理なく始めるストレッチ</small></span><b aria-hidden=\"true\">›</b></a><a href=\"https://www.rakudadou.jp/hope-blog/blog-entry-139.html\"><img src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/kaatsu14-3f5a0618/lifestyle-couple.webp\" alt=\"笑顔の中年男女のイメージ\" loading=\"lazy\" width=\"84\" height=\"64\"><span><strong>運動不足・時間がない</strong><small>40代からの運動の始め方</small></span><b aria-hidden=\"true\">›</b></a></div><p class=\"hm-column-note\">画像は説明用のイメージです。</p><p>一人で頑張る必要はありません。ご自身に合う運動から始めたい方は、初回体験でご相談ください。</p><a class=\"hm-secondary hm-concern-trial\" href=\"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/#contact\">体験の内容・相談方法を見る　→</a></section>","mobileCss":"#hope-mobile-trust .hm-concern-links{gap:8px}#hope-mobile-trust .hm-concern-links a{display:grid;grid-template-columns:68px minmax(0,1fr) 15px;align-items:center;gap:10px;padding:8px;border:1px solid #e0cfc1;border-radius:10px;background:#fff;color:#392c26;text-decoration:none;min-height:77px}#hope-mobile-trust .hm-concern-links img{display:block;width:68px;height:56px;object-fit:cover;border-radius:6px}#hope-mobile-trust .hm-concern-links strong{display:block;color:#823a36;font-size:15px;line-height:1.45}#hope-mobile-trust .hm-concern-links small{display:block;color:#5a514b;font-size:12px;line-height:1.45;margin-top:3px}#hope-mobile-trust .hm-concern-links b{font-size:24px;color:#963b36}#hope-mobile-trust .hm-column-note{font-size:11px;color:#675c52;text-align:right;margin-top:3px}","desktopCss":"#hope-worry-slider{scroll-margin-top:95px}#hope-worry-slider .hw-heading h2{margin-bottom:3px}#hope-worry-slider .hw-guide{font-size:13px;margin:3px 0 10px;color:#675048;line-height:1.5}#hope-worry-slider .hw-dots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:0 0 11px}#hope-worry-slider .hw-dots button{box-sizing:border-box;width:100%;height:auto;min-height:44px;padding:7px 4px;border:1px solid #cbb1a0;border-radius:7px;background:#fffaf4;color:#753b36;font-size:clamp(11px,1.2vw,14px);font-weight:750;line-height:1.35;cursor:pointer;text-align:center;white-space:normal}#hope-worry-slider .hw-dots button[aria-current=true]{background:#87343a;color:#fff;border-color:#87343a}#hope-worry-slider .hw-bottom-route{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0 0;padding:11px 12px;background:#fff9f3;border-radius:9px;border:1px solid #e1cec0}#hope-worry-slider .hw-bottom-route span{color:#634b42;font-size:13px;font-weight:700}#hope-worry-slider .hw-bottom-route a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 13px;border:1px solid #8b373b;border-radius:7px;color:#813336;background:#fff;text-decoration:none;font-weight:750;font-size:14px;line-height:1.4}@media(max-width:920px){#hope-worry-slider .hw-dots{grid-template-columns:repeat(2,minmax(0,1fr))}}","tabs":"<div class=\"hw-dots\" aria-label=\"トピックの選択\"><button type=\"button\" data-hw-dot=\"0\" aria-label=\"疲れやすくなったの記事を表示\" aria-current=\"true\">疲れやすくなった</button><button type=\"button\" data-hw-dot=\"1\" aria-label=\"体型が気になるの記事を表示\">体型が気になる</button><button type=\"button\" data-hw-dot=\"2\" aria-label=\"肩や腰が気になるの記事を表示\">肩や腰が気になる</button><button type=\"button\" data-hw-dot=\"3\" aria-label=\"運動不足・時間がないの記事を表示\">運動不足・時間がない</button></div>","guide":"<p class=\"hw-guide\">4つのお悩みから選ぶと、関連する記事がすぐに表示されます。</p>","route":"<div class=\"hw-bottom-route\"><span>自分に合う運動を知りたい方へ。宇部市・完全予約制のHOPE。</span><a href=\"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/#contact\">体験の内容・相談方法を見る →</a></div>","urls":["https://www.rakudadou.jp/hope-blog/blog-entry-137.html","https://www.rakudadou.jp/hope-blog/blog-entry-133.html","https://www.rakudadou.jp/hope-blog/blog-entry-85.html","https://www.rakudadou.jp/hope-blog/blog-entry-139.html"],"trial":"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/#contact"}
+          PLAN
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib,json,re
+          p=json.loads(Path('column-plan.json').read_text())
+          enc=lambda x:x.encode()
+          data=Path('original.html').read_bytes()
+          split=b'<template id="hope-v10">'
+          assert data.count(split)==1
+          mobile,desk=data.split(split)
+          assert mobile.count(b'<main id="hope-mobile-trust"')==1
+          assert b'hm-concern-links' not in mobile and b'hw-bottom-route' not in desk
+          old=enc(p['mobileOld']);new=enc(p['mobileNew'])
+          assert mobile.count(old)==1
+          mstyle=b'<style id="hope-mobile-trust-style">'
+          assert mobile.count(mstyle)==1
+          ms=mobile.index(mstyle)+len(mstyle);me=mobile.index(b'</style>',ms)
+          assert me>ms
+          mobile2=mobile[:me]+enc(p['mobileCss'])+mobile[me:]
+          mobile2=mobile2.replace(old,new,1)
+          assert mobile2.replace(new,old,1).replace(enc(p['mobileCss']),b'',1)==mobile
+          m=re.search(rb'<section id="hope-worry-slider"[^>]*>.*?</section>',desk,re.S)
+          assert m and desk.count(m[0])==1
+          panel=m[0]
+          assert panel.count(b'class="hw-slide"')==4
+          assert all(enc(u) in panel for u in p['urls'])
+          dots=re.search(rb'<div class="hw-dots"[^>]*>.*?</div>',panel,re.S)
+          assert dots and dots[0].count(b'data-hw-dot=')==4 and panel.count(dots[0])==1
+          hook=b'<div class="hw-window"'
+          assert panel.count(hook)==1
+          panel2=panel.replace(dots[0],b'',1).replace(hook,enc(p['guide'])+enc(p['tabs'])+hook,1)
+          assert panel2.count(b'</section>')==1
+          panel2=panel2.replace(b'</section>',enc(p['route'])+b'</section>',1)
+          dstyle=b'<style id="hope-worry-slider-style">'
+          assert desk.count(dstyle)==1
+          ds=desk.index(dstyle)+len(dstyle);de=desk.index(b'</style>',ds)
+          desk2=desk[:de]+enc(p['desktopCss'])+desk[de:]
+          assert desk2.count(panel)==1
+          desk2=desk2.replace(panel,panel2,1)
+          assert desk2.replace(panel2,panel,1).replace(enc(p['desktopCss']),b'',1)==desk
+          revised=mobile2+split+desk2
+          assert len(revised)>len(data)
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('PASS only mobile concern and desktop column section/CSS changed; all other bytes preserved',flush=True)
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import json,sys
+          p=json.load(open('column-plan.json'))
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          with sync_playwright() as pw:
+           browser=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,mobile in ((320,True),(390,True),(430,True),(1366,False)):
+            ctx=browser.new_context(viewport={'width':w,'height':844},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page()
+            ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) else r.abort())
+            if not live:
+             for home in (root,canonical,root+'hope-mobile/'):
+              page.route(home,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            response=page.goto(root,wait_until='domcontentloaded',timeout=45000)
+            assert response.status==200
+            if mobile:
+             main=page.locator('#hope-mobile-trust');main.wait_for(state='visible')
+             section=main.locator('#hm-concerns')
+             cards=section.locator('.hm-concern-links a')
+             assert cards.count()==4 and cards.evaluate_all('es=>es.map(e=>e.href)')==p['urls']
+             for img in cards.locator('img').all():
+              img.evaluate('e=>{e.loading="eager";return e.decode()}')
+              assert img.evaluate('e=>e.naturalWidth')>100
+             for card in cards.all():
+              box=card.bounding_box();assert box and box['x']>=0 and box['x']+box['width']<=w+1 and box['height']>=44
+             assert section.locator('.hm-concern-trial').get_attribute('href')==p['trial']
+             assert main.locator('.hm-voice').count()==3 and main.locator('.hm-resource').count()==4
+             assert page.locator('.hope-year-end-gourmet:visible').count()==1
+             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),w
+            else:
+             panel=page.locator('#hope-worry-slider:visible');panel.wait_for(state='visible',timeout=20000)
+             tabs=panel.locator('[data-hw-dot]')
+             slides=panel.locator('.hw-slide')
+             assert tabs.count()==4 and slides.count()==4 and slides.evaluate_all('es=>es.map(e=>e.href)')==p['urls']
+             assert panel.locator('.hw-bottom-route a').get_attribute('href')==p['trial']
+             assert tabs.nth(0).bounding_box()['height']>=44
+             for img in slides.locator('img').all():
+              img.evaluate('e=>e.decode()');assert img.evaluate('e=>e.naturalWidth')>100
+             i=panel.get_attribute('data-current-index')
+             page.wait_for_function('(v)=>document.querySelector("#hope-worry-slider").dataset.currentIndex!==v',arg=i,timeout=6500)
+             panel.locator('.hw-toggle').click()
+             tabs.nth(2).click()
+             assert panel.get_attribute('data-current-index')=='2'
+             assert tabs.nth(2).get_attribute('aria-current')=='true'
+             page.wait_for_function('()=>{const x=document.querySelector("#hope-worry-slider .hw-window");return Math.abs(x.scrollLeft-2*x.clientWidth)<5}',timeout=4500)
+             panel.locator('.hw-prev').click()
+             assert panel.get_attribute('data-current-index')=='1'
+             assert page.locator('.hope-side-banner:visible').count()==6
+             assert page.locator('.hope-year-end-gourmet:visible').count()==1
+             assert panel.bounding_box()['x']+panel.bounding_box()['width']<=w+1
+             if live:
+              for url in p['urls']:
+               assert ctx.request.get(url,timeout=25000).ok,url
+              assert ctx.request.get(p['trial'],timeout=25000).ok
+            print('PASS','LIVE' if live else 'PREVIEW',w,'four topic choices and trial link; existing seasonal section preserved',flush=True)
+            ctx.close()
+           browser.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_COLUMN_NAVIGATION_LIVE
