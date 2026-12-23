@@ -1,0 +1,129 @@
+name: HOPE blog contextual trial links
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-blog-contextual-trial-20261223.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hope-blog-production-host
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify targeted articles and publish only approved changes
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() { ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          APPROVED=""
+          cat > plan.json <<'PLAN'
+          [{"id":131,"title":"初心者に適した筋力トレーニングの選び方","card":"<aside id=\"hope-article-trial-131\" aria-label=\"宇部市の方へ HOPE体験のご案内\" style=\"box-sizing:border-box;max-width:640px;margin:28px auto 24px;padding:17px 15px;border:1px solid #dec9b9;border-left:4px solid #87343a;border-radius:10px;background:#fff8ee;color:#362b26;line-height:1.65;text-align:left;overflow-wrap:anywhere\"><p style=\"margin:0 0 6px;font-size:13px;font-weight:700;color:#87343a\">宇部市・HOPEの体験トレーニング</p><p style=\"margin:0 0 8px;font-size:18px;font-weight:700;line-height:1.45\">運動に自信がなくても、始め方は一緒に考えられます。</p><p style=\"margin:0 0 10px;font-size:15px\">宇部市でこれから筋トレを始めたい方へ。今の体力や目的に合わせ、何から始めるかをマンツーマンで相談できます。</p><p style=\"margin:0 0 10px;font-size:14px\">完全予約制・マンツーマン・貸切空間<br>パーソナル初回60分 3,000円 ／ 加圧初回30分 0円</p><a href=\"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/\" style=\"box-sizing:border-box;display:block;width:100%;padding:12px 10px;min-height:44px;border-radius:7px;background:#87343a;color:#fff;text-align:center;font-size:15px;line-height:1.5;font-weight:700;text-decoration:none\">体験の内容・申し込み方法を見る →</a></aside>"},{"id":23,"title":"スライドボードで自宅ダイエット","card":"<aside id=\"hope-article-trial-23\" aria-label=\"宇部市の方へ HOPE体験のご案内\" style=\"box-sizing:border-box;max-width:640px;margin:28px auto 24px;padding:17px 15px;border:1px solid #dec9b9;border-left:4px solid #87343a;border-radius:10px;background:#fff8ee;color:#362b26;line-height:1.65;text-align:left;overflow-wrap:anywhere\"><p style=\"margin:0 0 6px;font-size:13px;font-weight:700;color:#87343a\">宇部市・HOPEの体験トレーニング</p><p style=\"margin:0 0 8px;font-size:18px;font-weight:700;line-height:1.45\">人目を気にせず、自分のペースで運動したい方へ</p><p style=\"margin:0 0 10px;font-size:15px\">宇部市のHOPEは完全予約制の貸切空間です。運動が久しぶりの方も、自分に合った強度や動き方を相談できます。</p><p style=\"margin:0 0 10px;font-size:14px\">完全予約制・マンツーマン・貸切空間<br>パーソナル初回60分 3,000円 ／ 加圧初回30分 0円</p><a href=\"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/\" style=\"box-sizing:border-box;display:block;width:100%;padding:12px 10px;min-height:44px;border-radius:7px;background:#87343a;color:#fff;text-align:center;font-size:15px;line-height:1.5;font-weight:700;text-decoration:none\">体験の内容・申し込み方法を見る →</a></aside>"},{"id":127,"title":"初心者向け自宅トレーニング用品の選び方","card":"<aside id=\"hope-article-trial-127\" aria-label=\"宇部市の方へ HOPE体験のご案内\" style=\"box-sizing:border-box;max-width:640px;margin:28px auto 24px;padding:17px 15px;border:1px solid #dec9b9;border-left:4px solid #87343a;border-radius:10px;background:#fff8ee;color:#362b26;line-height:1.65;text-align:left;overflow-wrap:anywhere\"><p style=\"margin:0 0 6px;font-size:13px;font-weight:700;color:#87343a\">宇部市・HOPEの体験トレーニング</p><p style=\"margin:0 0 8px;font-size:18px;font-weight:700;line-height:1.45\">道具を買う前に、自分に合う運動を知りたい方へ</p><p style=\"margin:0 0 10px;font-size:15px\">宇部市で運動の始め方に迷っているなら、まずはトレーナーと目的や体力を確認してみませんか。</p><p style=\"margin:0 0 10px;font-size:14px\">完全予約制・マンツーマン・貸切空間<br>パーソナル初回60分 3,000円 ／ 加圧初回30分 0円</p><a href=\"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/\" style=\"box-sizing:border-box;display:block;width:100%;padding:12px 10px;min-height:44px;border-radius:7px;background:#87343a;color:#fff;text-align:center;font-size:15px;line-height:1.5;font-weight:700;text-decoration:none\">体験の内容・申し込み方法を見る →</a></aside>"},{"id":125,"title":"肩こりや背中の張り、整体に通わず家でケアできない？","card":"<aside id=\"hope-article-trial-125\" aria-label=\"宇部市の方へ HOPE体験のご案内\" style=\"box-sizing:border-box;max-width:640px;margin:28px auto 24px;padding:17px 15px;border:1px solid #dec9b9;border-left:4px solid #87343a;border-radius:10px;background:#fff8ee;color:#362b26;line-height:1.65;text-align:left;overflow-wrap:anywhere\"><p style=\"margin:0 0 6px;font-size:13px;font-weight:700;color:#87343a\">宇部市・HOPEの体験トレーニング</p><p style=\"margin:0 0 8px;font-size:18px;font-weight:700;line-height:1.45\">自分に合った身体の動かし方を知りたい方へ</p><p style=\"margin:0 0 10px;font-size:15px\">宇部市のHOPEでは、体力や動きやすさに合わせた運動やストレッチをマンツーマンでご案内します。</p><p style=\"margin:0 0 10px;font-size:14px\">完全予約制・マンツーマン・貸切空間<br>パーソナル初回60分 3,000円 ／ 加圧初回30分 0円</p><a href=\"https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/\" style=\"box-sizing:border-box;display:block;width:100%;padding:12px 10px;min-height:44px;border-radius:7px;background:#87343a;color:#fff;text-align:center;font-size:15px;line-height:1.5;font-weight:700;text-decoration:none\">体験の内容・申し込み方法を見る →</a></aside>"}]
+          PLAN
+          cat > patch.php <<'PHP'
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data root mismatch');
+          $plan=json_decode($rawPlan,true,512,JSON_THROW_ON_ERROR);
+          $byId=array_column($plan,null,'id');
+          if(array_keys($byId)!==[131,23,127,125])throw new RuntimeException('Scope mismatch');
+          $hash=fn($o)=>hash('sha256',json_encode($o,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+            $rows=loadj('articles.json');$before=$rows;$keys=[];
+            foreach($rows as $k=>$r){$id=(int)($r['id']??0);if(isset($byId[$id])){if(isset($keys[$id])||$r['status']!=='public')throw new RuntimeException('Not unique/public: '.$id);$keys[$id]=$k;}}
+            if(count($keys)!==4)throw new RuntimeException('Target missing');
+            $append=function($body,$p){if(!is_string($body)||$body===''||str_contains($body,'hope-article-trial-'))throw new RuntimeException('Body already modified or empty: '.$p['id']);return $body."\n".$p['card'];};
+            if($rollbackName!==''){
+              if(!preg_match('/^before-hope-article-trial-[A-Za-z0-9]+$/D',$rollbackName))throw new RuntimeException('Invalid backup');
+              $old=array_column(json_decode(file_get_contents(DATA.$rollbackName),true,512,JSON_THROW_ON_ERROR),null,'id');
+              foreach($byId as $id=>$p){$k=$keys[$id];$prev=$old[$id]['body']??null;if($rows[$k]['body']!==$append($prev,$p))throw new RuntimeException('Concurrent edit: '.$id);$rows[$k]['body']=$prev;}
+              writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new RuntimeException('Restore failed');echo "PASS restored original four articles\n";
+            }else{
+              $audit=[];
+              foreach($byId as $id=>$p){$k=$keys[$id];$r=$rows[$k];if(!str_starts_with($r['title'],$p['title']))throw new RuntimeException('Article title mismatch: '.$id);$rows[$k]['body']=$append($r['body'],$p);$audit[$id]=[$hash($r),$hash($rows[$k])];}
+              ksort($audit);$stamp=$hash($audit);echo 'CTA_MANIFEST='.$stamp.PHP_EOL;
+              if($fingerprint===''){echo "PASS read-only targeted preflight; no site changes\n";}
+              else{
+                if(!hash_equals($fingerprint,$stamp))throw new RuntimeException('Changed since preflight');
+                $backup=tempnam(DATA,'before-hope-article-trial-');if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new RuntimeException('Backup failed');
+                try{
+                  writej('articles.json',$rows);$check=loadj('articles.json');if($check!==$rows)throw new RuntimeException('Readback differs');
+                  foreach($keys as $k)$check[$k]['body']=$before[$k]['body'];
+                  if($check!==$before)throw new RuntimeException('Unexpected other change');
+                }catch(Throwable $e){writej('articles.json',$before);throw $e;}
+                echo 'CTA_BACKUP='.basename($backup).PHP_EOL;echo "PASS only four identified article bodies changed\n";
+              }
+            }
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          PHP
+          cat > verify.py <<'PY'
+          import json,sys,time
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlsplit
+          from html.parser import HTMLParser
+          plan=json.loads(Path('plan.json').read_text())
+          mode=sys.argv[1]
+          def fetch(url):
+              with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=25) as r:
+                  assert r.status==200 and urlsplit(r.url).netloc=='www.rakudadou.jp'
+                  return r.read().decode('utf-8')
+          def body(s):
+              return s.split('<div class="blog_entry_text">',1)[1].split('<div class="blog_entry_more">',1)[0].strip()
+          for p in plan:
+              i=p['id'];url='https://www.rakudadou.jp/hope-blog/blog-entry-'+str(i)+'.html'
+              for attempt in range(3):
+                  try:
+                      s=fetch(url)
+                      assert p['title'] in s and s.count('class="hope-official-site-route"')==1,(i,'article or existing header mismatch')
+                      b=body(s);card=p['card'];file=Path(str(i)+'.body')
+                      if mode=='before':
+                          assert 'hope-article-trial-' not in b
+                          file.write_text(b)
+                      else:
+                          assert s.count('id="hope-article-trial-'+str(i)+'"')==1 and b.count(card)==1,(i,'new CTA not rendered exactly')
+                          assert b.replace('\n'+card,'',1).replace(card,'',1).strip()==file.read_text().strip(),(i,'unexpected original body change')
+                      print('PASS',mode,i,flush=True);break
+                  except Exception:
+                      if attempt==2:raise
+                      time.sleep(2)
+          
+          PY
+          cat > verify.js <<'JS'
+          const {chromium}=require('playwright');
+          const plan=require('./plan.json');
+          (async()=>{const b=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});try{
+          for(const w of [390,1366])for(const p of plan){const page=await b.newPage({viewport:{width:w,height:900}});
+          const r=await page.goto('https://www.rakudadou.jp/hope-blog/blog-entry-'+p.id+'.html',{waitUntil:'domcontentloaded'});
+          const a=page.locator('#hope-article-trial-'+p.id+' a');if(r.status()!==200||await a.count()!==1||!await a.isVisible())throw Error('Missing '+p.id);
+          const box=await a.boundingBox();const href=await a.getAttribute('href');if(!box||box.x<0||box.x+box.width>w+2||box.height<44||href!=="https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/")throw Error('CTA geometry or href '+p.id);
+          await page.close(); console.log('PASS',w,p.id);
+          }
+          const t=await b.newPage();await t.goto("https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/",{waitUntil:'domcontentloaded'});if(await t.locator('a[href="tel:0836398200"]').count()<1)throw Error('Trial phone missing');await t.close();
+          }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          run_patch() {
+            { printf '%s\n' '<?php' '$rawPlan = <<<'"'PLAN_JSON'"; cat plan.json; printf '%s\n' 'PLAN_JSON;' ; printf "\$fingerprint='%s';\n\$rollbackName='%s';\n" "$1" "$2"; cat patch.php; } | connect php
+          }
+          python3 verify.py before
+          run_patch "$APPROVED" '' | tee result
+          if [[ -n "$APPROVED" ]]; then
+            if ! python3 verify.py after || ! (npm install --no-audit --no-fund playwright && node verify.js); then
+              backup="$(sed -n 's/^CTA_BACKUP=//p' result)"
+              test -n "$backup"; run_patch '' "$backup"
+              exit 1
+            fi
+          fi
