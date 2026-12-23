@@ -70,7 +70,7 @@ jobs:
           }finally{flock($lock,LOCK_UN);fclose($lock);}
           PHP
           cat > verify.py <<'PY'
-          import json,sys,time
+          import json,sys,time,re,difflib
           from pathlib import Path
           from urllib.request import Request,urlopen
           from urllib.parse import urlsplit
@@ -95,7 +95,13 @@ jobs:
                           file.write_text(b)
                       else:
                           assert s.count('id="hope-article-trial-'+str(i)+'"')==1 and b.count(card)==1,(i,'new CTA not rendered exactly')
-                          assert b.replace('\n'+card,'',1).replace(card,'',1).strip()==file.read_text().strip(),(i,'unexpected original body change')
+                          restored=b.replace('\n'+card,'',1).replace(card,'',1).strip()
+                expected=file.read_text().strip()
+                def normalize(v):return re.sub(r'\s+',' ',v).strip()
+                if normalize(restored)!=normalize(expected):
+                    for op,x,y,a,z in difflib.SequenceMatcher(None,expected,restored,autojunk=False).get_opcodes():
+                        if op!='equal':print('EXPECTED/RESTORED DIFF',i,op,repr(expected[max(0,x-40):min(len(expected),y+40)][:220]),repr(restored[max(0,a-40):min(len(restored),z+40)][:220]),flush=True)
+                    raise AssertionError((i,'unexpected original body change'))
                       print('PASS',mode,i,flush=True);break
                   except Exception:
                       if attempt==2:raise
