@@ -1,0 +1,370 @@
+name: Publish and verify HOPE existing customer reservation form
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-member-reservations-20261223.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  form:
+    if: github.event.head_commit.message == 'Publish and verify HOPE existing customer reservation form'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Publish separate member form and verify all three actions
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          cat > member-request.php <<'PHP'
+          <?php
+          declare(strict_types=1);
+          date_default_timezone_set('Asia/Tokyo');
+          ini_set('display_errors','0');
+          ini_set('session.use_strict_mode','1');
+          session_name('HOPE_MEMBER_REQUEST');
+          session_set_cookie_params(['lifetime'=>0,'path'=>'/hope-mobile/member-request.php','secure'=>true,'httponly'=>true,'samesite'=>'Lax']);
+          session_start();
+          header('Content-Type: text/html; charset=UTF-8');
+          header('Cache-Control: no-store, max-age=0');
+          header('X-Robots-Tag: noindex, nofollow');
+          header('X-Content-Type-Options: nosniff');
+          header('Referrer-Policy: no-referrer');
+          header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+          header('X-Frame-Options: DENY');
+          const MAILBOX = 'reserve@rakudadou.jp';
+          const ROUTE = '/hope-mobile/member-request.php';
+          const TRIAL_URL = 'https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%83%97%E3%83%BC%E3%83%AB/%E3%82%B8%E3%83%A0/%E3%82%B9%E3%83%9D%E3%83%BC%E3%83%84%E3%82%AF%E3%83%A9%E3%83%96/%E3%83%95%E3%82%A3%E3%83%83%E3%83%88%E3%83%8D%E3%82%B9%E3%82%AF%E3%83%A9%E3%83%96/24%E6%99%82%E9%96%93/%E7%AD%8B%E3%83%88%E3%83%AC/%E3%83%80%E3%82%A4%E3%82%A8%E3%83%83%E3%83%88/#contact';
+          const PRIVATE_DIR = '/home/rakudadou/hope-trial-request-private';
+          function e(string $s):string{return htmlspecialchars($s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
+          function field(string $key):string{return is_string($_POST[$key]??null)?trim($_POST[$key]):'';}
+          function valid_name(string $name):bool{return $name!==''&&strlen($name)<=240&&preg_match('//u',$name)===1&&!preg_match('/[\x00-\x1f\x7f]/',$name);}
+          function valid_email(string $email):bool{return strlen($email)<=254&&filter_var($email,FILTER_VALIDATE_EMAIL)!==false&&!preg_match('/[\r\n]/',$email);}
+          function valid_date(string $date,string $time):bool{
+              if(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date)||!preg_match('/^(?:1[1-9]|20|21):(?:00|30)$/D',$time))return false;
+              $dt=DateTimeImmutable::createFromFormat('!Y-m-d H:i',$date.' '.$time);
+              if(!$dt||$dt->format('Y-m-d H:i')!==$date.' '.$time)return false;
+              $now=new DateTimeImmutable();return $dt>$now&&$dt<=$now->modify('+90 days');
+          }
+          function throttle():bool{
+              if(!is_dir(PRIVATE_DIR)||is_link(PRIVATE_DIR))return false;
+              $secret=@file_get_contents(PRIVATE_DIR.'/rate.key');
+              if(!is_string($secret)||strlen($secret)!==32)return false;
+              $key=hash_hmac('sha256',(string)($_SERVER['REMOTE_ADDR']??'unknown'),$secret);
+              $file=PRIVATE_DIR.'/rate.json';
+              if(is_link($file))return false;
+              $f=@fopen($file,'c+');if(!$f)return false;
+              if(!flock($f,LOCK_EX)){fclose($f);return false;}
+              try{
+                $raw=stream_get_contents($f);
+                $rows=json_decode($raw?:'[]',true);if(!is_array($rows))return false;
+                $now=time();$rows=array_values(array_filter($rows,fn($r)=>is_array($r)&&is_int($r['t']??null)&&$r['t']>$now-3600&&is_string($r['k']??null)));
+                if(count($rows)>=40||count(array_filter($rows,fn($r)=>hash_equals($r['k'],$key)))>=5)return false;
+                $rows[]=['t'=>$now,'k'=>$key];$json=json_encode($rows,JSON_THROW_ON_ERROR);
+                rewind($f);if(!ftruncate($f,0)||fwrite($f,$json)!==strlen($json)||!fflush($f))return false;
+                return true;
+              }finally{flock($f,LOCK_UN);fclose($f);}
+          }
+          $kinds=['book'=>'通常予約','change'=>'予約変更','cancel'=>'キャンセル'];
+          $kind=($_SERVER['REQUEST_METHOD']??'GET')==='POST'?field('kind'):(is_string($_GET['kind']??null)?$_GET['kind']:'book');
+          $validKind=isset($kinds[$kind]);if(!$validKind)$kind='book';
+          $courses=['personal'=>'パーソナルトレーニング','kaatsu'=>'加圧トレーニング','usual'=>'いつもの内容・相談'];
+          $durations=['30'=>'30分','60'=>'60分','consult'=>'相談したい'];
+          $errors=[];$v=['name'=>'','email'=>'','course'=>'usual','duration'=>'consult','old_date'=>'','old_time'=>'','date1'=>'','time1'=>'','date2'=>'','time2'=>'','question'=>''];$sent=false;
+          if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
+              if((int)($_SERVER['CONTENT_LENGTH']??0)>8192){http_response_code(413);exit('送信内容が大きすぎます。');}
+              foreach($v as $k=>$unused)$v[$k]=field($k);
+              $token=field('csrf');
+              $goodToken=is_string($_SESSION['token']??null)&&hash_equals($_SESSION['token'],$token)&&time()-(int)($_SESSION['issued']??0)<7200;
+              if(!$goodToken||field('website')!==''||time()-(int)($_SESSION['issued']??time())<2)$errors[]='ページを開き直し、もう一度お試しください。';
+              if(!valid_name($v['name']))$errors[]='お名前を入力してください。';
+              if(!valid_email($v['email']))$errors[]='返信を受け取れるメールアドレスを入力してください。';
+              if(!$validKind)$errors[]='受付内容を選び直してください。';
+              if($kind!=='book'&&!valid_date($v['old_date'],$v['old_time']))$errors[]='現在の予約日時をご入力ください。当日の急な変更・キャンセルはお電話でもご連絡ください。';
+              if($kind!=='cancel'){
+                if(!isset($courses[$v['course']])||!isset($durations[$v['duration']]))$errors[]='トレーニング内容と時間を選んでください。';
+                if(!valid_date($v['date1'],$v['time1']))$errors[]='第1希望は今から90日以内の11:00〜21:30から選んでください。';
+                if(($v['date2']!==''||$v['time2']!=='')&&(!valid_date($v['date2'],$v['time2'])||($v['date1']===$v['date2']&&$v['time1']===$v['time2'])))$errors[]='第2希望は異なる有効な日時を選ぶか、両方空欄にしてください。';
+                if($v['duration']==='60'&&($v['time1']>'21:00'||$v['time2']>'21:00'))$errors[]='60分のご希望は21:00までに開始してください。';
+                if($kind==='change'&&(($v['date1']===$v['old_date']&&$v['time1']===$v['old_time'])||($v['date2']===$v['old_date']&&$v['time2']===$v['old_time'])))$errors[]='変更後の希望は現在の予約とは異なる日時を選んでください。';
+              }
+              if(strlen($v['question'])>1200||preg_match('//u',$v['question'])!==1||preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/',$v['question'])||preg_match_all('/./us',$v['question'])>300)$errors[]='ご質問は300文字以内で入力してください。';
+              if(field('consent')!=='yes')$errors[]='個人情報の利用目的と受付が未確定であることをご確認ください。';
+              if(!$errors){
+                if(!throttle())$errors[]='現在フォームでの受付が混み合っています。時間をおいてお試しになるか、電話でご相談ください。';
+                else{
+                  $id=strtoupper(bin2hex(random_bytes(5)));
+                  $msg="HOPE 既存のお客様からの受付です。\n台帳とお客様の情報を確認してから、ご本人に返信してください。自動で予約・変更・キャンセルは確定しません。\n\n受付番号：".$id."\nお名前：".$v['name']."\nメール：".$v['email']."\n受付内容：".$kinds[$kind]."\n";
+                  if($kind!=='book')$msg.="現在の予約：".$v['old_date']." ".$v['old_time']."（日本時間）\n";
+                  if($kind!=='cancel')$msg.="内容：".$courses[$v['course']]."\n時間：".$durations[$v['duration']]."\n第1希望：".$v['date1']." ".$v['time1']."（日本時間）\n第2希望：".($v['date2']===''?'なし':$v['date2']." ".$v['time2']."（日本時間）")."\n";
+                  $msg.="ご質問・連絡事項：".($v['question']===''?'なし':$v['question'])."\n\n【返信用文例】（台帳・本人確認後、必要箇所を修正して送信）\n○○様\nHOPEの村田です。\n";
+                  if($kind==='cancel')$msg.="○月○日 ○時のご予約のキャンセルを承りました。またのご利用をお待ちしております。";
+                  else $msg.=($kind==='change'?"ご予約を○月○日 ○時へ変更いたしました。":"○月○日 ○時からご予約を承りました。")."\n当日の持ち物：タオル、袖のある運動用シャツ、運動用シューズ、飲料水。\n所在地：山口県宇部市寿町2丁目5-15（無料駐車場1台）\n当日お待ちしております。\n\n【希望日時が埋まっている場合】\nご希望の日時が埋まっております。○月○日 ○時はいかがでしょうか？";
+                  $msg.="\n加圧パーソナルエクササイズスタジオHOPE　村田健作\n電話：0836-39-8200\n";
+                  $subject='=?UTF-8?B?'.base64_encode('【HOPE】既存のお客様・'.$kinds[$kind].' '.$id).'?=';
+                  $headers="From: HOPE <".MAILBOX.">\r\nReply-To: ".$v['email']."\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64";
+                  $ok=@mail(MAILBOX,$subject,chunk_split(base64_encode($msg)),$headers,'-f'.MAILBOX);
+                  if($ok){
+                    $_SESSION['sent']=$id;unset($_SESSION['token'],$_SESSION['issued']);
+                    session_write_close();header('Location: '.ROUTE,true,303);exit;
+                  }
+                  $errors[]='送信できませんでした。時間をおいてお試しいただくか、お電話でご相談ください。';
+                }
+              }
+              http_response_code(422);
+          }else{
+              if(($_SERVER['REQUEST_METHOD']??'GET')!=='GET'){http_response_code(405);header('Allow: GET, POST');exit;}
+              if(is_string($_SESSION['sent']??null)){$sent=$_SESSION['sent'];unset($_SESSION['sent']);}
+          }
+          if(!is_string($_SESSION['token']??null)||time()-(int)($_SESSION['issued']??0)>7200){$_SESSION['token']=bin2hex(random_bytes(32));$_SESSION['issued']=time();}
+          $token=$_SESSION['token'];session_write_close();
+          $min=(new DateTimeImmutable())->format('Y-m-d');$max=(new DateTimeImmutable())->modify('+90 days')->format('Y-m-d');
+          function times(string $selected):void{echo '<option value="">時間を選ぶ</option>';for($h=11;$h<=21;$h++){foreach(['00','30'] as $m){$t=sprintf('%02d:%s',$h,$m);echo '<option value="'.e($t).'"'.($selected===$t?' selected':'').'>'.e($t).'</option>';}}}
+          ?>
+          <!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>会員予約受付｜加圧パーソナルエクササイズスタジオHOPE</title><style>
+          *{box-sizing:border-box}body{margin:0;background:#f3e9df;color:#342923;line-height:1.65;font-family:system-ui,-apple-system,"Noto Sans JP","Hiragino Kaku Gothic ProN",Meiryo,sans-serif}header{background:#fffaf4;border-bottom:1px solid #dfcbbd;padding:16px 20px}header a{color:#843936;text-decoration:none;font-weight:800}main{max-width:680px;margin:20px auto;padding:0 16px 40px}article{background:#fffdf9;border:1px solid #e3d0c4;border-radius:14px;padding:clamp(18px,4vw,30px);box-shadow:0 5px 22px #4c22120c}h1{font-size:clamp(24px,5vw,31px);margin:0 0 8px;line-height:1.4}p{margin:8px 0 14px}.tag{font-size:12px;color:#8b3834;font-weight:800;letter-spacing:.08em}.notice{background:#f8eee4;border-left:4px solid #87343a;border-radius:8px;padding:12px 13px;font-size:14px}.field{margin:17px 0}.field label,.field legend{display:block;font-weight:750;margin-bottom:5px}fieldset{border:0;padding:0;min-width:0}.required{font-size:11px;background:#87343a;color:white;margin-left:6px;padding:2px 6px;border-radius:4px}.optional{font-size:11px;color:#645850;font-weight:400;margin-left:6px}input,select,textarea{width:100%;max-width:100%;font:inherit;font-size:16px;min-height:48px;padding:10px;border:1px solid #bba79e;border-radius:8px;background:#fff;color:#342923}input:focus,select:focus,button:focus-visible,a:focus-visible{outline:3px solid #9e5950;outline-offset:2px}.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.pair label{font-size:13px;line-height:1.35}.fine{font-size:13px;color:#62574f}.consent{display:flex;gap:9px;align-items:flex-start;font-weight:500;margin:16px 0}.consent input{width:20px;min-height:20px;margin-top:3px;accent-color:#87343a;flex:none}button,.back{display:block;width:100%;min-height:50px;line-height:1.45;text-align:center;padding:14px;border-radius:8px;background:#87343a;color:white;font-size:16px;font-weight:800;border:0;cursor:pointer;text-decoration:none}.back{margin-top:14px;background:white;color:#87343a;border:1px solid #87343a}.errors{border:1px solid #b5473b;background:#fff0ed;padding:12px 18px;border-radius:8px;color:#8c2c25}.hp{position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden}.call{color:#87343a;font-weight:750}.done{border:1px solid #b8cdb4;background:#eef6ea;border-radius:10px;padding:14px;word-break:break-word}footer{font-size:13px;text-align:center;color:#6b5c53;padding-top:14px}@media(max-width:360px){.pair{grid-template-columns:minmax(0,1fr)}} 
+          .kind-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0}.kind-tabs a{display:flex;align-items:center;justify-content:center;padding:8px 3px;min-height:50px;border:1px solid #b47c70;border-radius:8px;font-size:14px;color:#87343a;text-decoration:none;font-weight:750;text-align:center}.kind-tabs a[aria-current=page]{background:#87343a;color:#fff}textarea{resize:vertical;min-height:96px}textarea:focus{outline:3px solid #9e5950;outline-offset:2px}
+          </style></head><body><header><a href="https://www.rakudadou.jp/">加圧パーソナルエクササイズスタジオHOPE</a></header><main><article><span class="tag">MEMBER RESERVATION · 宇部市・完全予約制</span>
+          <?php if($sent!==false):?>
+          <h1>ご希望を送信しました</h1><div class="done"><strong>受付番号：<?=e($sent)?></strong><p>HOPEが確認し、メールでご連絡します。<strong>予約・変更・キャンセルはまだ確定していません。</strong></p></div><p>返信が届かない場合は迷惑メールフォルダーもご確認のうえ、<a class="call" href="tel:0836398200">0836-39-8200</a>へお問い合わせください。</p><a class="back" href="https://www.rakudadou.jp/">ホームへ戻る</a>
+          <?php else:?>
+          <h1>既存のお客様の予約受付</h1><p>通常予約・予約変更・キャンセルをお選びください。</p><nav class="kind-tabs" aria-label="受付内容"><?php foreach($kinds as $k=>$label):?><a href="<?=e(ROUTE.'?kind='.$k)?>" <?=$kind===$k?'aria-current="page"':''?>><?=e($label)?></a><?php endforeach;?></nav><p class="notice"><strong>送信だけでは予約・変更・キャンセルは確定しません。</strong><br>HOPEが台帳を確認して返信します。当日の急な変更・キャンセルは <a class="call" href="tel:0836398200">お電話</a> でもご連絡ください。</p>
+          <?php if($errors):?><div class="errors" role="alert"><strong>入力をご確認ください</strong><ul><?php foreach($errors as $err):?><li><?=e($err)?></li><?php endforeach;?></ul></div><?php endif;?>
+          <form method="post" action="<?=e(ROUTE)?>" accept-charset="UTF-8"><input type="hidden" name="kind" value="<?=e($kind)?>"><input type="hidden" name="csrf" value="<?=e($token)?>"><div class="hp" aria-hidden="true"><label for="website">入力不要</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
+          <div class="field"><label for="name">お名前<span class="required">必須</span></label><input id="name" name="name" autocomplete="name" maxlength="80" required value="<?=e($v['name'])?>" placeholder="例：山田 花子"></div>
+          <div class="field"><label for="email">返信先メールアドレス<span class="required">必須</span></label><input id="email" type="email" name="email" autocomplete="email" maxlength="254" required value="<?=e($v['email'])?>" placeholder="example@email.jp"></div>
+          <?php if($kind!=='book'):?>
+          <fieldset class="field"><legend>現在の予約日時<span class="required">必須</span></legend><div class="pair"><label>日付<input type="date" name="old_date" min="<?=e($min)?>" max="<?=e($max)?>" required value="<?=e($v['old_date'])?>"></label><label>開始時間<select name="old_time" required><?php times($v['old_time']);?></select></label></div></fieldset>
+          <?php endif;?>
+          <?php if($kind!=='cancel'):?>
+          <div class="field"><label for="course">トレーニング内容</label><select id="course" name="course" required><?php foreach($courses as $k=>$label):?><option value="<?=e($k)?>" <?=$v['course']===$k?'selected':''?>><?=e($label)?></option><?php endforeach;?></select></div>
+          <div class="field"><label for="duration">ご希望の時間</label><select id="duration" name="duration" required><?php foreach($durations as $k=>$label):?><option value="<?=e((string)$k)?>" <?=$v['duration']===(string)$k?'selected':''?>><?=e($label)?></option><?php endforeach;?></select></div>
+          <fieldset class="field"><legend>第1希望日時<span class="required">必須</span></legend><div class="pair"><label>日付<input type="date" name="date1" min="<?=e($min)?>" max="<?=e($max)?>" required value="<?=e($v['date1'])?>"></label><label>開始時間<select name="time1" required><?php times($v['time1']);?></select></label></div></fieldset>
+          <fieldset class="field"><legend>第2希望日時<span class="optional">任意</span></legend><div class="pair"><label>日付<input type="date" name="date2" min="<?=e($min)?>" max="<?=e($max)?>" value="<?=e($v['date2'])?>"></label><label>開始時間<select name="time2"><?php times($v['time2']);?></select></label></div><p class="fine">希望日時は日本時間。第2希望があると日程調整がしやすくなります。</p></fieldset>
+          <?php endif;?>
+          <div class="field"><label for="question">ご質問・連絡事項<span class="optional">任意</span></label><textarea id="question" name="question" rows="4" maxlength="300" placeholder="例：いつもと違う時間で予約したいです。"><?=e($v['question'])?></textarea></div>
+          <p class="fine">入力情報は、HOPEが予約・変更・キャンセルの日程調整と連絡にのみ利用します。体調や病歴などの情報はこのフォームに入力しないでください。</p><label class="consent"><input type="checkbox" name="consent" value="yes" required <?=field('consent')==='yes'?'checked':''?>><span>利用目的と、送信だけでは予約・変更・キャンセルが確定しないことを確認しました。</span></label>
+          <button type="submit">受付内容を送信する →</button></form>
+          <p class="fine">フォームが使えない場合は <a class="call" href="tel:0836398200">0836-39-8200</a> へ。<br>営業時間 11:00〜22:00・完全予約制</p><a class="back" href="https://www.rakudadou.jp/">ホームへ戻る</a>
+          <?php endif;?></article><footer>© 加圧パーソナルエクササイズスタジオHOPE</footer></main></body></html>
+          
+          PHP
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          home=Path('home-original.html').read_bytes()
+          trial=Path('trial-original.html').read_bytes()
+          split=b'<template id="hope-v10">'
+          assert home.count(split)==1
+          mobile,desk=home.split(split)
+          url='https://www.rakudadou.jp/hope-mobile/member-request.php'
+          mobilehook='<p class="hm-offer-note">入会金なし・無理な勧誘なし</p></div>'.encode()
+          assert mobile.count(mobilehook)==1
+          mobilecard=('<div style="margin-top:16px;padding:12px;border:1px solid #dec8b9;border-radius:10px;background:#fff"><p style="font-weight:750;margin:0 0 6px;color:#63483e">すでにHOPEをご利用のお客様へ</p><a id="hope-member-mobile" class="hm-secondary" href="'+url+'" style="margin-top:0">通常予約・変更・キャンセル　→</a></div>').encode()
+          desktopcard=('<div id="hope-member-desktop-card" style="box-sizing:border-box;margin:14px 0;padding:12px 16px;border:1px solid #dac6b7;border-radius:9px;background:#fffaf3;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px"><strong style="font-size:15px;color:#63483e">すでにHOPEをご利用のお客様へ</strong><a id="hope-member-desktop" href="'+url+'" style="box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:9px 15px;background:#fff;color:#87343a;border:1px solid #87343a;border-radius:8px;font-weight:750;text-decoration:none">通常予約・変更・キャンセル →</a></div>').encode()
+          hook=b'<section id="hope-worry-slider"'
+          assert desk.count(hook)==1
+          newhome=mobile.replace(mobilehook,mobilehook+mobilecard,1)+split+desk.replace(hook,desktopcard+hook,1)
+          assert newhome.replace(mobilecard,b'',1).replace(desktopcard,b'',1)==home
+          hook=b'<div id="hope-web-trial-20261223"'
+          assert trial.count(hook)==1
+          trialcard=('<p style="font-size:14px;margin:12px 0"><a id="hope-member-trial" href="'+url+'" style="display:inline-flex;align-items:center;color:#87343a;font-weight:750;min-height:44px">既存のお客様の通常予約・変更・キャンセルはこちら →</a></p>').encode()
+          newtrial=trial.replace(hook,trialcard+hook,1)
+          assert newtrial.replace(trialcard,b'',1)==trial
+          for name,old,new in [('home',home,newhome),('trial',trial,newtrial)]:
+           Path(name+'-revised.html').write_bytes(new)
+           Path(name+'-old.sha').write_text(hashlib.sha256(old).hexdigest()+'\n')
+           Path(name+'-new.sha').write_text(hashlib.sha256(new).hexdigest()+'\n')
+          print('PASS only member booking links added; home and trial otherwise byte-identical')
+          PY
+          cat > test.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          from datetime import datetime,timedelta,timezone
+          import re
+          URL='https://www.rakudadou.jp/hope-mobile/member-request.php'
+          now=datetime.now(timezone(timedelta(hours=9)))
+          d=(now+timedelta(days=2)).strftime('%Y-%m-%d')
+          d2=(now+timedelta(days=3)).strftime('%Y-%m-%d')
+          with sync_playwright() as pw:
+           b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for width in (320,390,1366):
+            p=b.new_page(viewport={'width':width,'height':900})
+            for kind in ('book','change','cancel'):
+             r=p.goto(URL+'?kind='+kind,wait_until='domcontentloaded')
+             assert r.status==200 and p.locator('h1').inner_text()=='既存のお客様の予約受付'
+             assert p.locator('.kind-tabs a').count()==3
+             assert p.locator('.kind-tabs a[aria-current=page]').get_attribute('href').endswith(kind)
+             assert p.locator('input[name=old_date]').count()==(kind!='book')
+             assert p.locator('input[name=date1]').count()==(kind!='cancel')
+             assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+             for selector in ('#name','#email','#question','button[type=submit]'):
+              assert p.locator(selector).is_visible() and p.locator(selector).bounding_box()['height']>=44
+             for tab in p.locator('.kind-tabs a').all():assert tab.bounding_box()['height']>=44
+            print('PASS responsive three modes',width,flush=True);p.close()
+           ids=[]
+           for kind in ('book','change','cancel'):
+            ctx=b.new_context()
+            r=ctx.request.post(URL,form={'kind':kind,'name':'invalid test','email':'invalid','consent':'yes'})
+            assert r.status==422 and '入力をご確認ください' in r.text()
+            p=ctx.new_page();p.goto(URL+'?kind='+kind,wait_until='domcontentloaded')
+            p.locator('#name').fill('【動作確認・予約不要】ドギー')
+            p.locator('#email').fill('reserve@rakudadou.jp')
+            if kind!='book':
+             p.locator('input[name=old_date]').fill(d);p.locator('select[name=old_time]').select_option('12:00')
+            if kind!='cancel':
+             p.locator('#course').select_option('usual');p.locator('#duration').select_option('60')
+             p.locator('input[name=date1]').fill(d2);p.locator('select[name=time1]').select_option('13:00')
+            p.locator('#question').fill('【動作確認】既存のお客様用テスト')
+            p.locator('input[name=consent]').check()
+            csrf=p.locator('input[name=csrf]').input_value()
+            p.wait_for_timeout(2100)
+            p.locator('button[type=submit]').click()
+            p.wait_for_url(URL)
+            assert p.locator('h1').inner_text()=='ご希望を送信しました',p.locator('h1').inner_text()
+            assert 'まだ確定していません' in p.locator('.done').inner_text()
+            receipt=re.search(r'[A-F0-9]{10}',p.locator('.done strong').inner_text()).group()
+            ids.append(receipt+' '+kind)
+            r=ctx.request.post(URL,form={'csrf':csrf,'kind':kind,'name':'duplicate test','email':'reserve@rakudadou.jp','consent':'yes','course':'usual','duration':'60','old_date':d,'old_time':'12:00','date1':d2,'time1':'13:00'})
+            assert r.status==422
+            print('PASS internal test and replay rejected',kind,receipt,flush=True)
+            ctx.close()
+           open('receipts.txt','w').write('\n'.join(ids)+'\n')
+           b.close()
+          PY
+          cat > probe.php <<'PHP'
+          <?php
+          $id=$argv[1]??'';
+          if(!preg_match('/^[A-F0-9]{10}$/D',$id))exit(2);
+          $kind=$argv[2]??'';$labels=['book'=>'通常予約','change'=>'予約変更','cancel'=>'キャンセル'];if(!isset($labels[$kind]))exit(2);$expected='【HOPE】既存のお客様・'.$labels[$kind].' '.$id;
+          $root='/home/rakudadou/MailBox/reserve';
+          $real=realpath($root);
+          if($real!==$root||!is_dir($real)){echo "TARGET_MAILBOX_NOT_ACCESSIBLE\n";exit(3);}
+          $dirs=0;$checked=0;
+          $iter=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::SELF_FIRST);
+          $iter->setMaxDepth(5);
+          foreach($iter as $entry){
+           if($entry->isLink())continue;
+           if($entry->isDir()){$dirs++;continue;}
+           if(!$entry->isFile()||$entry->getMTime()<time()-1800)continue;
+           if(!preg_match('~/(new|cur|INBOX|inbox|Maildir)/~i',$entry->getPathname())||$entry->getSize()>20000000)continue;
+           if(++$checked>150)break;
+           $f=@fopen($entry->getPathname(),'rb');if(!$f)continue;
+           $header='';while(strlen($header)<16384&&($line=fgets($f,4096))!==false){if(trim($line)==='')break;$header.=$line;}
+           fclose($f);
+           $header=preg_replace('/\r?\n[ \t]+/',' ',$header);
+           if(!preg_match('/^Subject:[ \t]*(.+)$/mi',$header,$m))continue;
+           $subject=trim($m[1]);$decoded=iconv_mime_decode($subject,ICONV_MIME_DECODE_CONTINUE_ON_ERROR,'UTF-8');
+           if(is_string($decoded)&&$decoded===$expected){
+            $raw=file_get_contents($entry->getPathname());$parts=preg_split('/\r?\n\r?\n/',$raw,2);
+            $body=base64_decode(preg_replace('/\s+/','',$parts[1]??''),true);
+            if(!is_string($body)||!str_contains($body,'【動作確認・予約不要】ドギー')||!str_contains($body,'受付内容：'.$labels[$kind])||!str_contains($body,'【動作確認】既存のお客様用テスト')||!str_contains($body,'【返信用文例】'))exit(5);
+            if($kind!=='book'&&!str_contains($body,'現在の予約：'))exit(6);
+            if($kind!=='cancel'&&(!str_contains($body,'第1希望：')||!str_contains($body,'当日の持ち物：')))exit(7);
+            if($kind==='cancel'&&(str_contains($body,'第1希望：')||!str_contains($body,'キャンセルを承りました')))exit(8);
+            echo 'PASS exact member test receipt '.$id.PHP_EOL;exit(0);
+           }
+          }
+          echo 'Mail folders inspected: '.$dirs.'; recent mail headers checked: '.$checked.PHP_EOL;
+          echo "EXACT_TEST_MESSAGE_NOT_FOUND\n";exit(4);
+          PHP
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import quote
+          root='https://www.rakudadou.jp/'
+          trial=root+quote('体験トレーニング/プール/ジム/スポーツクラブ/フィットネスクラブ/24時間/筋トレ/ダイエット/')+'?v=20261223-member#contact'
+          url=root+'hope-mobile/member-request.php'
+          with sync_playwright() as pw:
+           b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,m in ((320,True),(390,True),(1366,False)):
+            c=b.new_context(viewport={'width':w,'height':900},is_mobile=m,has_touch=m,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if m else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            p=c.new_page()
+            p.goto(root+'?v=20261223-member',wait_until='domcontentloaded',timeout=45000)
+            a=p.locator('#hope-member-mobile:visible' if m else '#hope-member-desktop:visible')
+            a.wait_for(state='visible',timeout=20000)
+            assert a.get_attribute('href')==url
+            box=a.bounding_box();assert box and box['x']>=0 and box['x']+box['width']<=w+2 and box['height']>=44
+            assert p.locator('.hope-year-end-gourmet:visible').count()==1
+            a.click();p.wait_for_url(url);assert p.locator('h1').inner_text()=='既存のお客様の予約受付'
+            p.goto(trial,wait_until='domcontentloaded')
+            a=p.locator('#hope-member-trial');assert a.is_visible()
+            assert p.locator('#hope-web-trial-20261223 a').get_attribute('href').endswith('/trial-request.php')
+            a.click();p.wait_for_url(url)
+            print('PASS live homepage and trial page member route',w,flush=True)
+            c.close()
+           b.close()
+          PY
+          connect "cat '/home/rakudadou/www/hope-mobile/index.html'" > home-original.html
+          connect "cat '/home/rakudadou/www/hope-mobile/体験トレーニング/index.html'" > trial-original.html
+          python3 build.py
+          php -l member-request.php
+          sha256sum member-request.php | cut -d ' ' -f1 > member.sha
+          python3 -m pip install --quiet playwright
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - member-request.php member.sha home-revised.html home-old.sha home-new.sha trial-revised.html trial-old.sha trial-new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test ! -e member-request.php && test ! -L member-request.php
+          test -f index.html && test ! -L index.html
+          test -f '体験トレーニング/index.html' && test ! -L '体験トレーニング/index.html'
+          test "$(sha256 -q index.html)" = "$(cat "$stage/home-old.sha")"
+          test "$(sha256 -q '体験トレーニング/index.html')" = "$(cat "$stage/trial-old.sha")"
+          test "$(sha256 -q "$stage/member-request.php")" = "$(cat "$stage/member.sha")"
+          test "$(sha256 -q "$stage/home-revised.html")" = "$(cat "$stage/home-new.sha")"
+          test "$(sha256 -q "$stage/trial-revised.html")" = "$(cat "$stage/trial-new.sha")"
+          test -f /home/rakudadou/hope-trial-request-private/rate.key
+          php -l "$stage/member-request.php"
+          cp -p index.html "$stage/home.backup"
+          cp -p '体験トレーニング/index.html' "$stage/trial.backup"
+          chmod 644 "$stage/member-request.php"
+          mv "$stage/member-request.php" member-request.php
+          REMOTE
+          rollback(){
+           connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          if test "$(sha256 -q index.html)" = "$(cat "$stage/home-new.sha")"; then cp -p "$stage/home.backup" "$stage/home.restore"; mv -f "$stage/home.restore" index.html; fi
+          if test "$(sha256 -q '体験トレーニング/index.html')" = "$(cat "$stage/trial-new.sha")"; then cp -p "$stage/trial.backup" "$stage/trial.restore"; mv -f "$stage/trial.restore" '体験トレーニング/index.html'; fi
+          if test -f member-request.php && test "$(sha256 -q member-request.php)" = "$(cat "$stage/member.sha")"; then mv member-request.php "$stage/member.rollback.php"; fi
+          ROLLBACK
+          }
+          trap rollback EXIT
+          python3 test.py
+          while read -r receipt kind; do
+           [[ "$receipt" =~ ^[A-F0-9]{10}$ ]]
+           [[ "$kind" =~ ^(book|change|cancel)$ ]]
+           ok=0
+           for i in 1 2 3 4 5 6; do
+            if connect "php -f /dev/stdin -- '$receipt' '$kind'" < probe.php; then ok=1; break; fi
+            sleep 5
+           done
+           test "$ok" = 1
+          done < receipts.txt
+          connect "sh -s -- '$stage'" <<'LINKS'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/home-old.sha")"
+          test "$(sha256 -q '体験トレーニング/index.html')" = "$(cat "$stage/trial-old.sha")"
+          chmod 644 "$stage/home-revised.html" "$stage/trial-revised.html"
+          mv -f "$stage/home-revised.html" index.html
+          mv -f "$stage/trial-revised.html" '体験トレーニング/index.html'
+          LINKS
+          python3 check.py
+          trap - EXIT
+          echo HOPE_MEMBER_BOOKING_LIVE
