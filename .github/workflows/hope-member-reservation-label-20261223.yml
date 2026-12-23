@@ -1,0 +1,136 @@
+name: Rename HOPE member booking to requested label
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-member-reservation-label-20261223.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  form:
+    if: github.event.head_commit.message == 'Rename HOPE member booking to requested label'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Update only visible member reservation labels
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          changes={
+           'home': [('すでにHOPEをご利用のお客様へ','会員様専用予約受付',2)],
+           'trial':[('既存のお客様の通常予約・変更・キャンセルはこちら →','会員様専用予約受付（通常予約・変更・キャンセル）→',1)],
+           'member':[('会員予約受付｜','会員様専用予約受付｜',1),('<h1>既存のお客様の予約受付</h1>','<h1>会員様専用予約受付</h1>',1)]
+          }
+          for name,rules in changes.items():
+           old=Path(name+'.original').read_bytes();new=old
+           for before,after,count in rules:
+            before=before.encode();after=after.encode()
+            assert new.count(before)==count,(name,before)
+            new=new.replace(before,after)
+           reverse=new
+           for before,after,count in reversed(rules):
+            # Replace exact introduced strings; home and two distinct member markup patterns.
+            reverse=reverse.replace(after.encode(),before.encode(),count)
+           assert reverse==old,name
+           Path(name+'.revised').write_bytes(new)
+           Path(name+'.old.sha').write_text(hashlib.sha256(old).hexdigest()+'\n')
+           Path(name+'.new.sha').write_text(hashlib.sha256(new).hexdigest()+'\n')
+           print('PASS label-only change',name)
+          PY
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import quote
+          root='https://www.rakudadou.jp/'
+          trial=root+quote('体験トレーニング/プール/ジム/スポーツクラブ/フィットネスクラブ/24時間/筋トレ/ダイエット/')+'?v=20261223-member-label#contact'
+          url=root+'hope-mobile/member-request.php'
+          with sync_playwright() as pw:
+           b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,m in ((320,True),(390,True),(1366,False)):
+            c=b.new_context(viewport={'width':w,'height':900},is_mobile=m,has_touch=m,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if m else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            p=c.new_page()
+            p.goto(root+'?v=20261223-member-label',wait_until='domcontentloaded',timeout=45000)
+            a=p.locator('#hope-member-mobile:visible' if m else '#hope-member-desktop:visible')
+            a.wait_for(state='visible',timeout=20000)
+            assert a.get_attribute('href')==url
+            assert '会員様専用予約受付' in a.evaluate('(e)=>e.parentElement.innerText')
+            box=a.bounding_box();assert box and box['x']>=0 and box['x']+box['width']<=w+2 and box['height']>=44
+            assert p.locator('.hope-year-end-gourmet:visible').count()==1
+            a.click();p.wait_for_url(url);assert p.locator('h1').inner_text()=='会員様専用予約受付'
+            p.goto(trial,wait_until='domcontentloaded')
+            a=p.locator('#hope-member-trial');assert a.is_visible() and '会員様専用予約受付' in a.inner_text()
+            assert p.locator('#hope-web-trial-20261223 a').get_attribute('href').endswith('/trial-request.php')
+            a.click();p.wait_for_url(url)
+            for kind in ('book','change','cancel'):
+             p.goto(url+'?kind='+kind,wait_until='domcontentloaded')
+             assert p.locator('h1').inner_text()=='会員様専用予約受付'
+             assert p.locator('.kind-tabs a').count()==3
+             assert p.locator('input[name=old_date]').count()==(kind!='book')
+             assert p.locator('input[name=date1]').count()==(kind!='cancel')
+            print('PASS live homepage and trial page member route',w,flush=True)
+            c.close()
+           b.close()
+          PY
+          connect "cat '/home/rakudadou/www/hope-mobile/index.html'" > home.original
+          connect "cat '/home/rakudadou/www/hope-mobile/体験トレーニング/index.html'" > trial.original
+          connect "cat '/home/rakudadou/www/hope-mobile/member-request.php'" > member.original
+          python3 build.py
+          php -l member.revised
+          python3 -m pip install --quiet playwright
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - home.revised trial.revised member.revised *.old.sha *.new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          check(){
+           test -f "$2" && test ! -L "$2"
+           test "$(sha256 -q "$2")" = "$(cat "$stage/$1.old.sha")"
+           test "$(sha256 -q "$stage/$1.revised")" = "$(cat "$stage/$1.new.sha")"
+           cp -p "$2" "$stage/$1.backup"
+           chmod 644 "$stage/$1.revised"
+          }
+          check home index.html
+          check trial '体験トレーニング/index.html'
+          check member member-request.php
+          php -l "$stage/member.revised"
+          restore(){
+           for n in home trial member; do
+            case "$n" in home) dest=index.html;; trial) dest='体験トレーニング/index.html';; member) dest=member-request.php;; esac
+            if test "$(sha256 -q "$dest")" = "$(cat "$stage/$n.new.sha")"; then cp -p "$stage/$n.backup" "$stage/$n.restore"; mv -f "$stage/$n.restore" "$dest"; fi
+           done
+          }
+          trap restore EXIT
+          mv -f "$stage/home.revised" index.html
+          mv -f "$stage/trial.revised" '体験トレーニング/index.html'
+          mv -f "$stage/member.revised" member-request.php
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py; then
+           connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          for n in home trial member; do
+           case "$n" in home) dest=index.html;; trial) dest='体験トレーニング/index.html';; member) dest=member-request.php;; esac
+           if test "$(sha256 -q "$dest")" = "$(cat "$stage/$n.new.sha")"; then cp -p "$stage/$n.backup" "$stage/$n.restore"; mv -f "$stage/$n.restore" "$dest"; fi
+          done
+          ROLLBACK
+           exit 1
+          fi
+          echo HOPE_MEMBER_LABEL_LIVE
