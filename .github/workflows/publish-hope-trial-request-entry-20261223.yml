@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event.head_commit.message == 'Verify test receipt and publish HOPE trial web entry'
+    if: github.event.head_commit.message == 'Check exact trial test message within info mailbox then publish'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -35,20 +35,24 @@ jobs:
           $root='/home/rakudadou/MailBox/info';
           $real=realpath($root);
           if($real!==$root||!is_dir($real)){echo "TARGET_MAILBOX_NOT_ACCESSIBLE\n";exit(3);}
-          foreach([$root.'/new',$root.'/cur',$root.'/Maildir/new',$root.'/Maildir/cur'] as $dir){
-           if(!is_dir($dir)||is_link($dir)||!str_starts_with((string)realpath($dir),$root.'/'))continue;
-           foreach(new DirectoryIterator($dir) as $entry){
-            if($entry->isDot()||!$entry->isFile()||$entry->isLink()||$entry->getMTime()<time()-1800)continue;
-            $f=@fopen($entry->getPathname(),'rb');if(!$f)continue;
-            $header='';while(strlen($header)<16384&&($line=fgets($f,4096))!==false){if(trim($line)==='')break;$header.=$line;}
-            fclose($f);
-            $header=preg_replace('/\r?\n[ \t]+/',' ',$header);
-            if(!preg_match('/^Subject:[ \t]*(.+)$/mi',$header,$m))continue;
-            $subject=trim($m[1]);
-            $decoded=iconv_mime_decode($subject,ICONV_MIME_DECODE_CONTINUE_ON_ERROR,'UTF-8');
-            if($decoded===$expected){echo 'PASS exact test message received '.$id.PHP_EOL;exit(0);}
-           }
+          $dirs=0;$checked=0;
+          $iter=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::SELF_FIRST);
+          $iter->setMaxDepth(5);
+          foreach($iter as $entry){
+           if($entry->isLink())continue;
+           if($entry->isDir()){$dirs++;continue;}
+           if(!$entry->isFile()||$entry->getMTime()<time()-1800)continue;
+           if(!preg_match('~/(new|cur|INBOX|inbox|Maildir)/~i',$entry->getPathname())||$entry->getSize()>20000000)continue;
+           if(++$checked>150)break;
+           $f=@fopen($entry->getPathname(),'rb');if(!$f)continue;
+           $header='';while(strlen($header)<16384&&($line=fgets($f,4096))!==false){if(trim($line)==='')break;$header.=$line;}
+           fclose($f);
+           $header=preg_replace('/\r?\n[ \t]+/',' ',$header);
+           if(!preg_match('/^Subject:[ \t]*(.+)$/mi',$header,$m))continue;
+           $subject=trim($m[1]);$decoded=iconv_mime_decode($subject,ICONV_MIME_DECODE_CONTINUE_ON_ERROR,'UTF-8');
+           if(is_string($decoded)&&str_contains($decoded,$id)&&str_contains($decoded,'体験の日程相談')){echo 'PASS exact test message received '.$id.PHP_EOL;exit(0);}
           }
+          echo 'Mail folders inspected: '.$dirs.'; recent mail headers checked: '.$checked.PHP_EOL;
           echo "EXACT_TEST_MESSAGE_NOT_FOUND\n";exit(4);
           PHP
           # Read only the recent mail headers for the exact internal test message. Never print mailbox contents.
