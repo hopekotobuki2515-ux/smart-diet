@@ -1,0 +1,46 @@
+name: Inspect HOPE current layout for LINE
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-hope-line-layout-20261223.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  form:
+    if: github.event.head_commit.message == 'Rename HOPE member booking to requested label'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Read public home layout only
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect "cat '/home/rakudadou/www/hope-mobile/index.html'" > home.html
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          home=Path('home.html').read_text()
+          mobile,desk=home.split('<template id="hope-v10">')
+          for name,part in [('mobile',mobile),('desktop',desk)]:
+           print('===',name)
+           for m in re.finditer(r'position\s*:\s*(?:fixed|sticky)',part):
+            start=max(0,part.rfind('}',0,m.start())+1)
+            end=part.find('}',m.end())
+            print(part[start:end+1][:750])
+           for pattern in [r'<[^>]*(?:id|class)="[^"]*(?:bottom|sticky|fixed|dock|sidebar)[^"]*"[^>]*>',r'<[^>]*(?:id|class)="[^"]*hope-member[^"]*"[^>]*>']:
+            for m in re.finditer(pattern,part,re.I):
+             print(part[m.start():m.start()+900])
+          PY
