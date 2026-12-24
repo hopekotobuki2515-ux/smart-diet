@@ -1,0 +1,41 @@
+name: Inspect HOPE trial page for booking correction
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-trial-inspect-20261224.yml']
+permissions: {}
+jobs:
+  inspect:
+    if: github.event.head_commit.message == 'Inspect HOPE trial page for booking correction'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect public page source and approved image locations
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect "cat '/home/rakudadou/www/hope-mobile/体験トレーニング/index.html'" > trial
+          connect "cat '/home/rakudadou/www/hope-mobile/index.html'" > home
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          s=Path('trial').read_text()
+          # report only public page content
+          s=re.sub(r'<style\b.*?</style>','<style>…</style>',s,flags=re.S|re.I)
+          s=re.sub(r'<script\b.*?</script>','<script>…</script>',s,flags=re.S|re.I)
+          print(s[:25000])
+          h=Path('home').read_text()
+          for m in re.finditer(r'.{0,180}(?:P1230151|hope-first-visit-photo|カウンセリング|相談風景).{0,300}',h,re.I):
+            print(m.group()[:500])
+          PY
