@@ -1,0 +1,43 @@
+name: HOPE blog 146 purpose correction
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-blog-146-purpose-20261224.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hope-blog-production-host
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify targeted articles and publish only approved changes
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() { ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          cat > inspect.php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if (realpath(DATA)!=='/home/rakudadou/hope-blog-private/data') throw new RuntimeException('Data root mismatch');
+          $found=[];
+          foreach(loadj('articles.json') as $r) if((int)($r['id']??0)===146 && ($r['status']??'')==='public') $found[]=$r;
+          if(count($found)!==1)throw new RuntimeException('article not unique');
+          $r=$found[0]; echo 'FIELDS='.implode(',',array_keys($r)).PHP_EOL;
+          echo 'HASH='.hash('sha256',json_encode($r,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)).PHP_EOL;
+          foreach(['title','body','description','meta_description','image','eyecatch','keywords'] as $key) if(isset($r[$key])) echo $key.'='.json_encode($r[$key],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR).PHP_EOL;
+          PHP
+          connect php < inspect.php
