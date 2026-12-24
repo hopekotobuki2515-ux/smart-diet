@@ -1,0 +1,129 @@
+name: HOPE booking horizontal scrolling improvement
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-booking-scroll-20261224.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.event.head_commit.message == 'Improve HOPE ledger horizontal scrolling'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Patch only the private ledger display
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/hope-booking-admin-private/page.html' > original.html
+          cat > drag.css <<'CSS'
+          /* HOPE horizontal drag v2: native touch scrolling is retained. */
+          .hnav .htrack input{height:36px;touch-action:pan-y}
+          .hnav .htrack input::-webkit-slider-runnable-track{height:13px;background:#e5bfc4;border-radius:99px}
+          .hnav .htrack input::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:29px;height:29px;margin-top:-8px;background:#a82935;border:3px solid white;border-radius:50%;box-shadow:0 1px 4px #75535a66}
+          .hnav .htrack input{-webkit-appearance:none;appearance:none;background:transparent}
+          .hnav .htrack input::-moz-range-track{height:13px;background:#e5bfc4;border-radius:99px}
+          .hnav .htrack input::-moz-range-thumb{width:25px;height:25px;background:#a82935;border:3px solid white;border-radius:50%}
+          @media(pointer:fine){.board .hour,.board .head .dayLabel{cursor:grab}.board.dragging,.board.dragging *{cursor:grabbing!important;user-select:none!important}}
+          CSS
+          cat > drag.js <<'JS'
+          /* HOPE horizontal drag v2 */
+          (()=>{
+           let drag=null,blockClickUntil=0;
+           const finish=e=>{
+             if(!drag||e.pointerId!==drag.id)return;
+             if(drag.active){blockClickUntil=Date.now()+350;board.classList.remove('dragging')}
+             drag=null;
+           };
+           board.addEventListener('pointerdown',e=>{
+             if(e.pointerType!=='mouse'||e.button!==0||board.scrollWidth<=board.clientWidth+1)return;
+             if(!e.target.closest('#timeline')||e.target.closest('input,select,textarea,a'))return;
+             blockClickUntil=0;
+             drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:board.scrollLeft,active:false};
+           });
+           window.addEventListener('pointermove',e=>{
+             if(!drag||drag.id!==e.pointerId)return;
+             if(!(e.buttons&1)){finish(e);return}
+             const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+             if(!drag.active){
+               if(Math.abs(dx)<7||Math.abs(dx)<Math.abs(dy)){if(Math.abs(dy)>12)drag=null;return}
+               drag.active=true;board.classList.add('dragging');
+               try{board.setPointerCapture(e.pointerId)}catch(_){}
+             }
+             e.preventDefault();board.scrollLeft=drag.left-dx;
+           },{passive:false});
+           window.addEventListener('pointerup',finish);
+           window.addEventListener('pointercancel',finish);
+           board.addEventListener('lostpointercapture',finish);
+           board.addEventListener('click',e=>{if(e.detail!==0&&Date.now()<blockClickUntil){e.preventDefault();e.stopImmediatePropagation();blockClickUntil=0}},true);
+           $('hnav').addEventListener('wheel',e=>{if(!e.deltaY||board.scrollWidth<=board.clientWidth+1)return;const old=board.scrollLeft;board.scrollLeft+=e.deltaY*(e.deltaMode===1?24:e.deltaMode===2?board.clientWidth:1);if(old!==board.scrollLeft)e.preventDefault()},{passive:false});
+          })();
+          JS
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('original.html').read_text()
+          assert 'HOPE horizontal drag v2' not in p
+          marker='new ResizeObserver(updateHScroll).observe(board);'
+          assert p.count(marker)==1 and p.count('</style>')==1
+          p=p.replace('</style>',Path('drag.css').read_text()+'\n</style>')
+          p=p.replace(marker,marker+'\n'+Path('drag.js').read_text())
+          p=p.replace('時間帯を移動（つまみ）','つまみ・表をドラッグして移動')
+          Path('updated.html').write_text(p)
+          scripts=re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',p,flags=re.S)
+          assert len(scripts)==1
+          Path('script.js').write_text(scripts[0])
+          PY
+          node --check script.js
+          node --check drag.js
+          cat > test-drag.cjs <<'TEST'
+          const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+          const target=()=>({listeners:{},addEventListener(k,f){this.listeners[k]=f}});
+          const board=Object.assign(target(),{scrollWidth:1280,clientWidth:800,scrollLeft:100,classList:{add(){},remove(){}},setPointerCapture(){}});
+          const win=target(),nav=target(),ctx={board,window:win,$:()=>nav,Date};
+          vm.runInNewContext(fs.readFileSync('drag.js','utf8'),ctx);
+          const event=(x,y)=>({pointerId:1,pointerType:'mouse',button:0,buttons:1,clientX:x,clientY:y,target:{closest(s){return s==='#timeline'?{}:null}},preventDefault(){this.prevented=true},stopImmediatePropagation(){this.stopped=true},detail:1});
+          board.listeners.pointerdown(event(150,40));win.listeners.pointermove(event(145,40));let click=event(145,40);win.listeners.pointerup(click);board.listeners.click(click);assert.equal(board.scrollLeft,100);assert.ok(!click.stopped);
+          board.listeners.pointerdown(event(150,40));let move=event(50,40);win.listeners.pointermove(move);assert.equal(board.scrollLeft,200);assert.ok(move.prevented);win.listeners.pointerup(move);click=event(50,40);board.listeners.click(click);assert.ok(click.stopped);
+          board.listeners.pointerdown(event(150,40));win.listeners.pointermove(event(149,70));assert.equal(board.scrollLeft,200);
+          let wheel={deltaY:20,deltaMode:0,preventDefault(){this.prevented=true}};nav.listeners.wheel(wheel);assert.equal(board.scrollLeft,220);assert.ok(wheel.prevented);
+          console.log('Drag and click isolation tests passed');
+          TEST
+          node test-drag.cjs
+          before=$(sha256sum original.html | cut -d' ' -f1)
+          after=$(sha256sum updated.html | cut -d' ' -f1)
+          stage=$(connect 'mktemp /home/rakudadou/hope-booking-admin-private/.page-scroll.XXXXXXXX')
+          [[ "$stage" = /home/rakudadou/hope-booking-admin-private/.page-scroll.* ]]
+          connect "cat > '$stage'" < updated.html
+          connect "env STAGE='$stage' BEFORE='$before' AFTER='$after' sh -s" <<'DEPLOY'
+          set -eu
+          umask 077
+          private=/home/rakudadou/hope-booking-admin-private
+          public=/home/rakudadou/www/hope-booking-admin
+          case "$STAGE" in "$private"/.page-scroll.*) ;; *) exit 1;; esac
+          trap 'rm -f "$STAGE"' EXIT
+          test -f "$private/ledger.sqlite" && test -f "$private/.htpasswd"
+          grep -Fq 'AuthUserFile /home/rakudadou/hope-booking-admin-private/.htpasswd' "$public/.htaccess"
+          hashfile(){ php -r 'echo hash_file("sha256",$argv[1]);' "$1"; }
+          test "$(hashfile "$private/page.html")" = "$BEFORE"
+          test "$(hashfile "$STAGE")" = "$AFTER"
+          cp -p "$private/page.html" "$private/page-before-scroll-20261224.html"
+          chmod 600 "$STAGE"
+          mv "$STAGE" "$private/page.html"
+          test "$(hashfile "$private/page.html")" = "$AFTER"
+          test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' https://www.rakudadou.jp/hope-booking-admin/)" = 401
+          echo 'Display updated atomically; database and credentials untouched; private access retained.'
+          DEPLOY
