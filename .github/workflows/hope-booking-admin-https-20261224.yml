@@ -1,0 +1,100 @@
+name: HOPE booking HTTPS-only access
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-booking-admin-https-20261224.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.event.head_commit.message == 'Enforce HTTPS only for HOPE booking admin'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Establish HTTPS before HTTP Basic authentication
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          https=https://www.rakudadou.jp/hope-booking-admin/
+          http=http://www.rakudadou.jp/hope-booking-admin/
+          base_auth(){
+            cat <<'AUTH'
+          AuthType Basic
+          AuthName "HOPE booking admin"
+          AuthUserFile /home/rakudadou/hope-booking-admin-private/.htpasswd
+          Require valid-user
+          AUTH
+          }
+          header_base(){ printf '%s\n' 'Options -Indexes' 'DirectoryIndex index.php'; }
+          dot_deny(){ printf '%s\n' '<FilesMatch "^\.">' 'Require all denied' '</FilesMatch>'; }
+          put_config(){ connect 'cat > /home/rakudadou/www/hope-booking-admin/.htaccess.next; chmod 644 /home/rakudadou/www/hope-booking-admin/.htaccess.next; mv /home/rakudadou/www/hope-booking-admin/.htaccess.next /home/rakudadou/www/hope-booking-admin/.htaccess'; }
+          check_config(){
+            h1=$(curl -sS --max-time 15 -D hdr1 -o /dev/null -w '%{http_code}' "$http")
+            h2=$(curl -sS --max-time 15 -D hdr2 -o /dev/null -w '%{http_code}' "$https")
+            echo "Candidate access HTTP=$h1 HTTPS=$h2"
+            case "$h1" in 301|302|307|308) grep -iq '^location: https://www.rakudadou.jp/hope-booking-admin/' hdr1 || return 1;; 403) ;; *) return 1;; esac
+            if grep -iq '^www-authenticate:' hdr1; then return 1; fi
+            test "$h2" = 401 && grep -iq '^www-authenticate: Basic' hdr2
+          }
+          # No password is sent until a candidate rejects plain HTTP.
+          found=0
+          { header_base; echo 'SSLRequireSSL'; base_auth; dot_deny; } > candidate
+          put_config < candidate
+          if check_config; then found=1; echo 'SSLRequireSSL verified'; fi
+          if [ "$found" = 0 ]; then
+            { header_base; printf '%s\n' "<If \"%{SERVER_PORT} == '443'\">"; base_auth; echo '</If>'; echo '<Else>'; echo 'Require all denied'; echo '</Else>'; dot_deny; } > candidate
+            put_config < candidate
+            if check_config; then found=1; echo 'SERVER_PORT conditional verified'; fi
+          fi
+          if [ "$found" = 0 ]; then
+            { header_base; printf '%s\n' "<If \"%{REQUEST_SCHEME} == 'https'\">"; base_auth; echo '</If>'; echo '<Else>'; echo 'Require all denied'; echo '</Else>'; dot_deny; } > candidate
+            put_config < candidate
+            if check_config; then found=1; echo 'REQUEST_SCHEME conditional verified'; fi
+          fi
+          if [ "$found" = 0 ]; then
+            { header_base; echo 'RewriteEngine On'; echo 'RewriteCond %{HTTPS} !=on'; echo 'RewriteRule ^ https://www.rakudadou.jp%{REQUEST_URI} [R=302,L,NE]'; base_auth; dot_deny; } > candidate
+            put_config < candidate
+            if check_config; then found=1; echo 'HTTPS rewrite verified'; fi
+          fi
+          if [ "$found" = 0 ]; then
+            { header_base; echo 'Require all denied'; dot_deny; } | put_config
+            echo 'FAIL no usable HTTPS-only Apache configuration; safely locked'
+            exit 1
+          fi
+          secret=$(openssl rand -hex 32)
+          rotate(){ connect "sh -s" <<'ROTATE'
+          set -eu
+          umask 077
+          p=/home/rakudadou/hope-booking-admin-private
+          php -r 'echo "owner:".password_hash(bin2hex(random_bytes(32)),PASSWORD_BCRYPT).PHP_EOL;' > "$p/.htpasswd.new"
+          chmod 600 "$p/.htpasswd.new"
+          mv "$p/.htpasswd.new" "$p/.htpasswd"
+          ROTATE
+          }
+          trap rotate EXIT
+          printf '%s' "$secret" | connect 'php -r '\''$p="/home/rakudadou/hope-booking-admin-private/.htpasswd";file_put_contents($p.".new","owner:".password_hash(stream_get_contents(STDIN),PASSWORD_BCRYPT).PHP_EOL);chmod($p.".new",0600);rename($p.".new",$p);'\'''
+          authcurl(){ printf 'user = "owner:%s"\n' "$secret" | curl -sS --config - --max-time 20 "$@"; }
+          code=$(authcurl -c cookie -o page -w '%{http_code}' "$https")
+          test "$code" = 200
+          grep -q '予約スケジュール' page
+          code=$(authcurl -b cookie -o data -w '%{http_code}' "${https}index.php?api=%2Fapi%2Fbookings&from=2026-12-01&to=2026-12-31")
+          test "$code" = 200
+          php -r '$x=json_decode(file_get_contents("data"),true);foreach(["bookings","members","customers","usage"] as $k)if(!isset($x[$k])||count($x[$k])!==0)exit(1);echo "Authenticated endpoint empty verified\n";'
+          check_config
+          rotate
+          trap - EXIT
+          unset secret
+          echo 'Verified HTTPS-only route; temporary password retired'
