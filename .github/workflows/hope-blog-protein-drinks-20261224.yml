@@ -1,0 +1,44 @@
+name: HOPE protein drinks article
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-blog-protein-drinks-20261224.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hope-blog-production-host
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Inspect HOPE protein article schema'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Read article metadata for new comparison
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() { ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          cat > inspect.php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected data root');
+          $rows=loadj('articles.json');
+          $pub=array_values(array_filter($rows,fn($a)=>($a['status']??'')==='public'));
+          usort($pub,fn($a,$b)=>(int)$b['id']<=>(int)$a['id']);
+          echo "MAX_ID=".max(array_column($rows,'id'))." COUNT=".count($rows)."\n";
+          foreach(array_slice($pub,0,3) as $row){$row['body']='[omitted]';if(isset($row['more']))$row['more']='[omitted]'; echo json_encode($row,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)."\n";}
+          foreach($pub as $row){if((int)$row['id']===146){echo "TARGET_HASH=".hash('sha256',json_encode($row,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR))."\n";$row['body']='[omitted]';if(isset($row['more']))$row['more']='[omitted]';echo json_encode($row,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)."\n";}if(preg_match('/プロテイン.*(?:粉|ドリンク|飲料)|(?:粉|ドリンク|飲料).*プロテイン/u',$row['title']??''))echo "POSSIBLE_DUPLICATE ".$row['id']." ".$row['title']."\n";}
+          PHP
+          connect php < inspect.php
