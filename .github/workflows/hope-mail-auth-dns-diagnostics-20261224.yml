@@ -1,0 +1,18 @@
+name: Check public HOPE mail DNS
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-mail-auth-dns-diagnostics-20261224.yml']
+permissions: {}
+jobs:
+  inspect:
+    if: github.event.head_commit.message == 'Check public HOPE mail authentication DNS records'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Read public DNS only
+        run: |
+          set -euo pipefail
+          for type in NS MX TXT; do echo "$type:"; dig +time=4 +tries=2 +short rakudadou.jp "$type"; done
+          echo 'DMARC:'; dig +time=4 +tries=2 +short _dmarc.rakudadou.jp TXT
+          echo 'Initial domain:'; dig +time=4 +tries=2 +short rakudadou.sakura.ne.jp TXT
