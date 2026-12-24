@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   form:
-    if: github.event.head_commit.message == 'Verify HOPE booking notification delivery before change'
+    if: github.event.head_commit.message == 'Verify HOPE booking notification after SPF DKIM setup'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -43,7 +43,7 @@ jobs:
           cat > test.php <<'PHP'
           <?php
           $from='reserve@rakudadou.jp';$to='hopekotobuki2515@gmail.com';
-          $subject='=?UTF-8?B?'.base64_encode('【HOPE WEB受付通知】通知設定確認テスト').'?=';
+          $subject='=?UTF-8?B?'.base64_encode('【HOPE WEB受付通知】認証後到達確認テスト').'?=';
           $message='通知機能の接続確認テストです。実際の予約はありません。返信・予約台帳への記入は不要です。';
           $headers="From: HOPE <{$from}>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64";
           if(!mail($to,$subject,chunk_split(base64_encode($message)),$headers,'-f'.$from))throw new RuntimeException('Test mail could not be queued');
