@@ -1,0 +1,69 @@
+name: HOPE owner credential finalization
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-booking-owner-finalize-20261224.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.event.head_commit.message == 'Finalize owner-created HOPE ledger credential'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Move the existing owner-created credential into private storage
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          check_route(){
+            domain="$1"
+            h1=$(curl -sS --max-time 18 -D hdr1 -o /dev/null -w '%{http_code}' "http://$domain/hope-booking-admin/")
+            h2=$(curl -sS --max-time 18 -D hdr2 -o /dev/null -w '%{http_code}' "https://$domain/hope-booking-admin/")
+            echo "Access HTTP=$h1 HTTPS=$h2"
+            test "$h1" = 403
+            ! grep -iq '^www-authenticate:' hdr1
+            test "$h2" = 401
+            grep -iq '^www-authenticate: Basic' hdr2
+            for suffix in '.htpasswd' '.htaccess' 'ledger.sqlite' 'index.php?api=%2Fapi%2Fbookings&from=2026-12-01&to=2026-12-31'; do
+              code=$(curl -sS --max-time 18 -o /dev/null -w '%{http_code}' "https://$domain/hope-booking-admin/$suffix")
+              case "$code" in 401|403|404) ;; *) echo "Unexpected protected route status"; return 1;; esac
+            done
+          }
+          check_route www.rakudadou.jp
+          check_route rakudadou.sakura.ne.jp
+          connect 'sh -s' <<'REMOTE'
+          set -eu
+          umask 077
+          public=/home/rakudadou/www/hope-booking-admin
+          private=/home/rakudadou/hope-booking-admin-private
+          test -d "$private"
+          test -f "$public/.htpasswd"
+          test ! -L "$public/.htpasswd"
+          test -f "$private/.htpasswd"
+          test ! -L "$private/.htpasswd"
+          grep -Fq 'AuthUserFile /home/rakudadou/hope-booking-admin-private/.htpasswd' "$public/.htaccess"
+          php -r '$p="/home/rakudadou/www/hope-booking-admin/.htpasswd";$s=file($p,FILE_IGNORE_NEW_LINES|FILE_SKIP_EMPTY_LINES);if(count($s)!==1 || strpos($s[0],"hope-admin:")!==0)exit(1);$h=substr($s[0],11);$parts=explode(chr(36),$h);if(strlen($h)<13 || strlen($h)>128 || !(($parts[0]==="" && in_array($parts[1]??"",["apr1","2a","2b","2y","1","5","6"],true)) || preg_match("~^[A-Za-z0-9./]{13}$~",$h) || strpos($h,"{SHA}")===0))exit(1);' 2>/dev/null
+          chmod 700 "$private"
+          chmod 600 "$public/.htpasswd"
+          mv -f "$public/.htpasswd" "$private/.htpasswd"
+          test ! -e "$public/.htpasswd"
+          test -f "$private/.htpasswd"
+          grep -q '^hope-admin:' "$private/.htpasswd"
+          echo 'Owner credential installed without reading or exporting its contents'
+          REMOTE
+          check_route www.rakudadou.jp
+          check_route rakudadou.sakura.ne.jp
+          echo 'HTTPS protection and private credential storage verified'
