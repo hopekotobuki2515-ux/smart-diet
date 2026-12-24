@@ -1,0 +1,80 @@
+name: HOPE 166 keyword alignment
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-blog-166-keyword-20261224.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hope-blog-production-host
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Align HOPE 166 title and metadata with keyword research'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Update title, search description and one heading only
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() { ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          cat > plan.json <<'PLAN'
+          {"oldTitle":"粉末プロテインとドリンク、どちらが効果的？筋肉づくり・飲みやすさ・選び方を比較","oldDesc":"粉末とそのまま飲めるプロテインドリンク、筋肉づくりの効果に違いはある？たんぱく質量や成分、口当たり、手軽さ、費用を比べ、目的に合う選び方を解説します。","title":"プロテインドリンクのおすすめ2選｜粉末とどっちが効果的？","desc":"プロテインドリンクと粉末はどっちが筋肉づくりに効果的？たんぱく質量や成分、口当たり、手軽さ、費用を比較。ザバスとinPROTEINのおすすめ2商品を紹介し、自分に合う選び方を解説します。","keywords":"プロテイン ドリンク おすすめ,プロテイン ドリンク 効果,プロテイン 粉 ドリンク どっち,プロテイン ドリンク コスパ","oldHeading":"市販のプロテインドリンクを比較｜15g・20g","heading":"プロテインドリンクのおすすめ2選｜15g・20gを比較"}
+          PLAN
+          cat > patch.php <<'PHP'
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data root mismatch');
+          $p=json_decode($rawPlan,true,512,JSON_THROW_ON_ERROR);$lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $rows=loadj('articles.json');$before=$rows;$keys=[];
+           foreach($rows as $k=>$r)if((int)($r['id']??0)===166&&($r['status']??'')==='public')$keys[]=$k;
+           if(count($keys)!==1)throw new RuntimeException('Target missing');
+           $k=$keys[0];$old=$rows[$k];
+           if($old['title']!==$p['oldTitle']||$old['description']!==$p['oldDesc']||substr_count($old['body'],'<h2>'.$p['oldHeading'].'</h2>')!==1)throw new RuntimeException('Concurrent edit; refusing to overwrite');
+           $rows[$k]['title']=$p['title'];
+           $rows[$k]['description']=$p['desc'];$rows[$k]['meta_description']=$p['desc'];$rows[$k]['keywords']=$p['keywords'];
+           $rows[$k]['body']=str_replace('<h2>'.$p['oldHeading'].'</h2>','<h2>'.$p['heading'].'</h2>',$old['body']);
+           if(str_replace('<h2>'.$p['heading'].'</h2>','<h2>'.$p['oldHeading'].'</h2>',$rows[$k]['body'])!==$old['body'])throw new RuntimeException('Body changed elsewhere');
+           $db=DATA.'articles.json';$backup=tempnam(DATA,'before-hope-166-seo-');if(!$backup||!copy($db,$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',$db))throw new RuntimeException('Backup failed');
+           try{writej('articles.json',$rows);$check=loadj('articles.json');if($check!==$rows)throw new RuntimeException('Readback differs');$check[$k]=$old;if($check!==$before)throw new RuntimeException('Unrelated article change');}catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           echo "PASS article 166 only; title, description, keywords, one heading updated\n";
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          PHP
+          { printf '%s\n' '<?php' '$rawPlan = <<<'"'PLAN_JSON'"; cat plan.json; printf '%s\n' 'PLAN_JSON;'; cat patch.php; } | connect php
+          cat > verify.py <<'PY'
+          from urllib.request import Request,urlopen
+          from html.parser import HTMLParser
+          import json,time
+          p=json.load(open('plan.json'))
+          class Meta(HTMLParser):
+           def __init__(self):super().__init__();self.meta={}
+           def handle_starttag(self,tag,attrs):
+            a=dict(attrs)
+            if tag=='meta' and a.get('name') and a.get('content'):self.meta[a['name']]=a['content']
+          for attempt in range(3):
+           try:
+            with urlopen(Request('https://www.rakudadou.jp/hope-blog/blog-entry-166.html?seo='+str(time.time_ns()),headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=30) as r:
+             assert r.status==200;s=r.read().decode('utf-8')
+            m=Meta();m.feed(s)
+            assert p['title'] in s and p['heading'] in s
+            assert m.meta.get('description')==p['desc'],m.meta.get('description')
+            assert 'https://link.amazon/B0hnxelaD' in s and 'milk11%252Fmeiji-033' in s and 'kenkouya-webshop%252F031634p12' in s
+            print('PASS public page title, meta description, recommendation heading and all original affiliate links',flush=True)
+            break
+           except Exception:
+            if attempt==2:raise
+            time.sleep(3)
+          PY
+          python3 verify.py
