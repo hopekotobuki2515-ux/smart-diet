@@ -1,0 +1,92 @@
+name: Repair protected HOPE ledger auth
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-booking-admin-auth-repair-20261224.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.event.head_commit.message == 'Repair protected HOPE ledger authentication routing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Diagnose Apache protection and validate private page
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          base=https://www.rakudadou.jp/hope-booking-admin
+          echo "Initial external HTTPS status $(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$base/")"
+          echo "Initial external HTTP status $(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' 'http://www.rakudadou.jp/hope-booking-admin/')"
+          connect "sh -s" <<'REMOTE'
+          set -eu
+          umask 077
+          p=/home/rakudadou/hope-booking-admin-private
+          w=/home/rakudadou/www/hope-booking-admin
+          test -f "$p/ledger.sqlite" && test -f "$w/index.php"
+          php -r '$d=new PDO("sqlite:".$argv[1]);foreach(["bookings","members","customers"] as $t)if((int)$d->query("SELECT count(*) FROM ".$t)->fetchColumn()!==0)exit(1);echo "empty verified\n";' "$p/ledger.sqlite"
+          cp "$w/.htaccess" "$p/htaccess-first"
+          cat > "$w/.htaccess.next" <<'ACCESS'
+          Options -Indexes
+          DirectoryIndex index.php
+          AuthType Basic
+          AuthName "HOPE booking admin"
+          AuthUserFile /home/rakudadou/hope-booking-admin-private/.htpasswd
+          Require valid-user
+          <FilesMatch "^\.">
+            Require all denied
+          </FilesMatch>
+          ACCESS
+          chmod 644 "$w/.htaccess.next"
+          mv "$w/.htaccess.next" "$w/.htaccess"
+          REMOTE
+          echo "Standard Apache auth HTTPS $(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$base/")"
+          secret=$(openssl rand -hex 32)
+          rotate(){ connect "sh -s" <<'ROTATE'
+          set -eu
+          umask 077
+          p=/home/rakudadou/hope-booking-admin-private
+          php -r 'echo "owner:".password_hash(bin2hex(random_bytes(32)),PASSWORD_BCRYPT).PHP_EOL;' > "$p/.htpasswd.new"
+          chmod 600 "$p/.htpasswd.new"
+          mv "$p/.htpasswd.new" "$p/.htpasswd"
+          ROTATE
+          }
+          trap rotate EXIT
+          printf '%s' "$secret" | connect 'php -r '\''$p="/home/rakudadou/hope-booking-admin-private/.htpasswd";file_put_contents($p.".new","owner:".password_hash(stream_get_contents(STDIN),PASSWORD_BCRYPT).PHP_EOL);chmod($p.".new",0600);rename($p.".new",$p);'\'''
+          authcurl(){ printf 'user = "owner:%s"\n' "$secret" | curl -sS --config - --max-time 20 "$@"; }
+          code=$(authcurl -c cookie -o page -w '%{http_code}' "$base/")
+          echo "Authenticated external status $code"
+          if [ "$code" != 200 ]; then
+            if grep -q 'HTTPSの公式URL' page; then echo 'PHP rejects HTTPS environment'; elif grep -q '店主専用のアクセス認証' page; then echo 'PHP missing verified REMOTE_USER'; elif grep -q '台帳の準備中' page; then echo 'PHP database path unavailable'; else echo 'Apache auth or server route rejects credentials'; fi
+            exit 1
+          fi
+          grep -q '予約スケジュール' page
+          echo "Authenticated HTML verified"
+          code=$(authcurl -b cookie -o read -w '%{http_code}' "$base/index.php?api=%2Fapi%2Fbookings&from=2026-12-01&to=2026-12-31")
+          test "$code" = 200
+          php -r '$x=json_decode(file_get_contents("read"),true);foreach(["bookings","members","customers","usage"] as $k)if(!isset($x[$k])||count($x[$k])!==0)exit(1);echo "Authenticated API empty verified\n";'
+          code=$(authcurl -b cookie -X POST -H 'Content-Type: application/json' -H 'Origin: https://www.rakudadou.jp' --data '{}' -o /dev/null -w '%{http_code}' "$base/index.php?api=%2Fapi%2Fmembers")
+          test "$code" = 403
+          echo "CSRF rejection verified"
+          for suffix in '/' '/index.php?api=%2Fapi%2Fbookings&from=2026-12-01&to=2026-12-31' '/.htpasswd' '/ledger.sqlite' '/core.php'; do
+            code=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$base$suffix")
+            case "$code" in 401|403|404) ;; *) exit 1;; esac
+            echo "Unauthenticated protected $code"
+          done
+          rotate
+          trap - EXIT
+          unset secret
+          echo 'Temporary credentials retired'
