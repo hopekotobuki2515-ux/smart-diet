@@ -1,0 +1,52 @@
+name: HOPE booking notification preflight
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-reserve-notice-preflight-20261224.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  form:
+    if: github.event.head_commit.message == 'Verify HOPE booking notification delivery before change'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Inspect exact forms and test generic notice only
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'test -f /home/rakudadou/www/hope-mobile/trial-request.php && test -f /home/rakudadou/www/hope-mobile/member-request.php'
+          for kind in trial member; do connect "cat /home/rakudadou/www/hope-mobile/$kind-request.php" > "$kind.php"; done
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          for name in ('trial','member'):
+           s=Path(name+'.php').read_bytes()
+           assert b"const MAILBOX = 'reserve@rakudadou.jp';" in s
+           assert s.count(b'$ok=@mail(MAILBOX,$subject,chunk_split(base64_encode($msg)),$headers,\'-f\'.MAILBOX);')==1
+           assert s.count(b'if($ok){')==1 and b'HOPE WEB' not in s
+           print(name.upper()+'_SHA='+hashlib.sha256(s).hexdigest())
+          PY
+          cat > test.php <<'PHP'
+          <?php
+          $from='reserve@rakudadou.jp';$to='hopekotobuki2515@gmail.com';
+          $subject='=?UTF-8?B?'.base64_encode('【HOPE WEB受付通知】通知設定確認テスト').'?=';
+          $message='通知機能の接続確認テストです。実際の予約はありません。返信・予約台帳への記入は不要です。';
+          $headers="From: HOPE <{$from}>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64";
+          if(!mail($to,$subject,chunk_split(base64_encode($message)),$headers,'-f'.$from))throw new RuntimeException('Test mail could not be queued');
+          echo "PASS test notice queued (not a reservation)\n";
+          PHP
+          connect 'php -d display_errors=stderr' < test.php
