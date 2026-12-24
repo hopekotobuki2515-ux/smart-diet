@@ -1,0 +1,97 @@
+name: HOPE booking arrival notices
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-reserve-notice-20261224.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  form:
+    if: github.event.head_commit.message == 'Enable private HOPE web booking arrival notifications'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Add notification after successful booking mail without transferring customer data
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          for kind in trial member; do connect "cat /home/rakudadou/www/hope-mobile/$kind-request.php" > "$kind.php"; done
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          expected={'trial':'660c8d2b0606ce7617cd9d7fba353c26a763bdf4a585a4a9be076581e62f340f','member':'1a29ef8490020c11c2c8fe6aa485e0dac568081a08b3a9bb84664a840f36db40'}
+          for name,sha in expected.items():
+           p=Path(name+'.php');original=p.read_bytes();assert hashlib.sha256(original).hexdigest()==sha,'Form changed since preflight'
+           s=original.decode('utf-8')
+           marker='if($ok){'
+           assert s.count(marker)==1 and '【HOPE WEB受付通知】' not in s
+           category="'体験予約'" if name=='trial' else "'会員受付・'.$kinds[$kind]"
+           patch='''if($ok){
+                              // Send a separate, privacy-minimised notice only after the original reservation mail is accepted.
+                              try {
+                                $noticeCategory=__CATEGORY__;
+                                $noticeSubject='=?UTF-8?B?'.base64_encode('【HOPE WEB受付通知】'.$noticeCategory.' が届きました').'?=';
+                                $noticeText="HOPEのWeb受付に新着がありました。予約専用メール（reserve@rakudadou.jp）を確認し、台帳と照合してから返信してください。受付は未確定です。";
+                                $noticeHeaders="From: HOPE <".MAILBOX.">\\r\\nMIME-Version: 1.0\\r\\nContent-Type: text/plain; charset=UTF-8\\r\\nContent-Transfer-Encoding: base64";
+                                if(!@mail('hopekotobuki2515@gmail.com',$noticeSubject,chunk_split(base64_encode($noticeText)),$noticeHeaders,'-f'.MAILBOX))error_log('HOPE booking arrival notice mail queue failed');
+                              } catch (Throwable $noticeError) { error_log('HOPE booking arrival notice failed'); }
+          '''.replace('__CATEGORY__',category)
+           revised=s.replace(marker,patch,1);assert revised.replace(patch,marker,1)==s
+           assert revised.count("'hopekotobuki2515@gmail.com'")==1
+           Path(name+'-revised.php').write_text(revised,encoding='utf-8')
+           Path(name+'-old.sha').write_text(sha+'\n')
+           Path(name+'-new.sha').write_text(hashlib.sha256(Path(name+'-revised.php').read_bytes()).hexdigest()+'\n')
+          PY
+          python3 build.py
+          php -l trial-revised.php; php -l member-revised.php
+          stage=$(connect 'mktemp -d /home/rakudadou/hope-trial-request-private/notice-deploy.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-trial-request-private/notice-deploy\.[A-Za-z0-9]+$ ]]
+          tar -cf - trial-revised.php trial-old.sha trial-new.sha member-revised.php member-old.sha member-new.sha | connect "tar -xf - -C '$stage'"
+          connect "STAGE='$stage' sh -s" <<'DEPLOY'
+          set -eu
+          cd /home/rakudadou/www/hope-mobile
+          for kind in trial member; do
+           test -f "$kind-request.php" && test ! -L "$kind-request.php"
+           test "$(sha256 -q "$kind-request.php")" = "$(cat "$STAGE/$kind-old.sha")"
+           test "$(sha256 -q "$STAGE/$kind-revised.php")" = "$(cat "$STAGE/$kind-new.sha")"
+           php -l "$STAGE/$kind-revised.php"
+           cp -p "$kind-request.php" "$STAGE/$kind.backup"
+           chmod 644 "$STAGE/$kind-revised.php"
+          done
+          rollback(){ for kind in trial member; do if test "$(sha256 -q "$kind-request.php")" = "$(cat "$STAGE/$kind-new.sha")"; then cp -p "$STAGE/$kind.backup" "$STAGE/$kind.restore"; mv -f "$STAGE/$kind.restore" "$kind-request.php"; fi; done; }
+          trap 'rollback' EXIT
+          for kind in trial member; do mv -f "$STAGE/$kind-revised.php" "$kind-request.php"; test "$(sha256 -q "$kind-request.php")" = "$(cat "$STAGE/$kind-new.sha")"; done
+          trap - EXIT
+          echo 'PASS both forms changed only after successful mail; backups retained'
+          DEPLOY
+          python3 - <<'PY'
+          from urllib.request import Request,urlopen
+          for form in ('trial','member'):
+           with urlopen(Request('https://www.rakudadou.jp/hope-mobile/'+form+'-request.php',headers={'User-Agent':'Mozilla/5.0'}),timeout=30) as r:
+            assert r.status==200; html=r.read().decode()
+            assert '<form' in html and 'name="csrf"' in html and 'hopekotobuki2515@gmail.com' not in html
+          print('PASS both live forms available and notification recipient not exposed')
+          PY
+          cat > test.php <<'PHP'
+          <?php
+          $from='reserve@rakudadou.jp';$to='hopekotobuki2515@gmail.com';
+          $subject='=?UTF-8?B?'.base64_encode('【HOPE WEB受付通知】設定完了テスト').'?=';
+          $message='予約通知の動作確認用です。実際の予約はありません。返信や予約台帳への記入は不要です。';
+          $headers="From: HOPE <{$from}>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64";
+          if(!mail($to,$subject,chunk_split(base64_encode($message)),$headers,'-f'.$from))throw new RuntimeException('Test mail could not be queued');
+          echo "PASS test notification accepted for delivery\n";
+          PHP
+          connect 'php -d display_errors=stderr' < test.php
