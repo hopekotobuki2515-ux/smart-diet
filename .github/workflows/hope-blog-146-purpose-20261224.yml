@@ -10,6 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
+    if: github.event.head_commit.message == 'Publish verified HOPE article 146 purpose correction'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -28,16 +29,70 @@ jobs:
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() { ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
-          cat > inspect.php <<'PHP'
-          <?php
+          cat > plan.json <<'PLAN'
+          {"title":"プロテインは用途で選ぶ｜増量・減量・たんぱく質補給の違い","description":"プロテインは原料と用途を分けて選びましょう。増量・減量中・食事の不足補給の違いを実際の成分表示で比較し、粉っぽさ、価格、体質などのデメリットも解説。食事で足りる場合は購入不要です。","body":"<style>@scope (.kentai13){h2{font-size:clamp(21px,3.5vw,26px);line-height:1.5;border-bottom:2px solid #f39a32;padding-bottom:8px;margin:36px 0 16px}p{margin:0 0 17px}a{color:#874617;text-underline-offset:3px}nav a,.card{display:block;margin:10px 0;padding:12px 16px;border:1px solid #e7ded2;border-radius:10px;background:#fffaf4;text-decoration:none}.card strong{display:block}.card span{display:block;color:#514c44;font-size:15px}.cta{padding:20px;background:#fff6e9;border-radius:12px;margin:25px 0}.button{display:block;background:#ae530e;color:white;text-align:center;padding:13px 12px;border-radius:8px;font-weight:700;text-decoration:none}.disclosure,.sources,.small{font-size:14px;color:#635d57}.sources{padding-top:12px;border-top:1px solid #ddd}.sources a{overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;margin:16px 0;font-size:15px}td,th{border:1px solid #ddd;padding:8px;text-align:left}th{background:#fff4e6}article+article{margin-top:72px;padding-top:30px;border-top:3px solid #ddd}article{scroll-margin-top:20px}@media(max-width:480px){main{padding:18px 16px 36px}body{font-size:16px}td,th{padding:6px}}.article-visual{margin:0 auto 20px;max-width:640px}.article-visual img{display:block;width:100%;height:auto;border-radius:12px}.article-visual.hero{max-width:640px;margin:8px auto 24px}.article-visual.hero img{width:100%;height:auto}.article-visual figcaption{font-size:12px;color:#756b60;text-align:center;line-height:1.5;margin-top:5px}.card.with-thumb{display:flex;align-items:center;gap:14px}.card.with-thumb img{width:138px;height:auto;aspect-ratio:640 / 426;flex:0 0 138px;object-fit:contain;border-radius:7px}.card.with-thumb .card-copy{min-width:0;flex:1}.card.with-thumb .card-copy strong{display:block}.card.with-thumb .card-copy span{display:block}@media(max-width:480px){.card.with-thumb{gap:10px;padding:10px}.card.with-thumb img{width:114px;height:auto;aspect-ratio:640 / 426;flex-basis:114px}}}.kentai13 a.button[href=\"https://link.amazon/B0aGQZf0d\"]{color:#fff!important;font-size:16px!important;font-weight:700!important;text-decoration:none!important;line-height:1.5!important;text-wrap:balance}</style><div class=\"kentai13\"><figure class=\"article-visual hero\"><img alt=\"パソコンを見ながら考える男性\" decoding=\"async\" src=\"/hope-blog/assets/hope-blog-images/kentai13-1658d78f/df160cd883d1276f7a.webp\" width=\"640\" height=\"426\"><figcaption>イメージ画像</figcaption></figure><p class=\"disclosure\">※この記事にはアフィリエイト広告が含まれています。</p><p>プロテインを選ぶとき、「ホエイだから筋肉用」「減量用と書いてあるから痩せる」と考えていませんか。大切なのは、原料の名前ではなく、食事で何を補いたいかです。増量・減量・日常の不足補給という目的から、商品の選び方と注意点を整理します。</p>\n<h2>プロテインは「原料」と「用途」を分けて考える</h2><figure class=\"article-visual\"><img alt=\"ホエイ：乳由来の原料／ゲイナー：増量向けの用途\" decoding=\"async\" loading=\"lazy\" src=\"/hope-blog/assets/hope-blog-images/kentai13-1658d78f/2bb79ee864f918f7e0.webp\" width=\"640\" height=\"330\"></figure><p>ホエイ（乳清たんぱく）、カゼイン、大豆などは原料の種類。ウェイトゲイナーは増量のためにエネルギーも補給する用途の名前です。ウェイトゲイナーにもホエイが入る場合があります。商品を選ぶときは、まず何を補いたいのかを決めましょう。</p>\n<h2>増量したい人：たんぱく質だけでなくエネルギーも</h2><figure class=\"article-visual\"><img alt=\"食事の量を確認 → 不足分を把握 → エネルギー補給を検討\" decoding=\"async\" loading=\"lazy\" src=\"/hope-blog/assets/hope-blog-images/kentai13-1658d78f/6c6398fcac82af50e4.webp\" width=\"640\" height=\"330\"></figure><p>筋肉を増やしたいからといって、粉末を多く飲めばよいわけではありません。筋力トレーニング、十分な食事、休養が基本です。食事の量が不足し、たんぱく質だけでなくエネルギーも補う必要がある場合に、炭水化物を多く含む増量用製品が候補になります。必要以上にエネルギーを摂ると、体脂肪も増えやすくなります。</p>\n<p>まず主食や栄養のある間食の量を調整し、食べ物で補いにくい場合に補助食品を検討します。エネルギーが足りないのか、たんぱく質が足りないのかを区別するのが先です。</p><h2>減量中の人：食事の中のたんぱく質を確保する</h2><p>体重を落とす目的なら、食事と活動によるエネルギーのバランスを見直します。プロテイン自体が脂肪を燃やすわけではありません。減量中に筋肉を維持したい場合は、適切な筋力トレーニングと、食事を含む十分なたんぱく質が重要です。たんぱく質が不足するなら、炭水化物やエネルギー量が比較的少ない製品を検討できますが、普段の食事に無条件で追加すれば摂取エネルギーも増えます。</p>\n<h2>日常の不足を補いたい人：まず普段の食事を振り返る</h2><figure class=\"article-visual\"><img alt=\"食事の主菜を確認 → たんぱく質量を把握 → 食品を比較\" decoding=\"async\" loading=\"lazy\" src=\"/hope-blog/assets/hope-blog-images/kentai13-1658d78f/40418ca7dc81c421ef.webp\" width=\"640\" height=\"330\"></figure><p>魚・肉・卵・豆腐・乳製品などを普段から食べ、必要量を満たせているなら、プロテインサプリメントを無理に購入する必要はありません。忙しくて食べられない時や食事のたんぱく質が足りない時に、不足分を補う食品として活用する方法があります。ただし一般的な粉末プロテインは食物繊維や他の栄養素などが食事と同等とは限らず、毎食の代わりにはなりません。</p>\n<h2>栄養成分の違いを実際の商品で確認</h2><figure class=\"article-visual\"><img alt=\"粉末の量／エネルギー／たんぱく質・糖質\" decoding=\"async\" loading=\"lazy\" src=\"/hope-blog/assets/hope-blog-images/kentai13-1658d78f/f38b3abc91cb429d99.webp\" width=\"640\" height=\"330\"></figure><p>同じホエイを含んでいても配合量は大きく違います。メーカーの公式栄養成分表示を用いて、実際の二商品を比べてみます。</p>\n<div style=\"overflow-x:auto;max-width:100%\"><table style=\"font-size:14px;table-layout:fixed;overflow-wrap:anywhere\"><thead><tr><th>粉末の栄養</th><th>Kentai ウェイトゲイン アドバンス<br>ストロベリー<br>30g</th><th>ザバス ホエイ100<br>リッチショコラ<br>28g</th><th>ザバス<br>30g換算</th></tr></thead><tbody><tr><th>エネルギー</th><td>117kcal</td><td>108kcal</td><td>約116kcal</td></tr><tr><th>たんぱく質</th><td>4.9g</td><td>19.5g</td><td>約20.9g</td></tr><tr><th>炭水化物</th><td>23.1g</td><td>3.7g</td><td>約4.0g</td></tr><tr><th>脂質</th><td>0.5g</td><td>2.0g</td><td>約2.1g</td></tr></tbody></table></div><p class=\"small\">出典：Kentai公式と明治公式。30g換算はメーカー表示値から計算。製品ごとに違いがあるため、購入時は現品の表示をご確認ください。</p><p>同じ重さで比べると、粉末自体のエネルギーは近くても、炭水化物やたんぱく質の量に大きな違いがあります。どちらが良い悪いではなく、補いたい成分に合うかどうかが重要です。</p><aside class=\"cta\"><p><strong>商品を比べてから決めたい方へ</strong></p><p>増量用とたんぱく質補給用の違いを公式の成分表示で確認できます。</p><a class=\"card\" href=\"https://kentai.co.jp/product/weight_mrp/wg_advance.html\" rel=\"noopener\" target=\"_blank\">Kentai 公式成分表示・購入案内 →</a><a class=\"card\" href=\"https://www.meiji.co.jp/products/sports/4902777305622.html\" rel=\"noopener\" target=\"_blank\">ザバス 公式成分表示・購入案内 →</a><a class=\"button\" href=\"https://link.amazon/B0aGQZf0d\" rel=\"sponsored nofollow noopener\" target=\"_blank\">Amazonで掲載商品の栄養成分を見る</a><p class=\"small\">Amazonの購入画面でも風味・容量・成分をお確かめください。</p></aside><h2>水や牛乳などに溶かした後の栄養にも注意</h2><figure class=\"article-visual\"><img alt=\"粉末の栄養／溶かす飲み物の栄養／合計の栄養\" decoding=\"async\" loading=\"lazy\" src=\"/hope-blog/assets/hope-blog-images/kentai13-1658d78f/fe48c923eace99e99c.webp\" width=\"640\" height=\"330\"></figure><p>上の表は粉末のみの比較です。牛乳などに溶かせば、その飲み物のエネルギーやたんぱく質なども加わります。減量中も増量中も、飲み物を含めた一日の食事全体で考えましょう。水に変えても粉末自体に乳成分が含まれている場合は乳アレルギーへの対策にはなりません。</p>\n<h2>プロテインサプリメントのデメリット</h2><p>製品によって価格・甘味・香り・粉っぽさ・口に残る感じ・ダマのできやすさが異なります。飲めないほど苦手なら続ける必要はありません。牛乳由来の製品では乳糖不耐によってお腹の張りや下痢が起こる人もいます。乳成分や大豆などのアレルギーは別の問題なので、原材料表示を確認してください。腎疾患などでたんぱく質制限を指示されている方は医師などへ相談しましょう。</p>\n<h2>複数のプロテインを併用すればよい？</h2><figure class=\"article-visual\"><img alt=\"普段の食事／一方の製品／重複を確認\" decoding=\"async\" loading=\"lazy\" src=\"/hope-blog/assets/hope-blog-images/kentai13-1658d78f/e3a2f3540ed6e1b383.webp\" width=\"640\" height=\"330\"></figure><p>必要量を満たせるなら、複数の製品を買う必要はありません。重複して摂る場合はカロリーや栄養の合計、ビタミン・ミネラルの重複、価格も確認します。不足分以上を摂れば自動的に効果が大きくなるわけではありません。</p>\n<h2>価格の見方：一回当たりの費用と中身</h2><figure class=\"article-visual\"><img alt=\"袋の価格／内容量／一回あたりの費用\" decoding=\"async\" loading=\"lazy\" src=\"/hope-blog/assets/hope-blog-images/kentai13-1658d78f/2b16ccc3e8e4477854.webp\" width=\"640\" height=\"330\"></figure><p>1kgの商品を一回30g使用するなら約33回分です。販売価格×一回の粉末量÷内容量で一回当たりの粉末費用を計算できます。たんぱく質補給が目的なら一回の費用÷たんぱく質量×10で、たんぱく質10g当たりの費用も比較できます。牛乳などの費用も考えましょう。</p>\n<h2>購入前のチェックポイント</h2><figure class=\"article-visual\"><img alt=\"原料の種類／一回の成分量／利用目的\" decoding=\"async\" loading=\"lazy\" src=\"/hope-blog/assets/hope-blog-images/kentai13-1658d78f/1539e6881afa2ac5ac.webp\" width=\"640\" height=\"330\"></figure><p>①食事の中で何が不足しているか。②1食量とたんぱく質量、炭水化物、脂質、エネルギー。③1食あたりの価格だけでなく、たんぱく質10g当たりの費用。④味、溶けやすさ、量、体質。⑤無理なく続けられるか。少量の製品から試すのも一つの方法です。増量用・減量中・不足補給は優劣ではなく、目的と食生活に合わせて選ぶことが大切です。</p>\n<h2>まとめ：飲むことより何を補うか</h2><figure class=\"article-visual\"><img alt=\"目的を決める → 表示を比較 → 必要なものを選ぶ\" decoding=\"async\" loading=\"lazy\" src=\"/hope-blog/assets/hope-blog-images/kentai13-1658d78f/b7dd24fd0e60f8f6a5.webp\" width=\"640\" height=\"330\"></figure><p>筋力トレーニングと組み合わせたたんぱく質補給は、健康な成人の筋肉量や筋力の増加を補助することが示されています。一方で、食事を含む総たんぱく質量が十分なほど、さらに補給した場合の効果は限られます（Mortonら、2018）。サプリメントは補助食品です。食事、運動、休養を土台に考え、必要がないなら買わないという判断も正解です。</p>\n<p class=\"disclosure\">Amazonのアソシエイトとして、暮らしのいいもの案内所は適格販売により収入を得ています。</p><section class=\"sources\"><h2>参考資料</h2><p><a href=\"https://www.meiji.co.jp/products/sports/4902777305622.html\" rel=\"noopener\" target=\"_blank\">明治公式：ザバス ホエイプロテイン100 リッチショコラ味</a></p><p><a href=\"https://pmc.ncbi.nlm.nih.gov/articles/PMC5867436/\" rel=\"noopener\" target=\"_blank\">Mortonら：筋力トレーニングとたんぱく質補給のメタ解析（2018年）</a></p><p><a href=\"https://www.niddk.nih.gov/health-information/digestive-diseases/lactose-intolerance/symptoms-causes\" rel=\"noopener\" target=\"_blank\">米国NIDDK：乳糖不耐症の症状と原因</a></p><p><a href=\"https://kentai.co.jp/product/weight_mrp/wg_advance.html\" rel=\"noopener\" target=\"_blank\">Kentai公式：ウェイトゲインアドバンス</a></p><p><a href=\"https://kentaishop.jp/shopdetail/002011000005/\" rel=\"noopener\" target=\"_blank\">Kentai公式ショップ：ストロベリー風味1kg（原材料・成分）</a></p><p><a href=\"https://pubmed.ncbi.nlm.nih.gov/28642676/\" rel=\"noopener\" target=\"_blank\">ISSN：Protein and exercise（2017年）</a></p><p><a href=\"https://www.caa.go.jp/policies/policy/food_labeling/food_sanitation/allergy/\" rel=\"noopener\" target=\"_blank\">消費者庁：食物アレルギー表示に関する情報</a></p></section><section><h2>関連記事</h2><a class=\"card with-thumb\" href=\"/hope-blog/blog-entry-147.html\"><img alt=\"\" decoding=\"async\" loading=\"lazy\" src=\"/hope-blog/assets/hope-blog-images/kentai13-1658d78f/991b515ab96e14ea81.webp\" width=\"640\" height=\"426\"><div class=\"card-copy\"><strong>ウエイトゲイナーとは？特徴とメリット・デメリット</strong><span>増量用食品の特徴、長所と短所、通常の間食との違いを解説します。 詳しく読む →</span></div></a><a class=\"card with-thumb\" href=\"/hope-blog/blog-entry-143.html\"><img alt=\"\" decoding=\"async\" loading=\"lazy\" src=\"/hope-blog/assets/hope-blog-images/kentai13-1658d78f/064624e79178bcfe9d.webp\" width=\"640\" height=\"330\"><div class=\"card-copy\"><strong>Kentai ウェイトゲイン アドバンスの栄養成分を徹底解説</strong><span>公式の成分表示と原材料をもとに対象商品を解説します。 詳しく読む →</span></div></a><a class=\"card\" href=\"/hope-blog/blog-entry-152.html\">特集の記事一覧へ戻る</a></section></div>","hash":"670202ac6af1d9e524c905f955d475c3e6fb921e9e70b4bd84e0b7e4bdde469e"}
+          PLAN
+          cat > patch.php <<'PHP'
           $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
           require '/home/rakudadou/www/hope-blog/common.php';
-          if (realpath(DATA)!=='/home/rakudadou/hope-blog-private/data') throw new RuntimeException('Data root mismatch');
-          $found=[];
-          foreach(loadj('articles.json') as $r) if((int)($r['id']??0)===146 && ($r['status']??'')==='public') $found[]=$r;
-          if(count($found)!==1)throw new RuntimeException('article not unique');
-          $r=$found[0]; echo 'FIELDS='.implode(',',array_keys($r)).PHP_EOL;
-          echo 'HASH='.hash('sha256',json_encode($r,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)).PHP_EOL;
-          foreach(['title','body','description','meta_description','image','eyecatch','keywords'] as $key) if(isset($r[$key])) echo $key.'='.json_encode($r[$key],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR).PHP_EOL;
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data root mismatch');
+          $p=json_decode($rawPlan,true,512,JSON_THROW_ON_ERROR);
+          $hash=fn($o)=>hash('sha256',json_encode($o,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $rows=loadj('articles.json');$before=$rows;$keys=[];
+           foreach($rows as $k=>$r)if((int)($r['id']??0)===146 && ($r['status']??'')==='public')$keys[]=$k;
+           if(count($keys)!==1)throw new RuntimeException('Target missing or not unique');
+           $k=$keys[0];$old=$rows[$k];
+           if($rollbackName!==''){
+            if(!preg_match('/^before-hope-146-[A-Za-z0-9]+$/D',$rollbackName))throw new RuntimeException('Invalid backup');
+            $backup=array_column(json_decode(file_get_contents(DATA.$rollbackName),true,512,JSON_THROW_ON_ERROR),null,'id');
+            if(!isset($backup[146])||$hash($backup[146])!==$p['hash']||$rows[$k]['title']!==$p['title']||$rows[$k]['body']!==$p['body'])throw new RuntimeException('Concurrent edit');
+            $rows[$k]=$backup[146];
+            writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new RuntimeException('Restore failed');echo "PASS restored article 146 only\n";exit;
+           }
+           if($hash($old)!==$p['hash']||$old['title']!=='ウエイトゲイナーとホエイプロテインの違い')throw new RuntimeException('Changed since preflight');
+           foreach(['title','body','description'] as $field)$rows[$k][$field]=$p[$field];
+           foreach(['titlelist_description','excerpt'] as $field)if(isset($old[$field])&&is_string($old[$field])&&trim($old[$field])!=='')$rows[$k][$field]=$p['description'];
+           if(substr_count($rows[$k]['body'],'<figure class="article-visual')!==10||substr_count($rows[$k]['body'],'https://link.amazon/B0aGQZf0d')!==2)throw new RuntimeException('Images or original affiliate link changed');
+           $backup=tempnam(DATA,'before-hope-146-');if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new RuntimeException('Backup failed');
+           try{
+            writej('articles.json',$rows);$check=loadj('articles.json');if($check!==$rows)throw new RuntimeException('Readback differs');
+            $check[$k]=$old;if($check!==$before)throw new RuntimeException('Unexpected other change');
+           }catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           echo 'ARTICLE146_BACKUP='.basename($backup).PHP_EOL;echo "PASS article 146 only; title, description, purpose, disadvantages and figures updated\n";
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
           PHP
-          connect php < inspect.php
+          run_patch(){
+           { printf '%s\n' '<?php' '$rawPlan = <<<'"'PLAN_JSON'"; cat plan.json; printf '%s\n' 'PLAN_JSON;'; printf "\$rollbackName='%s';\n" "$1"; cat patch.php; } | connect php
+          }
+          cat > verify.py <<'PY'
+          from urllib.request import Request,urlopen
+          from html.parser import HTMLParser
+          import sys,time,re
+          url='https://www.rakudadou.jp/hope-blog/blog-entry-146.html'
+          for attempt in range(3):
+           try:
+            with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=30) as r:
+             assert r.status==200
+             s=r.read().decode('utf-8')
+            assert 'プロテインは用途で選ぶ｜増量・減量・たんぱく質補給の違い' in s
+            assert 'プロテインサプリメントのデメリット' in s and '約20.9g' in s and '粉っぽさ' in s
+            assert '<div class="blog_entry_text">' in s
+            body=s.split('<div class="blog_entry_text">',1)[1].split('<div class="blog_entry_more">',1)[0]
+            assert body.count('<figure class="article-visual')==10 and 'https://link.amazon/B0aGQZf0d' in body
+            assert '仮に粉末30g中にたんぱく質22g' not in body
+            for image in set(re.findall(r'src="(/hope-blog/assets/[^"]+)"',body)):
+             with urlopen(Request('https://www.rakudadou.jp'+image,headers={'User-Agent':'Mozilla/5.0'},method='HEAD'),timeout=15) as i: assert i.status==200
+            print('PASS public article, correct heading, evidence comparison, disadvantages, all original pictures and affiliate link',flush=True)
+            break
+           except Exception:
+            if attempt==2:raise
+            time.sleep(3)
+          PY
+          run_patch '' | tee result
+          if ! python3 verify.py; then
+           backup="$(sed -n 's/^ARTICLE146_BACKUP=//p' result)"
+           test -n "$backup"; run_patch "$backup"
+           exit 1
+          fi
