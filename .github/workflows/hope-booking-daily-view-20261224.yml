@@ -1,0 +1,153 @@
+name: HOPE booking daily view
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-booking-daily-view-20261224.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.event.head_commit.message == 'Add single day view to HOPE ledger'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Patch only the private ledger display
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/hope-booking-admin-private/page.html' > original.html
+          cat > day.css <<'CSS'
+          /* HOPE daily focus v4 */
+          #dailyBack{display:none}
+          @media screen and (min-width:761px){
+            body.daily-focus .toolbar,body.daily-focus .board,body.daily-focus .hnav{display:none!important}
+            body.daily-focus #mobile{display:block;max-width:1100px;margin:0 auto}
+            body.daily-focus #dailyBack{display:inline-flex;align-items:center;background:#8b2633;color:#fff;border-color:#8b2633}
+            body.daily-focus .mobilebuttons{flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:8px}
+            body.daily-focus .mobilebuttons #mDate{min-width:155px}
+            body.daily-focus .dayrows .mobiletitle{font-size:21px;color:#842735}
+            body.daily-focus .mrow{grid-template-columns:95px 1fr}
+            body.daily-focus .mtime{font-weight:800;font-size:16px;white-space:nowrap}
+            body.daily-focus .mbook{font-size:16px;padding:9px 12px}
+            body.daily-focus .free{font-size:15px}
+            body.daily-focus #daylist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(var(--daily-rows,11),minmax(48px,auto));grid-auto-flow:column}
+            body.daily-focus #daylist .mrow{border-right:1px solid #e2d9da}
+            .board button.dayLabel{cursor:pointer;color:#842735;text-decoration:underline;text-underline-offset:3px}
+          }
+          @media screen and (min-width:761px) and (max-width:980px){body.daily-focus #daylist{display:block}}
+          CSS
+          cat > day.js <<'JS'
+          /* HOPE daily focus v4 */
+          let dailyFocus=false,priorBoardScroll=0;
+          function showDaily(day){
+            if(!dailyFocus)priorBoardScroll=board.scrollLeft;
+            dailyFocus=true;selected=day;
+            document.body.classList.add('daily-focus');render();
+            document.querySelector('.titleline').scrollIntoView({block:'start'});
+          }
+          function backToDailyGrid(){
+            dailyFocus=false;document.body.classList.remove('daily-focus');render();
+            requestAnimationFrame(()=>{board.scrollLeft=priorBoardScroll;updateHScroll()});
+            document.querySelector('.titleline').scrollIntoView({block:'start'});
+          }
+          $('dailyBack').addEventListener('click',backToDailyGrid);
+          JS
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('original.html').read_text()
+          assert 'HOPE wide view v3' in p and 'HOPE daily focus v4' not in p
+          def replace(old,new):
+              global p
+              assert p.count(old)==1,old
+              p=p.replace(old,new)
+          replace('</style>',Path('day.css').read_text()+'\n</style>')
+          replace('<div class="mobilebuttons"><button id="mPrev">','<div class="mobilebuttons"><button id="dailyBack" type="button">← 予約一覧に戻る</button><button id="mPrev">')
+          replace("dayEl.onclick=()=>{selected=day;render();openEditor(day,660)};dayEl.setAttribute('aria-label',fmt(day)+' に予約登録')","dayEl.onclick=()=>showDaily(day);dayEl.setAttribute('aria-label',fmt(day)+' の予約状況を見る');dayEl.title='この日だけ表示'")
+          replace("$('daylist').append(row)}","$('daylist').append(row)}$('daylist').style.setProperty('--daily-rows',Math.max(1,Math.ceil($('daylist').children.length/2)));")
+          replace("let cancelled=bookings.filter(b=>b.status==='cancelled');","let cancelled=bookings.filter(b=>b.status==='cancelled'&&(!dailyFocus||b.day===selected));")
+          # Declare and register after the board is assigned, before first render at end of file.
+          marker="const board=$('board'), hScroll=$('hScroll');"
+          replace(marker,marker+'\n'+Path('day.js').read_text())
+          Path('updated.html').write_text(p)
+          scripts=re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',p,flags=re.S)
+          assert len(scripts)==1
+          Path('script.js').write_text(scripts[0])
+          PY
+          node --check script.js
+          npm install --no-save --no-audit --no-fund playwright-core >/dev/null
+          cat > check.cjs <<'TEST'
+          const {chromium}=require('playwright-core'),assert=require('node:assert/strict'),fs=require('node:fs');
+          (async()=>{
+          const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox']});
+          try{
+          const page=await browser.newPage({viewport:{width:1536,height:900}});
+          const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+          const plus=s=>{let d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10)};
+          const next=plus(day);
+          const b=(d,n,s,e)=>({id:n,day:d,customer:n,start_min:s,end_min:e,status:'active',category:'その他',note:'',member_id:null,used:0});
+          await page.route('https://ledger.test/**',r=>r.request().url().includes('api=')?r.fulfill({contentType:'application/json',body:JSON.stringify({bookings:[b(day,'TEST_DAY_ONLY',660,720),b(next,'TEST_NEXT_DAY',780,840)],members:[],customers:[],usage:[]})}):r.fulfill({contentType:'text/html',body:fs.readFileSync('updated.html','utf8')}));
+          await page.goto('https://ledger.test/');
+          await page.waitForFunction(()=>document.getElementById('syncText').textContent.includes('同期完了'));
+          await page.locator('.gridrow button.dayLabel.today').click();
+          await page.locator('#dailyBack').waitFor({state:'visible'});
+          assert.equal(await page.locator('#board').isVisible(),false);
+          assert.equal(await page.locator('#editor').evaluate(e=>e.open),false);
+          assert.ok((await page.locator('#daylist').innerText()).includes('TEST_DAY_ONLY'));
+          assert.ok(!(await page.locator('#daylist').innerText()).includes('TEST_NEXT_DAY'));
+          await page.locator('#mNext').click();
+          await page.waitForFunction(()=>document.getElementById('daylist').textContent.includes('TEST_NEXT_DAY'));
+          assert.ok(!(await page.locator('#daylist').innerText()).includes('TEST_DAY_ONLY'));
+          await page.locator('#daylist button.free').first().click();
+          assert.equal(await page.locator('#editor').evaluate(e=>e.open),true);
+          assert.equal(await page.locator('#day').inputValue(),next);
+          await page.locator('#close').click();
+          await page.locator('#dailyBack').click();
+          await page.locator('#board').waitFor({state:'visible'});
+          assert.equal(await page.locator('#mobile').isVisible(),false);
+          await page.setViewportSize({width:390,height:844});
+          await page.locator('#mobile').waitFor({state:'visible'});
+          assert.equal(await page.locator('#dailyBack').isVisible(),false);
+          assert.equal(await page.locator('#board').isVisible(),false);
+          console.log('Chromium: day filtering, navigation, booking editor, return and phone view verified');
+          }finally{await browser.close()}
+          })().catch(e=>{console.error(e.message);process.exit(1)})
+          TEST
+          node check.cjs
+          before=$(sha256sum original.html | cut -d' ' -f1)
+          after=$(sha256sum updated.html | cut -d' ' -f1)
+          stage=$(connect 'mktemp /home/rakudadou/hope-booking-admin-private/.page-scroll.XXXXXXXX')
+          [[ "$stage" = /home/rakudadou/hope-booking-admin-private/.page-scroll.* ]]
+          connect "cat > '$stage'" < updated.html
+          connect "env STAGE='$stage' BEFORE='$before' AFTER='$after' sh -s" <<'DEPLOY'
+          set -eu
+          umask 077
+          private=/home/rakudadou/hope-booking-admin-private
+          public=/home/rakudadou/www/hope-booking-admin
+          case "$STAGE" in "$private"/.page-scroll.*) ;; *) exit 1;; esac
+          trap 'rm -f "$STAGE"' EXIT
+          test -f "$private/ledger.sqlite" && test -f "$private/.htpasswd"
+          grep -Fq 'AuthUserFile /home/rakudadou/hope-booking-admin-private/.htpasswd' "$public/.htaccess"
+          hashfile(){ php -r 'echo hash_file("sha256",$argv[1]);' "$1"; }
+          test "$(hashfile "$private/page.html")" = "$BEFORE"
+          test "$(hashfile "$STAGE")" = "$AFTER"
+          cp -p "$private/page.html" "$private/page-before-daily-view-20261224.html"
+          chmod 600 "$STAGE"
+          mv "$STAGE" "$private/page.html"
+          test "$(hashfile "$private/page.html")" = "$AFTER"
+          test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' https://www.rakudadou.jp/hope-booking-admin/)" = 401
+          echo 'Display updated atomically; database and credentials untouched; private access retained.'
+          DEPLOY
