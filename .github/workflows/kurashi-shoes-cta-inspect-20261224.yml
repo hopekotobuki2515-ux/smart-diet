@@ -1,0 +1,38 @@
+name: Inspect Kurashi shoes CTA source
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/kurashi-shoes-cta-inspect-20261224.yml']
+permissions: {}
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    if: github.event.head_commit.message == 'Inspect Kurashi shoes CTA source'
+    steps:
+      - name: Read source without any changes
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" "$SAKURA_USER@$SAKURA_HOST" "cat '/home/rakudadou/www/kurashi/ランニングシューズ/index.html'" > page.html
+          python3 - <<'PY'
+          import hashlib,re
+          from pathlib import Path
+          s=Path('page.html').read_text()
+          print('SHA', hashlib.sha256(Path('page.html').read_bytes()).hexdigest())
+          for m in re.finditer('Amazonで(?:商品写真|価格・在庫)',s):
+            print('CTA',repr(s[max(0,m.start()-500):m.end()+750]))
+          for m in list(re.finditer('rpx.a8.net/svt/ejp',s))[:2]:
+            print('RAKUTEN',repr(s[max(0,m.start()-200):m.end()+1200]))
+          for m in re.finditer(r'<article\b[^>]*>',s):
+            print('ARTICLE',m.group())
+          PY
