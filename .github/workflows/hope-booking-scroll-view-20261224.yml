@@ -1,0 +1,132 @@
+name: HOPE booking wide view
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-booking-scroll-view-20261224.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.event.head_commit.message == 'Make HOPE ledger wide view scrollable'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Patch only the private ledger display
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/hope-booking-admin-private/page.html' > original.html
+          cat > wide.css <<'CSS'
+          /* HOPE wide view v3 */
+          @media screen and (min-width:761px){
+            .board:not(.fit-all) .timeline{min-width:1960px}
+            .board:not(.fit-all) .gridrow{grid-template-columns:104px repeat(22,minmax(80px,1fr))}
+            #viewToggle{border-color:#d9b4b8;color:#842735;white-space:nowrap}
+            .board:not(.is-scrollable) .hour,.board:not(.is-scrollable) .head .dayLabel{cursor:default}
+            .board.is-scrollable .slot{cursor:grab}
+            .board.dragging .slot{cursor:grabbing!important}
+          }
+          CSS
+          cat > wide.js <<'JS'
+          /* HOPE wide view v3 */
+          const viewToggle=$('viewToggle');
+          const showFit=fit=>{
+            board.classList.toggle('fit-all',fit);
+            viewToggle.textContent=fit?'拡大して横スクロール':'全時間を一覧表示';
+            viewToggle.setAttribute('aria-pressed',String(fit));
+            board.scrollLeft=0;
+            requestAnimationFrame(updateHScroll);
+          };
+          viewToggle.addEventListener('click',()=>showFit(!board.classList.contains('fit-all')));
+          showFit(false);
+          JS
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('original.html').read_text()
+          assert 'HOPE horizontal drag v2' in p and 'HOPE wide view v3' not in p
+          assert p.count('</style>')==1 and p.count('<button id="refresh">同期</button>')==1
+          p=p.replace('</style>',Path('wide.css').read_text()+'\n</style>')
+          p=p.replace('<button id="refresh">同期</button>','<button id="viewToggle" type="button" aria-pressed="false">全時間を一覧表示</button><button id="refresh">同期</button>')
+          p=p.replace("$('hnav').classList.toggle('hide',max<2)","$('hnav').classList.toggle('hide',max<2);board.classList.toggle('is-scrollable',max>=2)")
+          assert p.count("board.classList.toggle('is-scrollable',max>=2)")==1
+          marker="new ResizeObserver(updateHScroll).observe(board);"
+          assert p.count(marker)==1
+          p=p.replace(marker,marker+'\n'+Path('wide.js').read_text())
+          Path('updated.html').write_text(p)
+          scripts=re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',p,flags=re.S)
+          assert len(scripts)==1
+          Path('script.js').write_text(scripts[0])
+          PY
+          node --check script.js
+          # Actual Chromium test using only the static display and synthetic API data.
+          npm install --no-save --no-audit --no-fund playwright-core >/dev/null
+          cat > check.cjs <<'TEST'
+          const {chromium}=require('playwright-core'),assert=require('node:assert/strict'),fs=require('node:fs');
+          (async()=>{
+          const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox']});
+          try{
+          const page=await browser.newPage({viewport:{width:1536,height:900}});
+          await page.route('https://ledger.test/**',r=>r.request().url().includes('api=')?r.fulfill({contentType:'application/json',body:JSON.stringify({bookings:[],members:[],customers:[],usage:[]})}):r.fulfill({contentType:'text/html',body:fs.readFileSync('updated.html','utf8')}));
+          await page.goto('https://ledger.test/');
+          await page.locator('.hour').first().waitFor();
+          await page.locator('#hScroll').waitFor({state:'visible'});
+          const board=page.locator('#board');
+          assert.ok(await board.evaluate(b=>b.scrollWidth-b.clientWidth>350));
+          const box=await board.boundingBox();
+          await page.mouse.move(box.x+650,box.y+20);
+          await page.mouse.down();await page.mouse.move(box.x+350,box.y+20,{steps:12});await page.mouse.up();
+          assert.ok(await board.evaluate(b=>b.scrollLeft>200),'Header must really drag');
+          assert.equal(await page.locator('#editor').evaluate(e=>e.open),false);
+          await page.locator('#viewToggle').click();
+          assert.equal(await board.evaluate(b=>b.scrollLeft),0);
+          assert.ok(await board.evaluate(b=>b.scrollWidth-b.clientWidth<2),'Full view should fit 1536px');
+          await page.locator('#viewToggle').click();
+          await page.locator('#hScroll').waitFor({state:'visible'});
+          const coords=await page.locator('.slot').nth(5).boundingBox();
+          await page.mouse.move(coords.x+coords.width/2,coords.y+coords.height/2);
+          await page.mouse.down();await page.mouse.move(coords.x-180,coords.y+coords.height/2,{steps:10});await page.mouse.up();
+          assert.ok(await board.evaluate(b=>b.scrollLeft>100),'Slot drag must scroll');
+          assert.equal(await page.locator('#editor').evaluate(e=>e.open),false);
+          console.log('Chromium: wide view, actual drag, toggle, and no accidental editor all verified');
+          } finally {await browser.close()}
+          })().catch(e=>{console.error(e.message);process.exit(1)})
+          TEST
+          node check.cjs
+          before=$(sha256sum original.html | cut -d' ' -f1)
+          after=$(sha256sum updated.html | cut -d' ' -f1)
+          stage=$(connect 'mktemp /home/rakudadou/hope-booking-admin-private/.page-scroll.XXXXXXXX')
+          [[ "$stage" = /home/rakudadou/hope-booking-admin-private/.page-scroll.* ]]
+          connect "cat > '$stage'" < updated.html
+          connect "env STAGE='$stage' BEFORE='$before' AFTER='$after' sh -s" <<'DEPLOY'
+          set -eu
+          umask 077
+          private=/home/rakudadou/hope-booking-admin-private
+          public=/home/rakudadou/www/hope-booking-admin
+          case "$STAGE" in "$private"/.page-scroll.*) ;; *) exit 1;; esac
+          trap 'rm -f "$STAGE"' EXIT
+          test -f "$private/ledger.sqlite" && test -f "$private/.htpasswd"
+          grep -Fq 'AuthUserFile /home/rakudadou/hope-booking-admin-private/.htpasswd' "$public/.htaccess"
+          hashfile(){ php -r 'echo hash_file("sha256",$argv[1]);' "$1"; }
+          test "$(hashfile "$private/page.html")" = "$BEFORE"
+          test "$(hashfile "$STAGE")" = "$AFTER"
+          cp -p "$private/page.html" "$private/page-before-scroll-view-20261224.html"
+          chmod 600 "$STAGE"
+          mv "$STAGE" "$private/page.html"
+          test "$(hashfile "$private/page.html")" = "$AFTER"
+          test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' https://www.rakudadou.jp/hope-booking-admin/)" = 401
+          echo 'Display updated atomically; database and credentials untouched; private access retained.'
+          DEPLOY
