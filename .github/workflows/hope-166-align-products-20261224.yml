@@ -1,0 +1,56 @@
+name: HOPE 166 product card alignment
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-166-align-products-20261224.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hope-blog-production-host
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Align both product photo cards in HOPE 166'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Align product photos and nutrition rows only
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect() { ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          cat > patch.php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data root mismatch');
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $rows=loadj('articles.json');$before=$rows;$keys=[];foreach($rows as $k=>$r)if((int)($r['id']??0)===166&&($r['status']??'')==='public')$keys[]=$k;
+           if(count($keys)!==1)throw new RuntimeException('Target mismatch');$k=$keys[0];$old=$rows[$k]['body'];
+           if(substr_count($old,'class="product-media"')!==2||substr_count($old,'</style>')!==1||str_contains($old,'grid-template-rows:subgrid'))throw new RuntimeException('Unexpected state');
+           $css='@supports (grid-template-rows:subgrid){.rtd-guide .compare-grid:has(.product-media)>.compare-card{display:grid;grid-row:span 7;grid-template-rows:subgrid;row-gap:7px}.rtd-guide .compare-card:has(.product-media) .product-media{align-self:stretch;min-height:0}.rtd-guide .compare-card:has(.product-media) .button-zone{align-self:end;margin-top:0}}';
+           $rows[$k]['body']=str_replace('</style>',$css.'</style>',$old);
+           $db=DATA.'articles.json';$backup=tempnam(DATA,'before-hope-166-align-');if(!$backup||!copy($db,$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',$db))throw new RuntimeException('Backup failed');
+           try{writej('articles.json',$rows);$check=loadj('articles.json');if($check!==$rows||str_replace($css,'',$check[$k]['body'])!==$old)throw new RuntimeException('Readback differs');$check[$k]['body']=$old;if($check!==$before)throw new RuntimeException('Other articles changed');}catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           echo "PASS only responsive alignment CSS was added\n";
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          PHP
+          connect 'php -d display_errors=stderr' < patch.php
+          python3 - <<'PY'
+          from urllib.request import Request,urlopen
+          import time
+          with urlopen(Request('https://www.rakudadou.jp/hope-blog/blog-entry-166.html?align='+str(time.time_ns()),headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=30) as r:
+           assert r.status==200;page=r.read().decode()
+          assert 'grid-template-rows:subgrid' in page and page.count('class="product-media"')==2 and 'https://link.amazon/B0hnxelaD' in page
+          print('PASS public alignment style and product creatives',flush=True)
+          PY
