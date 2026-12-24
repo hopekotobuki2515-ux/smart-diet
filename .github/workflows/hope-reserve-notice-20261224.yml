@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   form:
-    if: github.event.head_commit.message == 'Enable private HOPE web booking arrival notifications'
+    if: github.event.head_commit.message == 'Deploy private HOPE reservation notifications with POSIX shell'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -60,7 +60,7 @@ jobs:
           stage=$(connect 'mktemp -d /home/rakudadou/hope-trial-request-private/notice-deploy.XXXXXXXX')
           [[ "$stage" =~ ^/home/rakudadou/hope-trial-request-private/notice-deploy\.[A-Za-z0-9]+$ ]]
           tar -cf - trial-revised.php trial-old.sha trial-new.sha member-revised.php member-old.sha member-new.sha | connect "tar -xf - -C '$stage'"
-          connect "STAGE='$stage' sh -s" <<'DEPLOY'
+          connect "env STAGE='$stage' sh -s" <<'DEPLOY'
           set -eu
           cd /home/rakudadou/www/hope-mobile
           for kind in trial member; do
