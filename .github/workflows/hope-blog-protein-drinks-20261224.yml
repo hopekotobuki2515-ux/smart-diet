@@ -10,11 +10,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event.head_commit.message == 'Inspect HOPE protein article schema'
+    if: github.event.head_commit.message == 'Publish HOPE 166 powder and drink comparison'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - name: Read article metadata for new comparison
+      - name: Publish guarded comparison article and verify
         env:
           SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
           SAKURA_HOST: ${{ vars.SAKURA_HOST }}
@@ -29,16 +29,54 @@ jobs:
           ssh-keygen -y -f hope_key >/dev/null
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           connect() { ssh -i "$RUNNER_TEMP/hope_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
-          cat > inspect.php <<'PHP'
-          <?php
+          cat > plan.json <<'PLAN'
+          {"title":"粉末プロテインとドリンク、どちらが効果的？筋肉づくり・飲みやすさ・選び方を比較","desc":"粉末とそのまま飲めるプロテインドリンク、筋肉づくりの効果に違いはある？たんぱく質量や成分、口当たり、手軽さ、費用を比べ、目的に合う選び方を解説します。","body":"<div class=\"rtd-guide\"><style>.rtd-guide{line-height:1.85;overflow-wrap:anywhere;word-break:normal}.rtd-guide *{box-sizing:border-box}.rtd-guide h2{margin:2em 0 .7em;padding:0 0 .45em;border-bottom:3px solid #f39a32;font-size:1.32em;line-height:1.5}.rtd-guide h3{font-size:1.15em;line-height:1.5}.rtd-guide .lead-box{background:#fff9ee;border-left:5px solid #e68925;padding:18px;margin:20px 0;border-radius:8px}.rtd-guide .compare-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin:15px 0}.rtd-guide .compare-card{min-width:0;border:1px solid #e5e0d9;border-radius:12px;padding:16px;background:#fff;display:flex;flex-direction:column;gap:7px}.rtd-guide .compare-card h3{margin:0}.rtd-guide .kicker{font-size:.84em;color:#805529;font-weight:bold;letter-spacing:.07em}.rtd-guide .stat{font-size:1.9em;color:#a64618;font-weight:800;line-height:1.3}.rtd-guide .comparison-table{width:100%;border-collapse:collapse;font-size:.93em;margin:12px 0;table-layout:fixed}.rtd-guide .comparison-table td,.rtd-guide .comparison-table th{border:1px solid #ddd4c7;padding:9px 6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}.rtd-guide .comparison-table th{background:#f6eee3}.rtd-guide .button-zone{display:grid;gap:8px;margin-top:auto}.rtd-guide .button-zone a{display:block;text-align:center;background:#b92732;color:#fff!important;text-decoration:none;border-radius:8px;padding:12px 8px;font-weight:bold}.rtd-guide .button-zone a.amazon{background:#934b13}.rtd-guide .button-zone img{width:1px!important;height:1px!important;display:block;margin:0!important;padding:0!important;border:0!important}.rtd-guide .label{display:inline-block;border-radius:999px;background:#f6ede3;color:#6b481f;font-size:.84em;padding:4px 10px;margin:2px}.rtd-guide .note{font-size:.9em;color:#555}.rtd-guide .sources a{overflow-wrap:anywhere}.rtd-guide .mini-bar{background:#f1e9de;border-radius:7px;padding:13px;margin:12px 0}</style>\n<p class=\"note\">PR：この記事にはアフィリエイト広告が含まれています。</p>\n<div class=\"lead-box\"><p><strong>結論：粉末だから筋肉がつきやすい、ドリンクだから効果が弱い、とは限りません。</strong></p><p>たんぱく質の量・質が同程度で、食事全体やトレーニングの条件も近いなら、形状だけで優劣を決める根拠は乏しいと考えられます。どちらも不足分を補う食品。選びやすさ、飲みやすさ、続けやすさも大切な判断材料です。</p></div>\n<p>プロテインを始めようと思っても、粉を溶かすのが面倒だったり、独特の粉っぽさが苦手だったりしませんか？ 最近はそのまま飲めるドリンクも身近になりました。けれど、気になるのはやはり「効果は同じなの？」ということ。まず筋肉づくりの観点から整理し、それから商品を選ぶときのポイントを考えていきましょう。</p>\n<h2>筋肉づくりの効果は、粉末か液体かで変わる？</h2>\n<div class=\"compare-grid\"><div class=\"compare-card\"><span class=\"kicker\">まず見るところ 01</span><h3>必要なたんぱく質を補えるか</h3><p>原料、たんぱく質量、食事の不足分を確認。</p></div><div class=\"compare-card\"><span class=\"kicker\">まず見るところ 02</span><h3>運動・食事・休養を続けられるか</h3><p>プロテインだけで筋肉が増えるわけではありません。</p></div></div>\n<p>粉末製品も水に溶かして飲むことが多く、ドリンク製品はあらかじめ飲める状態に調整されています。筋肉をつくる材料として利用されるのはたんぱく質を消化して得られるアミノ酸です。そのため「すでに液体だから効果が低い」と判断する必要はありません。原料の種類や量、食事全体のエネルギーとたんぱく質、筋力トレーニング、休養といった条件が大切です。</p>\n<p>Mortonらの2018年の研究統合では、筋力トレーニングにたんぱく質補給を組み合わせることで、健康な成人の筋肉量や筋力の増加を補助することが示されました。一方、食事を含む摂取量が十分な場合は補給による上乗せ効果は限られます。</p>\n<p>Hamarslandらの2019年の研究では、若い成人が12週間筋力トレーニングをしながら乳由来のたんぱく質を摂ったところ、ミルク群とナチュラルホエイ群の筋力・筋肉量の変化に有意な差は見られませんでした。ただしこれは市販の粉末製品とドリンク製品そのものを比較した試験ではありません。すべての商品が同じ効果だという意味ではなく、形状だけで効果を決められないことを理解するための参考です。</p>\n<h2>一回のたんぱく質量とカロリーを比べてみよう</h2>\n<p>実際の製品表示を見てみると、同じ「プロテイン」でも一回量が異なります。粉末は水で溶かした場合として、メーカーの成分表示を比較しました。</p>\n<table class=\"comparison-table\"><thead><tr><th>商品・1回量</th><th>たんぱく質</th><th>エネルギー</th><th>脂質</th></tr></thead><tbody><tr><td>ザバス ホエイ100 リッチショコラ<br>粉末28g</td><td>19.5g</td><td>108kcal</td><td>2.0g</td></tr><tr><td>ザバス MILK PROTEIN ココア<br>200ml</td><td>15.0g</td><td>103kcal</td><td>0g</td></tr><tr><td>inPROTEIN カフェオレ<br>330ml</td><td>20.2g</td><td>137kcal</td><td>0g</td></tr></tbody></table>\n<div class=\"mini-bar\"><strong>たんぱく質10g当たりのエネルギー</strong><p>粉末例：約55kcal ／ ザバスドリンク：約69kcal ／ inPROTEIN：約68kcal</p><p class=\"note\">各公式成分表示から計算。風味・製品によって異なります。</p></div>\n<p>ここで注目したいのは「一本」と「一杯」をそのまま比べないこと。粉末28gとドリンク200mlでは、たんぱく質の量も違います。脂質がゼロでもエネルギーがゼロになるわけではありません。食事を整えたい人は、たんぱく質とカロリーを合わせて比較しましょう。牛乳で粉末を溶かす場合は、牛乳の栄養も加わります。</p>\n<h2>粉末プロテインが苦手になる理由</h2>\n<p>粉末のメリットは、量を調整しやすく、風味の選択肢も多いこと。まとめ買いによって一回分の費用を抑えられる場合もあります。ただ、毎回計量する、水を加える、混ぜる、シェイカーを洗うという小さな手間が発生します。忙しい朝や仕事帰りに運動する方にとっては、これが負担になることもあるでしょう。</p>\n<p>もう一つは口当たりです。製品や溶かし方によっては粉っぽさ、ダマ、泡立ち、独特のとろみが気になる場合があります。味が甘すぎると感じる人もいます。水量や温度を製品の指示に合わせ、よく混ぜることで飲みやすくなることもありますが、毎回我慢する必要はありません。</p>\n<h2>ドリンクタイプなら、手軽さを選べる</h2>\n<div class=\"compare-grid\"><div class=\"compare-card\"><span class=\"kicker\">粉末タイプ</span><h3>量を調整しやすい</h3><p>自宅に置いて、自分の食事に合わせて使う。</p><span class=\"label\">計量・混ぜる・洗う</span></div><div class=\"compare-card\"><span class=\"kicker\">ドリンクタイプ</span><h3>開けてそのまま飲める</h3><p>外出時や忙しい日の補助食品に。</p><span class=\"label\">保存方法を確認</span></div></div>\n<p>同じ目的を満たせるなら、手間の少ないものを選びたいのは自然なことです。ドリンクは開封して飲めるため、計量や洗い物が不要。職場や外出先でも使いやすいのが特徴です。メーカーが飲みやすく調整している商品もあります。ただしドリンクでも甘さや風味の好みは人それぞれで、たんぱく質の沈殿が生じる商品もあります。振って飲む必要があるか、保存方法も含めて表示を確認してください。</p>\n<h2>市販のプロテインドリンクを比較｜15g・20g</h2>\n<p>どちらもメーカー公式の表示を基にした商品例です。実際に試飲してのレビューではありません。まずは一本試して、味や量が自分に合うか確認してからケース購入を考えてもよいでしょう。</p>\n<div class=\"compare-grid\"><div class=\"compare-card\"><span class=\"kicker\">明治｜200ml</span><h3>ザバス MILK PROTEIN 脂肪0 ココア風味</h3><span class=\"stat\">15g</span><p>103kcal・脂質0g・炭水化物10.8g。常温保存可能品で、持ち運びや保管がしやすいタイプ（常温を超えない温度で保存）。ココア風味で、甘味料としてアセスルファムK・スクラロースを使用。</p><p><span class=\"label\">200ml</span><span class=\"label\">常温保存可能</span></p><div class=\"button-zone\"><a class=\"amazon\" href=\"https://link.amazon/B0hnxelaD\" rel=\"sponsored nofollow noopener\" target=\"_blank\">Amazonで24本入りを見る</a><a href=\"https://rpx.a8.net/svt/ejp?a8mat=3H9TGE+FVK5IQ+2HOM+BW8O1&rakuten=y&a8ejpredirect=http%3A%2F%2Fhb.afl.rakuten.co.jp%2Fhgc%2F0ea62065.34400275.0ea62066.204f04c0%2Fa21041079265_3H9TGE_FVK5IQ_2HOM_BW8O1%3Fpc%3Dhttps%253A%252F%252Fitem.rakuten.co.jp%252Fmilk11%252Fmeiji-033%252F%26m%3Dhttps%253A%252F%252Fitem.rakuten.co.jp%252Fmilk11%252Fmeiji-033%252F\" rel=\"nofollow\">楽天市場で24本入りを見る</a> <img border=\"0\" width=\"1\" height=\"1\" src=\"https://www12.a8.net/0.gif?a8mat=3H9TGE+FVK5IQ+2HOM+BW8O1\" alt=\"\"></div></div>\n<div class=\"compare-card\"><span class=\"kicker\">森永乳業｜330ml</span><h3>inPROTEIN 甘くないカフェオレ</h3><span class=\"stat\">20.2g</span><p>137kcal・脂質0g・炭水化物14.0g。甘味料不使用。甘さが気になる人の候補ですが、感じ方には個人差があります。要冷蔵（10℃以下）なので、受け取りと保管場所を確認しましょう。</p><p><span class=\"label\">330ml</span><span class=\"label\">要冷蔵</span></p><div class=\"button-zone\"><a href=\"https://rpx.a8.net/svt/ejp?a8mat=3H9TGE+FVK5IQ+2HOM+BW8O1&rakuten=y&a8ejpredirect=http%3A%2F%2Fhb.afl.rakuten.co.jp%2Fhgc%2F0ea62065.34400275.0ea62066.204f04c0%2Fa21041079265_3H9TGE_FVK5IQ_2HOM_BW8O1%3Fpc%3Dhttps%253A%252F%252Fitem.rakuten.co.jp%252Fkenkouya-webshop%252F031634p12%252F%26m%3Dhttps%253A%252F%252Fitem.rakuten.co.jp%252Fkenkouya-webshop%252F031634p12%252F\" rel=\"nofollow\">楽天市場で12本入りを見る</a> <img border=\"0\" width=\"1\" height=\"1\" src=\"https://www16.a8.net/0.gif?a8mat=3H9TGE+FVK5IQ+2HOM+BW8O1\" alt=\"\"></div></div></div>\n<p class=\"note\">商品・販売状況、送料、配送条件は各販売ページでご確認ください。乳成分を含む製品です。</p>\n<h2>費用は一回分ではなく、たんぱく質の量で比較</h2>\n<p>購入時の価格だけでは、お得かどうかはわかりにくいもの。ケース入りドリンクは販売価格を本数で割り、一回分の価格を出します。粉末では内容量と一回の使用量から計算できます。その価格をたんぱく質のグラム数で割り、10を掛ければ「たんぱく質10g当たりの費用」です。粉末に牛乳を加える費用やドリンクの送料も考えてみてください。</p>\n<div class=\"lead-box\"><strong>計算方法</strong><p>一回分の価格 ÷ 一回のたんぱく質量（g）× 10 ＝ たんぱく質10g当たりの費用</p></div>\n<p>飲む頻度が多く自宅で使うなら粉末が便利なことも。逆に、粉末を買ったのに使わず残してしまうなら、必要な日にだけドリンクを買う方が生活に合うかもしれません。</p>\n<h2>プロテインがあれば食事を減らしてよい？</h2>\n<p>プロテインは食事の不足を補う食品です。肉、魚、卵、大豆製品、乳製品など普段の食事には、たんぱく質以外の栄養も含まれます。すでに必要な量を満たしていれば追加する必要はありません。減量中も、飲むだけで体重が減るわけではなく、食事全体のエネルギーや活動量を考えることが大切です。また乳成分が合わない方は原材料や成分表示を確認し、たんぱく質の摂取制限を指示されている方は医師などに相談してください。</p>\n<h2>まとめ｜効果だけでなく、生活に合う方法を選ぼう</h2>\n<p>筋肉づくりのためにまず大切なのは、トレーニングを行い、普段の食事から必要なたんぱく質を確保すること。粉末にこだわらなくても、目的に合う量と質を補える製品を選べばよいのです。粉末の口当たりが苦手だったり、準備が負担だったりする方はドリンクを試すのも一つの選択肢。逆に自宅で量を調整し、費用を抑えたい方には粉末が合うかもしれません。自分に合う方法を選びましょう。</p>\n<p class=\"note\">Amazonのアソシエイトとして、暮らしのいいもの案内所は適格販売により収入を得ています。</p>\n<section class=\"sources\"><h2>参考資料</h2><ul><li><a href=\"https://pmc.ncbi.nlm.nih.gov/articles/PMC5867436/\">Mortonら（2018）：筋力トレーニングとたんぱく質補給の系統的レビュー・メタ解析</a></li><li><a href=\"https://pubmed.ncbi.nlm.nih.gov/30157103/\">Hamarslandら（2019）：ミルクとナチュラルホエイ補給の比較研究</a></li><li><a href=\"https://www.meiji.co.jp/products/sports/4902777305622.html\">明治：ザバス ホエイプロテイン100 リッチショコラ味</a></li><li><a href=\"https://www.meiji.co.jp/products/sports/4902705014541.html\">明治：ザバス MILK PROTEIN 脂肪0 ココア風味</a></li><li><a href=\"https://www.morinagamilk.co.jp/products/drink/inprotein/9857.html\">森永乳業：inPROTEIN 甘くないカフェオレ</a></li></ul></section>\n<section><h2>関連記事</h2><a class=\"card\" href=\"/hope-blog/blog-entry-146.html\"><strong>プロテインは用途で選ぶ｜増量・減量・たんぱく質補給の違い</strong><span>サプリメントのメリット・デメリットと目的別の選び方。詳しく読む →</span></a></section></div>","hash":"b6cf5aecdc510ca51c1c928df7dddd68d803436145c7b38cef5ecff025525068"}
+          PLAN
+          cat > patch.php <<'PHP'
           $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
           require '/home/rakudadou/www/hope-blog/common.php';
-          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected data root');
-          $rows=loadj('articles.json');
-          $pub=array_values(array_filter($rows,fn($a)=>($a['status']??'')==='public'));
-          usort($pub,fn($a,$b)=>(int)$b['id']<=>(int)$a['id']);
-          echo "MAX_ID=".max(array_column($rows,'id'))." COUNT=".count($rows)."\n";
-          foreach(array_slice($pub,0,3) as $row){$row['body']='[omitted]';if(isset($row['more']))$row['more']='[omitted]'; echo json_encode($row,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)."\n";}
-          foreach($pub as $row){if((int)$row['id']===146){echo "TARGET_HASH=".hash('sha256',json_encode($row,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR))."\n";$row['body']='[omitted]';if(isset($row['more']))$row['more']='[omitted]';echo json_encode($row,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)."\n";}if(preg_match('/プロテイン.*(?:粉|ドリンク|飲料)|(?:粉|ドリンク|飲料).*プロテイン/u',$row['title']??''))echo "POSSIBLE_DUPLICATE ".$row['id']." ".$row['title']."\n";}
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data root mismatch');
+          $p=json_decode($rawPlan,true,512,JSON_THROW_ON_ERROR);
+          $hash=fn($o)=>hash('sha256',json_encode($o,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $rows=loadj('articles.json');$before=$rows;$keys=[];
+           foreach($rows as $k=>$r)if((int)($r['id']??0)===146 && ($r['status']??'')==='public')$keys[]=$k;
+           if(count($keys)!==1)throw new RuntimeException('Target missing or not unique');
+           $k=$keys[0];$old=$rows[$k];
+           if($hash($old)!==$p['hash']||(int)max(array_column($rows,'id'))!==165)throw new RuntimeException('Concurrent article edit or ID changed');
+           $anchor='<section><h2>関連記事</h2>';
+           if(substr_count($old['body'],$anchor)!==1||str_contains($old['body'],'blog-entry-166.html'))throw new RuntimeException('Related section changed');
+           $link='<a class="card" href="/hope-blog/blog-entry-166.html"><strong>粉末プロテインとドリンク、どちらが効果的？</strong><span>筋肉づくりの効果・口当たり・手軽さを比較。詳しく読む →</span></a>';
+           $rows[$k]['body']=str_replace($anchor,$anchor.$link,$old['body']);
+           $new=['title'=>$p['title'],'body'=>$p['body'],'image'=>'','eyecatch'=>'','eyecatch_alt'=>'','description'=>$p['desc'],'meta_description'=>$p['desc'],'id'=>166,'date'=>(new DateTime('now',new DateTimeZone('Asia/Tokyo')))->format('Y-m-d H:i:s'),'category'=>24,'status'=>'public','more'=>'','excerpt'=>'','keywords'=>'プロテイン 粉末,プロテイン ドリンク,プロテイン 効果,プロテイン 比較','comments'=>[],'allow_comments'=>true,'convert_breaks'=>false,'titlelist_description'=>''];
+           $rows[]=$new;
+           $backup=tempnam(DATA,'before-hope-166-');if(!$backup||!copy(DATA.'articles.json',$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',DATA.'articles.json'))throw new RuntimeException('Backup failed');
+           try{writej('articles.json',$rows);$check=loadj('articles.json');if($check!==$rows)throw new RuntimeException('Readback differs');$last=array_pop($check);$check[$k]=$old;if($check!==$before||$last!==$new)throw new RuntimeException('Unexpected other change');}
+           catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           echo "PASS new article 166 and article 146 related link only\n";
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
           PHP
-          connect php < inspect.php
+          { printf '%s\n' '<?php' '$rawPlan = <<<'"'PLAN_JSON'"; cat plan.json; printf '%s\n' 'PLAN_JSON;'; cat patch.php; } | connect php
+          cat > verify.py <<'PY'
+          from urllib.request import Request,urlopen
+          import time
+          base='https://www.rakudadou.jp/hope-blog/'
+          def get(id):
+           with urlopen(Request(base+'blog-entry-'+str(id)+'.html',headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=30) as r:
+            assert r.status==200
+            return r.read().decode('utf-8')
+          for attempt in range(4):
+           try:
+            new=get(166);parent=get(146)
+            assert '粉末プロテインとドリンク、どちらが効果的？' in new and '筋肉づくりの効果は、粉末か液体かで変わる？' in new
+            assert 'https://link.amazon/B0hnxelaD' in new and 'milk11%252Fmeiji-033' in new and 'kenkouya-webshop%252F031634p12' in new
+            assert 'blog-entry-146.html' in new and 'blog-entry-166.html' in parent
+            assert '<div class="blog_entry_text">' in new
+            print('PASS public #166 and #146 reciprocal article links, Amazon and both A8 Rakuten links',flush=True)
+            break
+           except Exception:
+            if attempt==3:raise
+            time.sleep(3)
+          PY
+          python3 verify.py
