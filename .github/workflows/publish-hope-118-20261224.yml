@@ -1,0 +1,196 @@
+name: Publish FLEXBELL 118 independent images
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-118-20261224.yml']
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Publish original images and comparison for HOPE 118'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish article 118 only
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          staging="$GITHUB_WORKSPACE/deploy/hope-118-20261224"
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          mkdir -p flex-assets
+          base64 -d "$staging/hero.png.b64" > source-hero.png
+          python3 - <<'PY'
+          from PIL import Image
+          from pathlib import Path
+          import xml.etree.ElementTree as E
+          im=Image.open('source-hero.png').convert('RGB')
+          assert im.size==(1536,1024)
+          im.resize((640,426),Image.Resampling.LANCZOS).save('flex-assets/hero.jpg',quality=88,optimize=True)
+          PY
+          cat > flex-assets/method.svg <<'SVG'
+          <svg xmlns="http://www.w3.org/2000/svg" width="640" height="426" viewBox="0 0 640 426"><defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#172b30"/><stop offset="1" stop-color="#28464c"/></linearGradient><linearGradient id="ac" x2="1" y2="1"><stop stop-color="#ffd28f"/><stop offset="1" stop-color="#f39a32"/></linearGradient></defs><rect width="640" height="426" rx="16" fill="url(#bg)"/><rect x="20" y="20" width="600" height="386" rx="12" fill="none" stroke="#5f767b" stroke-opacity=".4"/><g font-family="'Noto Sans JP','Hiragino Sans',Meiryo,sans-serif"><text x="320" y="72" font-size="34" font-weight="600" text-anchor="middle" fill="#f5f5f1">操作の考え方</text><circle cx='116' cy='190' r='60' fill='#36545a'/><path d='M116 139v54m-19-19 19 19 19-19M76 217h80' stroke='#ffd28f' stroke-width='7' fill='none' stroke-linecap='round' stroke-linejoin='round'/><path d="M200 190h36m-13-13 13 13-13 13" fill="none" stroke="#e9b871" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx='320' cy='190' r='60' fill='#36545a'/><path d='M354 161a43 43 0 1 0 5 53m-6-62 8 10-13 4' stroke='#ffd28f' stroke-width='7' fill='none' stroke-linecap='round' stroke-linejoin='round'/><path d="M404 190h36m-13-13 13 13-13 13" fill="none" stroke="#e9b871" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx='524' cy='190' r='60' fill='#36545a'/><path d='M494 192l20 21 36-42' stroke='#ffd28f' stroke-width='9' fill='none' stroke-linecap='round' stroke-linejoin='round'/><text x="116" y="292" font-size="26" font-weight="600" text-anchor="middle" fill="#f5f5f1">台座に戻す</text><text x="320" y="292" font-size="26" font-weight="600" text-anchor="middle" fill="#f5f5f1">重量を選ぶ</text><text x="524" y="292" font-size="26" font-weight="600" text-anchor="middle" fill="#f5f5f1">固定を確認</text><text x="320" y="368" font-size="24" font-weight="600" text-anchor="middle" fill="#b7c9c6">詳しい操作は取扱説明書で確認</text></g></svg>
+          SVG
+          cat > flex-assets/weights.svg <<'SVG'
+          <svg xmlns="http://www.w3.org/2000/svg" width="640" height="426" viewBox="0 0 640 426"><defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#172b30"/><stop offset="1" stop-color="#28464c"/></linearGradient><linearGradient id="ac" x2="1" y2="1"><stop stop-color="#ffd28f"/><stop offset="1" stop-color="#f39a32"/></linearGradient></defs><rect width="640" height="426" rx="16" fill="url(#bg)"/><rect x="20" y="20" width="600" height="386" rx="12" fill="none" stroke="#5f767b" stroke-opacity=".4"/><g font-family="'Noto Sans JP','Hiragino Sans',Meiryo,sans-serif"><text x="320" y="65" font-size="35" font-weight="600" text-anchor="middle" fill="#f5f5f1">最大重量の比較</text><text x="99" y="127" font-size="29" font-weight="600" text-anchor="middle" fill="#f3ede1">20kg</text><rect x="157" y="100" width="380" height="38" rx="9" fill="#3b5156"/><rect x="157" y="100" width="190" height="38" rx="9" fill="url(#ac)"/><text x="99" y="195" font-size="29" font-weight="600" text-anchor="middle" fill="#f3ede1">32kg</text><rect x="157" y="168" width="380" height="38" rx="9" fill="#3b5156"/><rect x="157" y="168" width="304" height="38" rx="9" fill="url(#ac)"/><text x="99" y="263" font-size="29" font-weight="600" text-anchor="middle" fill="#f3ede1">36kg</text><rect x="157" y="236" width="380" height="38" rx="9" fill="#3b5156"/><rect x="157" y="236" width="342" height="38" rx="9" fill="url(#ac)"/><text x="99" y="331" font-size="29" font-weight="600" text-anchor="middle" fill="#f3ede1">40kg</text><rect x="157" y="304" width="380" height="38" rx="9" fill="#3b5156"/><rect x="157" y="304" width="380" height="38" rx="9" fill="url(#ac)"/><text x="320" y="390" font-size="22" font-weight="600" text-anchor="middle" fill="#b7c9c6">片手1個あたり・刻み幅は別途確認</text></g></svg>
+          SVG
+          cat > flex-assets/space.svg <<'SVG'
+          <svg xmlns="http://www.w3.org/2000/svg" width="640" height="426" viewBox="0 0 640 426"><defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#172b30"/><stop offset="1" stop-color="#28464c"/></linearGradient><linearGradient id="ac" x2="1" y2="1"><stop stop-color="#ffd28f"/><stop offset="1" stop-color="#f39a32"/></linearGradient></defs><rect width="640" height="426" rx="16" fill="url(#bg)"/><rect x="20" y="20" width="600" height="386" rx="12" fill="none" stroke="#5f767b" stroke-opacity=".4"/><g font-family="'Noto Sans JP','Hiragino Sans',Meiryo,sans-serif"><text x="320" y="72" font-size="32" font-weight="600" text-anchor="middle" fill="#f5f5f1">限られたスペースを活用</text><rect x="89" y="116" width="462" height="202" rx="16" fill="#36545a" stroke="#819695"/><path d="M115 143h410v148H115z" fill="none" stroke="#f3b063" stroke-dasharray="10 7" stroke-width="3"/><g transform="translate(270 218) scale(1.28)"><rect x="-49" y="-7" width="98" height="14" rx="6" fill="#c6d0cb"/><rect x="-51" y="-32" width="22" height="64" rx="7" fill="#c6d0cb"/><rect x="29" y="-32" width="22" height="64" rx="7" fill="#c6d0cb"/></g><g transform="translate(385 218) scale(1.28)"><rect x="-49" y="-7" width="98" height="14" rx="6" fill="#c6d0cb"/><rect x="-51" y="-32" width="22" height="64" rx="7" fill="#c6d0cb"/><rect x="29" y="-32" width="22" height="64" rx="7" fill="#c6d0cb"/></g><text x="320" y="367" font-size="24" font-weight="600" text-anchor="middle" fill="#dce8e2">収納寸法・台座・動く余白を確認</text></g></svg>
+          SVG
+          cat > flex-assets/caution.svg <<'SVG'
+          <svg xmlns="http://www.w3.org/2000/svg" width="640" height="426" viewBox="0 0 640 426"><defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#172b30"/><stop offset="1" stop-color="#28464c"/></linearGradient><linearGradient id="ac" x2="1" y2="1"><stop stop-color="#ffd28f"/><stop offset="1" stop-color="#f39a32"/></linearGradient></defs><rect width="640" height="426" rx="16" fill="url(#bg)"/><rect x="20" y="20" width="600" height="386" rx="12" fill="none" stroke="#5f767b" stroke-opacity=".4"/><g font-family="'Noto Sans JP','Hiragino Sans',Meiryo,sans-serif"><text x="320" y="70" font-size="32" font-weight="600" text-anchor="middle" fill="#f5f5f1">便利さと安全性を両方見る</text><path d="M320 110l84 33v72c0 54-41 85-84 103-43-18-84-49-84-103v-72z" fill="#36545a" stroke="#f3b063" stroke-width="5"/><path d="M320 163v67m0 23v2" stroke="#ffd28f" stroke-width="12" stroke-linecap="round"/><text x="320" y="352" font-size="25" font-weight="600" text-anchor="middle" fill="#f5f5f1">落下・無理な操作を避ける</text><text x="320" y="386" font-size="22" font-weight="600" text-anchor="middle" fill="#b7c9c6">保証と修理窓口も確認</text></g></svg>
+          SVG
+          cat > flex-assets/set.svg <<'SVG'
+          <svg xmlns="http://www.w3.org/2000/svg" width="640" height="426" viewBox="0 0 640 426"><defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#172b30"/><stop offset="1" stop-color="#28464c"/></linearGradient><linearGradient id="ac" x2="1" y2="1"><stop stop-color="#ffd28f"/><stop offset="1" stop-color="#f39a32"/></linearGradient></defs><rect width="640" height="426" rx="16" fill="url(#bg)"/><rect x="20" y="20" width="600" height="386" rx="12" fill="none" stroke="#5f767b" stroke-opacity=".4"/><g font-family="'Noto Sans JP','Hiragino Sans',Meiryo,sans-serif"><text x="320" y="72" font-size="34" font-weight="600" text-anchor="middle" fill="#f5f5f1">片手用か、両手用か</text><rect x="62" y="116" width="242" height="210" rx="16" fill="#36545a" stroke="#789094"/><rect x="336" y="116" width="242" height="210" rx="16" fill="#36545a" stroke="#789094"/><g transform="translate(183 193) scale(1.4)"><rect x="-49" y="-7" width="98" height="14" rx="6" fill="#c6d0cb"/><rect x="-51" y="-32" width="22" height="64" rx="7" fill="#c6d0cb"/><rect x="29" y="-32" width="22" height="64" rx="7" fill="#c6d0cb"/></g><g transform="translate(458 167) scale(1.03)"><rect x="-49" y="-7" width="98" height="14" rx="6" fill="#c6d0cb"/><rect x="-51" y="-32" width="22" height="64" rx="7" fill="#c6d0cb"/><rect x="29" y="-32" width="22" height="64" rx="7" fill="#c6d0cb"/></g><g transform="translate(458 235) scale(1.03)"><rect x="-49" y="-7" width="98" height="14" rx="6" fill="#c6d0cb"/><rect x="-51" y="-32" width="22" height="64" rx="7" fill="#c6d0cb"/><rect x="29" y="-32" width="22" height="64" rx="7" fill="#c6d0cb"/></g><text x="183" y="294" font-size="31" font-weight="600" text-anchor="middle" fill="#ffd28f">1個</text><text x="458" y="294" font-size="31" font-weight="600" text-anchor="middle" fill="#ffd28f">2個</text><text x="320" y="370" font-size="25" font-weight="600" text-anchor="middle" fill="#c8d9d3">表示重量が1個分かも確認</text></g></svg>
+          SVG
+          cat > flex-assets/checklist.svg <<'SVG'
+          <svg xmlns="http://www.w3.org/2000/svg" width="640" height="426" viewBox="0 0 640 426"><defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#172b30"/><stop offset="1" stop-color="#28464c"/></linearGradient><linearGradient id="ac" x2="1" y2="1"><stop stop-color="#ffd28f"/><stop offset="1" stop-color="#f39a32"/></linearGradient></defs><rect width="640" height="426" rx="16" fill="url(#bg)"/><rect x="20" y="20" width="600" height="386" rx="12" fill="none" stroke="#5f767b" stroke-opacity=".4"/><g font-family="'Noto Sans JP','Hiragino Sans',Meiryo,sans-serif"><text x="320" y="68" font-size="35" font-weight="600" text-anchor="middle" fill="#f5f5f1">購入前の確認メモ</text><circle cx="126" cy="108" r="18" fill="#f3ab57"/><path d="M118 108l6 7 12-15" stroke="#172b30" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/><text x="164" y="117" font-size="28" font-weight="600" text-anchor="start" fill="#f5f5f1">普段使う重量</text><circle cx="126" cy="168" r="18" fill="#f3ab57"/><path d="M118 168l6 7 12-15" stroke="#172b30" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/><text x="164" y="177" font-size="28" font-weight="600" text-anchor="start" fill="#f5f5f1">重量の刻み幅</text><circle cx="126" cy="228" r="18" fill="#f3ab57"/><path d="M118 228l6 7 12-15" stroke="#172b30" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/><text x="164" y="237" font-size="28" font-weight="600" text-anchor="start" fill="#f5f5f1">置き場所・台座</text><circle cx="126" cy="288" r="18" fill="#f3ab57"/><path d="M118 288l6 7 12-15" stroke="#172b30" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/><text x="164" y="297" font-size="28" font-weight="600" text-anchor="start" fill="#f5f5f1">1個か2個か</text><circle cx="126" cy="348" r="18" fill="#f3ab57"/><path d="M118 348l6 7 12-15" stroke="#172b30" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/><text x="164" y="357" font-size="28" font-weight="600" text-anchor="start" fill="#f5f5f1">保証・価格</text></g></svg>
+          SVG
+          python3 - <<'PY'
+          from PIL import Image
+          import xml.etree.ElementTree as E
+          from pathlib import Path
+          assert Image.open('flex-assets/hero.jpg').size==(640,426)
+          for s in Path('flex-assets').glob('*.svg'):
+              r=E.parse(s).getroot()
+              assert r.attrib['width']=='640' and r.attrib['height']=='426'
+          assert len(list(Path('flex-assets').iterdir()))==7
+          PY
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'test -d /home/rakudadou/www/hope-blog/assets/hope-blog-images && mkdir -m 755 /home/rakudadou/www/hope-blog/assets/hope-blog-images/flexbell-118-20261224'
+          scp -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" flex-assets/* "$SAKURA_USER@$SAKURA_HOST:/home/rakudadou/www/hope-blog/assets/hope-blog-images/flexbell-118-20261224/"
+          connect 'chmod 644 /home/rakudadou/www/hope-blog/assets/hope-blog-images/flexbell-118-20261224/*'
+          cat > verify.py <<'PY'
+          from urllib.request import Request,urlopen
+          from pathlib import Path
+          import sys,re,time
+          prefix='https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/flexbell-118-20261224/'
+          def get(url):
+              req=Request(url,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'})
+              with urlopen(req,timeout=20) as r:return r.read(),r.headers.get_content_type()
+          for f in Path('flex-assets').iterdir():
+              b,m=get(prefix+f.name)
+              assert b==f.read_bytes(),f.name
+              assert m.startswith('image/'),(f.name,m)
+          url='https://www.rakudadou.jp/hope-blog/blog-entry-118.html?verify_118='+str(time.time_ns())
+          page=get(url)[0].decode()
+          scope=page.split('class="blog_entry_text">',1)[1].split('<div class="blog_entry_more">',1)[0]
+          assert 'フレックスベル' in page
+          old=['20261106112913fdb','20261106113030618','2026110611394651f','20261105115319fe6','2026110611350607b','20261106113504f74','202611061135077d9']
+          links=re.findall(r'<a[^>]*href="https://link.amazon/B0gCVM8Sd"[^>]*>',scope)
+          assert len(links)==3,len(links)
+          if sys.argv[1]=='before':
+              assert all(x in scope for x in old)
+              assert 'flexbell-118-guide' not in scope
+          else:
+              assert not any(x in scope for x in old)
+              assert all(prefix+x.name in scope for x in Path('flex-assets').iterdir())
+              assert scope.count('id="flexbell-118-guide"')==1
+              assert 'products-strength-training' in scope
+              assert 'FLEXBELL製品の写真ではありません' in scope
+              assert '説明図' in scope
+          print('Article 118 public checks',sys.argv[1],'OK; 7 assets checked; 3 original Amazon links present.')
+          PY
+          python3 verify.py before
+          cat > update.php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          set_exception_handler(function(Throwable $e){fwrite(STDERR,get_class($e).': '.$e->getMessage().PHP_EOL);exit(43);});
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $db=DATA.'articles.json';
+          $lock=fopen(DATA.'write.lock','c');
+          if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try {
+            $rows=loadj('articles.json');$before=$rows;$idx=[];
+            foreach($rows as $i=>$r)if((int)($r['id']??0)===118&&($r['status']??'')==='public'&&($r['title']??'')==='フレックスベル可変式ダンベルの違い｜20・32・36・40kgの選び方')$idx[]=$i;
+            if(count($idx)!==1)throw new RuntimeException('Expected exactly one article 118');
+            $i=$idx[0];$row=$rows[$i];$body=$row['body']??'';
+            if(hash('sha256',$body)!=='9eb642223af1b904c695173c7a352e7b21fa115fe6ef6881904515b4c05ab582')throw new RuntimeException('Article body changed');
+            if($row['image']!=='https://blog-imgs-187.fc2.com/h/o/p/hopekaatuparsonaru/ca8d6470-3e1b-4f31-86c9-808d1db32615.png')throw new RuntimeException('Article image changed');
+            $map=[
+            '20261106112913fdb'=>['hero.jpg','家庭で行うダンベルトレーニングのイメージ','AI生成のトレーニングイメージ（FLEXBELL製品の写真ではありません）'],
+            '20261106113030618'=>['method.svg','台座に戻す・重量を選ぶ・固定確認の流れ','説明図：操作の考え方。実物の形状・内部機構を示すものではありません。'],
+            '2026110611394651f'=>['weights.svg','20kg・32kg・36kg・40kgの最大重量比較','説明図：最大重量の比較。各モデルの最小重量や切替間隔は販売元で確認してください。'],
+            '20261105115319fe6'=>['space.svg','ダンベルを置くスペースと周囲の余白','説明図：収納場所の考え方。設置寸法は製品・台座によって異なります。'],
+            '2026110611350607b'=>['caution.svg','落下防止・無理な操作の回避・保証確認','説明図：安全に使うための注意点。'],
+            '20261106113504f74'=>['set.svg','ダンベル1個と2個セットの違い','説明図：セット数の違い。描画は実際のFLEXBELL製品ではありません。'],
+            '202611061135077d9'=>['checklist.svg','購入前の5つの確認項目','説明図：普段使う重量・刻み幅・置き場所・個数・保証や価格。'],
+            ];
+            $base='https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/flexbell-118-20261224/';
+            foreach($map as $key=>$asset) {
+             $pattern='~<a href="https://hope-fitness\.jp/img/'.preg_quote($key,'~').'\.png/" target="_blank"><img src="https://blog-imgs-187\.fc2\.com/h/o/p/hopekaatuparsonaru/'.preg_quote($key,'~').'\.png" alt="[^"]*" border="0"></a>~';
+             $count=0;
+             $figure='<figure style="margin:18px auto 22px;max-width:640px"><img width="640" height="426" src="'.$base.$asset[0].'" alt="'.$asset[1].'" style="max-width:100%;width:100%;height:auto;display:block;border-radius:12px"'.($key==='20261106112913fdb'?' fetchpriority="high"':' loading="lazy"').' ><figcaption style="font-size:.85em;line-height:1.6;margin:6px 0 0;color:#666">'.$asset[2].'</figcaption></figure>';
+             $body=preg_replace($pattern,$figure,$body,-1,$count);
+             if($count!==1)throw new RuntimeException('Expected single old image '.$key);
+            }
+            $card=<<<'HTML'
+          <aside id="flexbell-118-guide" style="box-sizing:border-box;margin:1.2rem 0 1.6rem;padding:clamp(12px,3vw,20px);border:1px solid #ebcfb0;border-top:4px solid #f39a32;border-radius:12px;background:#fffaf3;color:#2c2018">
+          <p style="font-size:1.15em;margin:0 0 .7rem"><strong>先に確認：最大重量ごとにどんな人が選びやすい？</strong></p>
+          <table aria-label="フレックスベル最大重量別の選び方" style="width:100%;table-layout:fixed;border-collapse:collapse;background:#fff;overflow-wrap:anywhere;line-height:1.5;font-size:.95em;color:#2c2018;margin:0 0 .9rem">
+          <colgroup><col style="width:25%"><col style="width:75%"></colgroup>
+          <tbody>
+          <tr><th scope="row" style="padding:9px;border:1px solid #e5d3be;background:#f8e8d7">20kg</th><td style="padding:9px;border:1px solid #e5d3be">普段使う重さが20kg以内。軽めの種目を中心に考える方。</td></tr>
+          <tr><th scope="row" style="padding:9px;border:1px solid #e5d3be;background:#f8e8d7">32kg</th><td style="padding:9px;border:1px solid #e5d3be">20kgでは足りない種目もある方。幅広い種目に対応したい場合。</td></tr>
+          <tr><th scope="row" style="padding:9px;border:1px solid #e5d3be;background:#f8e8d7">36kg</th><td style="padding:9px;border:1px solid #e5d3be">32kgを超える負荷も検討する方。希望する切替段階を確認。</td></tr>
+          <tr><th scope="row" style="padding:9px;border:1px solid #e5d3be;background:#f8e8d7">40kg</th><td style="padding:9px;border:1px solid #e5d3be">高重量が必要な方。必要なスペースや持ち運び・床への負荷を確認。</td></tr>
+          </tbody></table>
+          <p style="margin:0 0 .75rem">最大重量だけでなく、<b>最小重量・刻み幅・1個か2個か・保証</b>を必ず確認しましょう。</p>
+          <p style="margin:0 0 .65rem;font-size:.9em">同じFLEXBELLの楽天掲載は確認できていません。別メーカーも候補にする方は、案内所で楽天・Amazon両方に掲載がある可変式ダンベルを見比べられます。</p>
+          <p style="margin:0"><a href="https://rakudadou.sakura.ne.jp/kurashi/%E7%AD%8B%E5%8A%9B%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0%E7%94%A8%E5%93%81/#products-strength-training" style="display:inline-block;box-sizing:border-box;max-width:100%;padding:.65em .8em;border-radius:8px;background:#8b3e13;color:white;text-decoration:none;font-weight:bold;line-height:1.5">楽天・Amazonで他の可変式モデルを比較する →</a></p>
+          </aside>
+          HTML;
+            $marker='<!-- Amazon CTA 1：導入文の直後 -->';
+            if(substr_count($body,$marker)!==1)throw new RuntimeException('Marker missing');
+            $body=str_replace($marker,$card."\n".$marker,$body);
+            if(substr_count($body,'https://link.amazon/B0gCVM8Sd')!==3)throw new RuntimeException('Amazon link count changed');
+            $rows[$i]['body']=$body;
+            $rows[$i]['image']=$base.'hero.jpg';
+            foreach($before as $j=>$v)if($j!==$i && $rows[$j]!==$v)throw new RuntimeException('Unrelated row changed');
+            $backup=tempnam(DATA,'before-hope-flex118-20261224-');
+            if(!$backup||!copy($db,$backup)||!chmod($backup,0600)||hash_file('sha256',$db)!==hash_file('sha256',$backup))throw new RuntimeException('Backup failed');
+            try{writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new RuntimeException('Readback mismatch');}
+            catch(Throwable $e){writej('articles.json',$before);throw $e;}
+            echo "UPDATED=118\nBACKUP=".basename($backup)."\nAFTER_HASH=".hash_file('sha256',$db)."\n";
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          PHP
+          php -l update.php
+          connect 'php -d display_errors=stderr' < update.php | tee update.log
+          if ! python3 verify.py after; then
+            b=$(sed -n 's/^BACKUP=//p' update.log)
+            h=$(sed -n 's/^AFTER_HASH=//p' update.log)
+            [[ "$b" =~ ^before-hope-flex118-20261224-[A-Za-z0-9]+$ ]] && [[ "$h" =~ ^[a-f0-9]{64}$ ]] || exit 1
+            {
+              printf "<?php\n \$backup='%s';\$expected='%s';\n" "$b" "$h"
+              cat <<'PHP_R'
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          $l=fopen(DATA.'write.lock','c');
+          if(!$l||!flock($l,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $db=DATA.'articles.json';
+           if(hash_file('sha256',$db)!==$expected)throw new RuntimeException('Concurrent write; refusing rollback');
+           $old=json_decode(file_get_contents(DATA.$backup),true,512,JSON_THROW_ON_ERROR);
+           writej('articles.json',$old);
+           if(loadj('articles.json')!==$old)throw new RuntimeException('Rollback readback failed');
+           echo "ROLLBACK_OK\n";
+          }finally{flock($l,LOCK_UN);fclose($l);}
+          PHP_R
+            } > rollback.php
+            connect 'php -d display_errors=stderr' < rollback.php
+            exit 1
+          fi
