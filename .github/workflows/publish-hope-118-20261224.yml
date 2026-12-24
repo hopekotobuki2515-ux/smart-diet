@@ -32,6 +32,7 @@ jobs:
           ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
           mkdir -p flex-assets
           base64 -d "$staging/hero.png.b64" > source-hero.png
+          python3 -m pip install --quiet Pillow
           python3 - <<'PY'
           from PIL import Image
           from pathlib import Path
