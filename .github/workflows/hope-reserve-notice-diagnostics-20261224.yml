@@ -1,0 +1,47 @@
+name: HOPE notification delivery diagnostics
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-reserve-notice-diagnostics-20261224.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  form:
+    if: github.event.head_commit.message == 'Inspect test notification delivery status only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Read only bounce diagnostics for the test notice
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          cat > check.php <<'PHP'
+          <?php
+          $root='/home/rakudadou/MailBox/reserve';if(realpath($root)!==$root)throw new RuntimeException('Mailbox mismatch');
+          $tag=base64_encode('【HOPE WEB受付通知】通知設定確認テスト');$found=0;
+          $iter=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root,FilesystemIterator::SKIP_DOTS));$iter->setMaxDepth(5);
+          foreach($iter as $entry){
+           if($entry->isLink()||!$entry->isFile()||$entry->getMTime()<time()-900||$entry->getSize()>2000000)continue;
+           if(!preg_match('~/(new|cur|INBOX|inbox|Maildir)/~i',$entry->getPathname()))continue;
+           $f=@fopen($entry->getPathname(),'rb');if(!$f)continue;$headers='';while(strlen($headers)<16384&&($line=fgets($f,4096))!==false){if(trim($line)==='')break;$headers.=$line;}
+           if(!preg_match('/^(?:From:.*(?:MAILER-DAEMON|postmaster)|Content-Type:.*(?:delivery-status|multipart\/report))/mi',$headers)){fclose($f);continue;}
+           $body=stream_get_contents($f,2000000);fclose($f);
+           if(!str_contains($body,'hopekotobuki2515@gmail.com')||(!str_contains($body,$tag)&&!str_contains($body,'通知設定確認テスト')))continue;
+           $found++;foreach(preg_split('/\r?\n/',$body) as $line)if(preg_match('/^(?:Diagnostic-Code:|Status:|Action:|[45][0-9][0-9][ -])/i',$line))echo substr($line,0,350).PHP_EOL;
+          }
+          echo 'MATCHED_TEST_BOUNCES='.$found.PHP_EOL;
+          PHP
+          connect 'php -d display_errors=stderr' < check.php
