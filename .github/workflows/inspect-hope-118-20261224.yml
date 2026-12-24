@@ -1,0 +1,45 @@
+name: Inspect article 118 public markup
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-hope-118-20261224.yml']
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Inspect HOPE article 118 for repair'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Inspect article 118 only
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          cat > read.php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected article store');
+          foreach(loadj('articles.json') as $r) if((int)($r['id']??0)===118 && ($r['status']??'')==='public') {
+            echo "ARTICLE_TITLE=".$r['title']."\n";
+            echo "FIELDS=".implode(',',array_keys($r))."\n";
+            echo "BODY_HASH=".hash('sha256',$r['body']??'')."\n";
+            echo "BODY_START\n".$r['body']."\nBODY_END\n";
+            foreach($r as $k=>$v) if(is_string($v)&&preg_match('/(image|thumb|eyecatch|og|photo)/i',$k)) echo "META_".$k."=".$v."\n";
+            exit;
+          }
+          throw new RuntimeException('Missing article');
+          PHP
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'php -d display_errors=stderr' < read.php
