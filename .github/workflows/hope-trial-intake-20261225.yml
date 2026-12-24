@@ -1,0 +1,196 @@
+name: Add optional intake questionnaire to HOPE trial form
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-trial-intake-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  form:
+    if: github.event.head_commit.message == 'Add optional intake questionnaire to HOPE trial form'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Add intake survey and verify private delivery
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect "cat '/home/rakudadou/www/hope-mobile/trial-request.php'" > original.php
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          original=Path('original.php').read_bytes()
+          s=original.decode('utf-8')
+          assert "const MAILBOX = 'reserve@rakudadou.jp';" in s and 'name="goals[]"' in s and 'name="question"' in s
+          assert 'HOPE intake questionnaire v1' not in s
+          edits=[
+          (
+          "$errors=[];$v=",
+          """// HOPE intake questionnaire v1: optional, sent to the existing owner mailbox only.
+          $surveyOptions=[
+            'gym'=>['yes'=>'ある','no'=>'ない'],
+            'personal'=>['yes'=>'ある','no'=>'ない'],
+            'exercise'=>['yes'=>'している','no'=>'していない'],
+            'goal'=>['fat'=>'脂肪の減少・体型を整えたい','posture'=>'姿勢を整えたい','strength'=>'筋肉・筋力の向上','other'=>'その他・まだ決まっていない'],
+            'source'=>['instagram'=>'Instagram','facebook'=>'Facebook','homepage'=>'ホームページ','google'=>'Google検索','maps'=>'Googleマップ','sign'=>'建物を見て','referral'=>'知り合いから','blog'=>'ブログ','chatgpt'=>'ChatGPT','line'=>'LINE','other'=>'その他']
+          ];
+          $surveyLabels=['gym'=>'スポーツクラブに通った経験','personal'=>'マンツーマン・加圧トレーニングの経験','exercise'=>'現在の運動習慣','goal'=>'一番期待すること','source'=>'HOPEを知ったきっかけ'];
+          $errors=[];$v="""),
+          ("'question'=>''];$sent=false;","'question'=>'','gym'=>'','personal'=>'','exercise'=>'','goal'=>'','source'=>'','survey_note'=>'','source_other'=>''];$sent=false;"),
+          (
+          "if(!valid_name($v['name']))",
+          r"""foreach($surveyOptions as $key=>$choices){
+                if((isset($_POST[$key])&&!is_string($_POST[$key]))||($v[$key]!==''&&!isset($choices[$v[$key]])))$errors[]='アンケートの選択内容をご確認ください。';
+              }
+              foreach(['survey_note'=>200,'source_other'=>80] as $key=>$limit){
+                if((isset($_POST[$key])&&!is_string($_POST[$key]))||strlen($v[$key])>$limit*4||!preg_match('/\A.{0,'.(int)$limit.'}\z/us',$v[$key])||preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/',$v[$key]))$errors[]='アンケートの補足欄は指定の文字数以内で入力してください。';
+              }
+              if(!valid_name($v['name']))"""
+          ),
+          (
+          r'."\nご質問・その他のご希望："',
+          r'."\n\n【体験前アンケート（任意）】\n".implode("\n",array_map(fn($key)=>$surveyLabels[$key]."：".($surveyOptions[$key][$v[$key]]??"未回答"),array_keys($surveyOptions)))."\n運動歴・現在の運動の補足：".($v["survey_note"]===""?"なし":$v["survey_note"])."\n来店きっかけの補足：".($v["source_other"]===""?"なし":$v["source_other"])."\nご質問・その他のご希望："'
+          ),
+          (
+          '.pair{display:grid;',
+          '.intake-survey{border:1px solid #e7d2c7;border-radius:12px;background:#fffaf6;padding:14px;margin:22px 0}.intake-survey h2{font-size:19px;color:#87343a;line-height:1.4;margin:0 0 6px}.intake-survey p{font-size:13px;color:#6c5b52;margin:0 0 10px}.survey-item{margin:13px 0}.survey-item label{display:block;font-weight:750;margin-bottom:5px}.survey-item select,.survey-item input{width:100%;min-height:44px}.intake-survey textarea{min-height:78px}.pair{display:grid;'
+          ),
+          (
+          '<div class="field"><label for="question">ご質問・その他のご希望',
+          """<section class="intake-survey" aria-labelledby="survey-title"><h2 id="survey-title">体験前のお客様アンケート <span class="optional">任意</span></h2><p>体験当日に、よりご希望に合うご案内をするためのアンケートです。分かる範囲でお答えください。</p>
+          <?php $surveyQuestions=['gym'=>'Q1. スポーツクラブに通ったことはありますか？','personal'=>'Q2. マンツーマン・加圧トレーニングを受けたことはありますか？','exercise'=>'Q3. 現在、何か運動をされていますか？','goal'=>'Q4. 今、一番うれしいと思う変化は何ですか？','source'=>'Q5. 当店を何でお知りになりましたか？']; foreach($surveyQuestions as $key=>$label): ?>
+          <div class="survey-item"><label for="survey-<?=e($key)?>"><?=e($label)?></label><select id="survey-<?=e($key)?>" name="<?=e($key)?>"><option value="">回答しない</option><?php foreach($surveyOptions[$key] as $option=>$answer):?><option value="<?=e($option)?>" <?=$v[$key]===$option?'selected':''?>><?=e($answer)?></option><?php endforeach;?></select></div>
+          <?php if($key==='exercise'):?><div class="survey-item"><label for="survey-note">運動歴や現在の運動について（任意）</label><textarea id="survey-note" name="survey_note" maxlength="200" rows="2" placeholder="例：以前ジムに通っていた、今はウォーキングなど"><?=e($v['survey_note'])?></textarea></div><?php endif;?>
+          <?php endforeach;?><div class="survey-item"><label for="source-other">知ったきっかけの補足（任意）</label><input id="source-other" name="source_other" maxlength="80" value="<?=e($v['source_other'])?>" placeholder="例：どんな検索をしたか"></div>
+          <p>体調や病歴などの詳細は、ここに記入しないでください。</p></section>
+          <div class="field"><label for="question">ご質問・その他のご希望"""
+          ),
+          (
+          '入力情報は、HOPEが体験日程の調整・連絡にのみ利用します。',
+          '入力情報は、HOPEが体験日程の調整・ご連絡および体験時のご案内の準備にのみ利用します。'
+          )
+          ]
+          for old,new in edits:
+           assert s.count(old)==1,old[:100]
+           s=s.replace(old,new,1)
+          back=s
+          for old,new in reversed(edits):
+           assert back.count(new)==1,new[:100]
+           back=back.replace(new,old,1)
+          assert back.encode()==original
+          revised=s.encode()
+          Path('revised.php').write_bytes(revised)
+          Path('orig-php.sha').write_text(hashlib.sha256(original).hexdigest()+'\n')
+          Path('new-php.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('PASS scoped questionnaire changes; original mail recipients, notification and booking controls retained')
+          PY
+          python3 build.py
+          php -l revised.php
+          # Test form and mail body against isolated PHP and a mail capture, never send production email.
+          mkdir -p test-site/hope-mobile test-private test-sessions test-out
+          head -c 32 /dev/urandom > test-private/rate.key
+          sed "s|/home/rakudadou/hope-trial-request-private|$RUNNER_TEMP/test-private|g" revised.php > test-site/hope-mobile/trial-request.php
+          cat > fake-sendmail <<'MAIL'
+          #!/bin/sh
+          f=$(mktemp "$RUNNER_TEMP/test-out/mail.XXXXXX")
+          cat > "$f"
+          MAIL
+          chmod 700 fake-sendmail
+          php -d "session.save_path=$RUNNER_TEMP/test-sessions" -d "sendmail_path=$RUNNER_TEMP/fake-sendmail" -S 127.0.0.1:8765 -t test-site > test-server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          npm install --no-save --no-audit --no-fund playwright-core >/dev/null
+          cat > check.cjs <<'TEST'
+          const {chromium}=require('playwright-core'),assert=require('node:assert/strict'),fs=require('node:fs');
+          const path='/hope-mobile/trial-request.php',local='http://127.0.0.1:8765'+path,live='https://www.rakudadou.jp'+path;
+          (async()=>{
+          const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox']});
+          try{
+          for(const width of [320,390,1366]){
+            const p=await browser.newPage({viewport:{width,height:900}});
+            const resp=await p.goto(process.env.LIVE==='1'?live:local);
+            assert.equal(resp.status(),200);
+            assert.equal(await p.locator('.intake-survey select').count(),5);
+            assert.equal(await p.locator('.intake-survey [required]').count(),0);
+            assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+            assert.equal(await p.locator('input[name="goals[]"]').count(),9);
+            assert.ok(await p.locator('#question').isVisible());
+            assert.ok(await p.locator('#survey-source option[value="chatgpt"]').count());
+            await p.close();
+          }
+          if(process.env.LIVE!=='1'){
+            const p=await browser.newPage({viewport:{width:390,height:844}});
+            await p.goto(local);
+            await p.locator('#name').fill('架空テスト');
+            await p.locator('#email').fill('test@example.invalid');
+            await p.locator('#course').selectOption('personal');
+            const d=new Date(Date.now()+2*86400000);
+            await p.locator('input[name=date1]').fill(d.toISOString().slice(0,10));
+            await p.locator('select[name=time1]').selectOption('13:00');
+            await p.locator('#survey-gym').selectOption('yes');
+            await p.locator('#survey-personal').selectOption('no');
+            await p.locator('#survey-exercise').selectOption('yes');
+            await p.locator('#survey-goal').selectOption('strength');
+            await p.locator('#survey-source').selectOption('chatgpt');
+            await p.locator('#survey-note').fill('架空の補足');
+            await p.locator('#source-other').fill('架空の検索');
+            await p.locator('input[name=consent]').check();
+            await p.waitForTimeout(2100);
+            await p.locator('button[type=submit]').click();
+            await p.locator('.done').waitFor();
+            assert.ok((await p.locator('.done').innerText()).includes('まだ予約は確定していません'));
+            const all=fs.readdirSync('test-out').map(f=>fs.readFileSync('test-out/'+f,'utf8'));
+            const bodies=all.map(x=>Buffer.from(x.split(/\r?\n\r?\n/).slice(1).join('\n').replace(/\s/g,''),'base64').toString('utf8'));
+            const detail=bodies.find(x=>x.includes('体験前アンケート'));
+            assert.ok(detail&&detail.includes('HOPEを知ったきっかけ：ChatGPT')&&detail.includes('筋肉・筋力の向上')&&detail.includes('架空の補足'));
+            assert.ok(bodies.every(x=>x===detail||(!x.includes('架空の検索')&&!x.includes('架空テスト'))));
+            console.log('PASS synthetic submission with survey to captured owner mail; notice remains generic');
+          }
+          console.log('PASS responsive questionnaire and existing reservations');
+          }finally{await browser.close()}
+          })().catch(e=>{console.error(e.message);process.exit(1)})
+          TEST
+          node check.cjs
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.php orig-php.sha new-php.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f trial-request.php && test ! -L trial-request.php
+          test "$(sha256 -q trial-request.php)" = "$(cat "$stage/orig-php.sha")"
+          test "$(sha256 -q "$stage/revised.php")" = "$(cat "$stage/new-php.sha")"
+          php -l "$stage/revised.php"
+          cp -p trial-request.php "$stage/form.backup"
+          chmod 644 "$stage/revised.php"
+          mv -f "$stage/revised.php" trial-request.php
+          REMOTE
+          rollback(){
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q trial-request.php)" = "$(cat "$stage/new-php.sha")"
+          cp -p "$stage/form.backup" "$stage/form.restore"
+          mv -f "$stage/form.restore" trial-request.php
+          ROLLBACK
+          }
+          trap 'rollback; kill "$server" 2>/dev/null || true' EXIT
+          LIVE=1 node check.cjs
+          kill "$server" 2>/dev/null || true
+          trap - EXIT
+          echo HOPE_TRIAL_INTAKE_LIVE
