@@ -44,9 +44,16 @@ jobs:
            m=re.search(r'<img\b[^>]*src="([^"]+)"[^>]*class="hope-cons[^"]*"[^>]*>',h,re.I)
           assert m, 'approved consultation photo not found'
           photo=urljoin('https://www.rakudadou.jp/hope-mobile/',html.unescape(m.group(1)))
-          assert urlparse(photo).hostname in ('www.rakudadou.jp','rakudadou.sakura.ne.jp'),photo
-          assert '/hope-mobile/assets/' in photo, photo
-          print('Reusing published HOPE consultation photo:',photo)
+          if photo.startswith('data:image/'):
+           import base64
+           assert re.match(r'^data:image/(?:jpeg|png|webp);base64,',photo)
+           payload=base64.b64decode(photo.split(',',1)[1],validate=True)
+           assert 1000 < len(payload) < 3000000
+           print('Reusing published embedded HOPE consultation photo, bytes:',len(payload))
+          else:
+           assert urlparse(photo).hostname in ('www.rakudadou.jp','rakudadou.sakura.ne.jp')
+           assert '/hope-mobile/assets/' in photo
+           print('Reusing published HOPE consultation photo')
           studio='https://www.rakudadou.jp/hope-mobile/assets/hope-home-photo-5281-20261210.jpeg'
           cta='<div id="hope-trial-first-cta-20261224"><a id="hope-trial-first-web" class="trial-first-action trial-first-web" href="https://www.rakudadou.jp/hope-mobile/trial-request.php">Webで体験の希望日時を送る →</a><a id="hope-trial-first-line" class="trial-first-action trial-first-line" href="https://lin.ee/oIkHYzi"><span aria-hidden="true">LINE</span> LINEで気軽に相談する →</a><p class="trial-first-note">お申し込み後、HOPEからの返信で日時をご確認ください。体験当日に入会を決める必要はありません。無理な勧誘はありません。</p></div>'
           needle='<a class="hero-contact" href="#contact">Web・メール・電話で日程を相談する</a>'
