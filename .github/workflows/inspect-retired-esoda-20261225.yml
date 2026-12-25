@@ -1,0 +1,88 @@
+name: Inspect public sites for retired e-soda ad
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-retired-esoda-20261225.yml']
+permissions: {}
+jobs:
+  inspect:
+    if: github.event.head_commit.message == 'Locate retired e-soda placement read only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Check only public articles and catalog pages without clicking ads
+        run: |
+          python3 - <<'PY'
+          import urllib.request as rq, urllib.parse as up, urllib.error as ue
+          import xml.etree.ElementTree as ET
+          import concurrent.futures as cf
+          from collections import Counter
+          import re, html, time
+          sites = {
+             'fc2':('https://hope-fitness.jp/',('sitemaps.xml','sitemap.xml')),
+             'blog':('https://www.rakudadou.jp/hope-blog/',('sitemaps.xml','sitemap.xml')),
+             'kurashi':('https://rakudadou.sakura.ne.jp/kurashi/',('sitemap.xml','sitemaps.xml')),
+             'hope':('https://www.rakudadou.jp/',('sitemap.xml','sitemaps.xml')),
+          }
+          pattern=re.compile(r's00000021288008|21288008|e[-_ ]?soda|ｅ[ー－-]?ｓｏｄａ|イー[・ー]?ソーダ|自宅で作る炭酸水',re.I)
+          def allowed(url,base):
+            u=up.urlsplit(url); b=up.urlsplit(base)
+            return u.scheme in ('https','http') and u.hostname==b.hostname and up.unquote(u.path).startswith(b.path) and not re.search(r'(?:admin|private|login|signup|reserve|reservation|booking|member|wp-admin|cgi-bin|phpmyadmin|contact|mail|logout|delete|backup|test|preview|edit)(?:[-_.?/]|$)',u.path,re.I) and not u.query and not u.fragment
+          def get(url):
+            try:
+              req=rq.Request(url,headers={'User-Agent':'HOPE-public-link-audit/1.0'})
+              with rq.urlopen(req,timeout=12) as res:
+                if res.status!=200:return None,str(res.status)
+                data=res.read(8*1024*1024+1)
+                if len(data)>8*1024*1024:return None,'oversize'
+                return data.decode(res.headers.get_content_charset() or 'utf-8',errors='replace'),'200'
+            except Exception as e:return None,type(e).__name__
+          def sitemap(base, paths):
+            seen=set();out=set()
+            def read(url,depth):
+              if depth>3 or url in seen or not allowed(url,base):return
+              seen.add(url)
+              data,status=get(url)
+              if not data:return
+              try:root=ET.fromstring(data)
+              except Exception:return
+              for loc in root.findall('.//{*}loc'):
+                loc=(loc.text or '').strip()
+                if not allowed(loc,base):continue
+                if root.tag.split('}')[-1]=='sitemapindex':read(loc,depth+1)
+                else:out.add(loc)
+            for p in paths:read(up.urljoin(base,p),0)
+            print('SITEMAP',base,'URLs',len(out),'maps',len(seen),flush=True)
+            return out
+          def check(url):
+            data,status=get(url)
+            if not data:return (url,status,[])
+            data=html.unescape(data)
+            matches=[]
+            for m in pattern.finditer(data):
+              fragment=re.sub(r'\s+',' ',data[max(0,m.start()-75):min(len(data),m.end()+95)])
+              if fragment not in matches:matches.append(fragment)
+              if len(matches)>=10:break
+            return (url,status,matches)
+          for key,(base,paths) in sites.items():
+            urls=sitemap(base,paths)
+            if key=='fc2':
+              urls.update(up.urljoin(base,f'blog-entry-{i}.html') for i in range(1,209))
+            elif key=='blog':
+              urls.update(up.urljoin(base,f'blog-entry-{i}.html') for i in range(1,167))
+            elif key=='hope':
+              urls={u for u in urls if not up.urlsplit(u).path.startswith('/hope-blog/') and allowed(u,base)}
+            urls.add(base)
+            urls=sorted(u for u in urls if allowed(u,base))
+            if len(urls)>400:
+              print('LIMIT',key,len(urls),'limited to first 400',flush=True)
+              urls=urls[:400]
+            statuses=Counter(); hits=0
+            with cf.ThreadPoolExecutor(max_workers=5) as pool:
+              for url,status,matches in pool.map(check,urls):
+                statuses[status]+=1
+                if matches:
+                  hits+=1
+                  for m in matches: print('MATCH',key,url,repr(m),flush=True)
+            print('RESULT',key,'requested',len(urls),'status',dict(statuses),'matched pages',hits,flush=True)
+          PY
