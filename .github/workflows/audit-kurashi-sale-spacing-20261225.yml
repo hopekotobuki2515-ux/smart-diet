@@ -1,0 +1,65 @@
+name: Audit Kurashi sale card spacing
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audit-kurashi-sale-spacing-20261225.yml']
+permissions: {}
+jobs:
+  audit:
+    if: github.event.head_commit.message == 'Audit Kurashi sale card spacing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Measure public cards at desktop and smartphone widths
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet playwright
+          python3 - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from urllib.request import urlopen
+          from xml.etree import ElementTree as ET
+          from urllib.parse import unquote,urlsplit
+          import json
+          base='https://rakudadou.sakura.ne.jp/kurashi/'
+          urls=[x.text for x in ET.fromstring(urlopen(base+'sitemap.xml',timeout=20).read()).iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]
+          js=r'''()=>{
+           const rect=e=>e.getBoundingClientRect(),visible=e=>rect(e).width>0&&rect(e).height>0,round=x=>Math.round(x),cls=e=>e.tagName+'.'+(typeof e.className==='string'?e.className.trim().replace(/\s+/g,'.'):'');
+           const cards=[...document.querySelectorAll('article[data-product-id],article.product-card,article.kurashi-product-card,article[class*="rank-card"],article.market-card,article:has(a[href*="rpx.a8.net"]),article:has(a[href*="amazon.co.jp"])')].filter(e=>visible(e)&&!e.parentElement.closest('article[data-product-id],article.product-card'));
+           const groups=new Map();
+           for(const c of cards){
+           let p=c.parentElement;if(!groups.has(p))groups.set(p,[]);
+           let b=rect(c), pixels=[...c.querySelectorAll('img[width="1"][height="1"]')].filter(i=>rect(i).width>2||rect(i).height>2);
+           let ads=[...c.querySelectorAll('.kurashi-rollout-deal,.kurashi-rakuten-offer,.kurashi-paired-store,.kurashi-listing-photo-pair')].filter(visible);
+           let buttons=[...c.querySelectorAll('a')].filter(e=>visible(e)&&/amazon|楽天/i.test(e.innerText)&&/価格|在庫|見る|購入|チェック/.test(e.innerText)&&e.innerText.length<65);
+           let biggest=0,where='';
+           for(let a of ads){let last=[...a.children].filter(visible).at(-1);if(last){let gap=rect(a).bottom-rect(last).bottom;if(gap>biggest){biggest=gap;where=cls(a)}}}
+           let child=[...c.children].filter(visible),gaps=child.slice(1).map((e,i)=>[round(rect(e).top-rect(child[i]).bottom),cls(child[i])+' -> '+cls(e)]).sort((a,b)=>b[0]-a[0]);
+           const entry={id:c.dataset.productId||c.querySelector('h2,h3,h4')?.innerText?.slice(0,50)||'',class:cls(c),w:round(b.width),h:round(b.height),pixels:pixels.map(i=>[round(rect(i).width),round(rect(i).height),cls(i.parentElement)]),adGap:round(biggest),where,gap:gaps[0]||[0,''],buttons:buttons.map(e=>[round(rect(e).height),round(b.bottom-rect(e).bottom),cls(e),e.scrollHeight>e.clientHeight+2||e.scrollWidth>e.clientWidth+2])};
+           groups.get(p).push(entry);
+           }
+           return [...groups].map(([p,a])=>({parent:cls(p),n:a.length,overflow:getComputedStyle(p).overflowX,width:[Math.min(...a.map(c=>c.w)),Math.max(...a.map(c=>c.w))],height:[Math.min(...a.map(c=>c.h)),Math.max(...a.map(c=>c.h))],pixels:a.filter(c=>c.pixels.length).length,adGap:Math.max(...a.map(c=>c.adGap)),gap:Math.max(...a.map(c=>c.gap[0])),buttonHeights:[...new Set(a.flatMap(c=>c.buttons.map(b=>b[0])))],clipped:a.filter(c=>c.buttons.some(b=>b[3])).length,examples:a.slice().sort((a,b)=>Math.max(b.adGap,b.gap[0],...b.pixels.map(p=>p[1]),0)-Math.max(a.adGap,a.gap[0],...a.pixels.map(p=>p[1]),0)).slice(0,2)}))
+          }'''
+          with sync_playwright() as pw:
+           b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,m in ((390,True),(1366,False)):
+            ctx=b.new_context(viewport={'width':w,'height':900},is_mobile=m,has_touch=m)
+            def route(r):
+             if not r.request.url.startswith(base) or r.request.resource_type in ('image','media','font'):return r.abort()
+             return r.continue_()
+            ctx.route('**/*',route);p=ctx.new_page()
+            for u in urls:
+             try:
+              res=p.goto(u+'?v=20261225-card-spacing-audit',wait_until='domcontentloaded',timeout=25000)
+              assert res.status==200
+              g=p.evaluate(js)
+              if g:
+               print('PAGE',w,unquote(u).replace(base,''),'groups',len(g),'cards',sum(x['n'] for x in g),'page overflow',p.evaluate('document.documentElement.scrollWidth>innerWidth+2'),flush=True)
+               for x in g:
+                print('GROUP',json.dumps({k:v for k,v in x.items() if k!='examples'},ensure_ascii=False),flush=True)
+                if x['pixels'] or x['adGap']>100 or x['gap']>150 or x['clipped'] or x['width'][1]-x['width'][0]>12:
+                 print('EXAMPLE',json.dumps(x['examples'],ensure_ascii=False),flush=True)
+             except Exception as e:print('ERROR',unquote(u),str(e)[:200],flush=True)
+            ctx.close()
+           b.close()
+          print('AUDIT_DONE',len(urls))
+          PY
