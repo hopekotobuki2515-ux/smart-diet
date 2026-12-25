@@ -1,0 +1,226 @@
+name: Improve three Kurashi search landing pages
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/kurashi-seo-three-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    if: github.event.head_commit.message == 'Improve three Kurashi search landing pages'
+    steps:
+      - name: Preview and publish three targeted SEO improvements
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect "cat '/home/rakudadou/www/kurashi/調理用品/index.html'" > cooking.original
+          connect "cat '/home/rakudadou/www/kurashi/収納と整理用品/index.html'" > storage.original
+          connect "cat '/home/rakudadou/www/kurashi/玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/index.html'" > rice.original
+          cat > build.py <<'PY'
+          from pathlib import Path
+          from collections import Counter
+          from html.parser import HTMLParser
+          import re, hashlib, html, json
+          cfg={
+           'cooking':{
+            'sha':'4d2157d651e9ca42ca01c56e22fcc6f21247ab5f7c0a4654d028836945ecf20a',
+            'old':'調理器具のおすすめの選び方｜一人暮らしでも料理と片づけを簡単に',
+            'title':'一人暮らしの調理器具の選び方｜レンジ調理・炊飯・計量に便利な道具',
+            'desc':'一人暮らしの調理器具は何からそろえる？レンジ調理器、スチーマー、炊飯容器、計量器の選び方を比較。キッチンの広さや使い方に合う台所用品をAmazon・楽天で見比べられます。',
+            'marker':'<section class="shelf">',
+            'heading':'一人暮らしの台所用品は、使い方から選ぼう',
+            'intro':'家庭で使う厨房道具・調理器具の選び方は、普段の料理を基準に考えるとシンプルです。セットで買いそろえる前に、手持ちの道具で足りないことを確認してみましょう。',
+            'items':[
+             ('温める・蒸す・一品を作る','シリコーンスチーマーやレンジマルチポットが比較候補。レンジの庫内寸法と容量を見て選ぶ。'),
+             ('ご飯を少量だけ用意する','電子レンジ専用炊飯器やレンジ土鍋。炊ける量・加熱手順・洗いやすさを確認する。'),
+             ('調味料や食材を量る','クッキングスケールと計量スプーンは役割が違う。よく使う単位や最小表示を比較する。')
+            ],
+            'note':'すでに鍋・フライパン・包丁があるなら、使う頻度の低い器具まで買い足す必要はありません。',
+            'cta':'掲載の調理器具を比較する',
+            'jump':'products-cooking-tools',
+            'slug':'調理用品/'
+           },
+           'storage':{
+            'sha':'b29f7393a9c80a0e3a9257e433fe4d12a9a56070b10437ad1440b4683172618f',
+            'old':'収納グッズの選び方｜狭い部屋でも取り出しやすく片づけやすく',
+            'title':'一人暮らしの収納グッズの選び方｜狭い部屋でもすっきり片づけるコツ',
+            'desc':'一人暮らしの収納は増やすより、使う場所・空いている場所に合う道具を選ぶことから。収納ボックス、卓上ラック、クローゼット用品、デスク下収納を比較し、Amazon・楽天で確認できます。',
+            'marker':'<section class="shelf">',
+            'heading':'一人暮らしの収納｜まず片づけたい場所を決める',
+            'intro':'ワンルームや狭い部屋では、床に収納家具を増やすほど生活スペースが狭くなることも。毎日使う物と季節物を分けて、今ある空間を使う方法から考えてみましょう。',
+            'items':[
+             ('机まわりの小物や書類','卓上ラック、レターケース、小物収納ケースを比較。使う物がすぐ取り出せるか、机の奥行きにも注目。'),
+             ('床を広く使いたい','デスク下の収納やケーブルトレーを検討。取り付け寸法、耐荷重、椅子や脚との干渉を確認。'),
+             ('季節の衣類がかさばる','衣類圧縮バッグやクローゼット用品が候補。素材や保管条件を確認し、頻繁に使う衣類には出し入れのしやすいものを。')
+            ],
+            'note':'買う前に置き場所の幅・奥行き・高さを測り、扉や引き出しを開ける余裕も残しましょう。',
+            'cta':'収納・整理用品を比較する',
+            'jump':'products-storage-organization',
+            'slug':'収納と整理用品/'
+           },
+           'rice':{
+            'sha':'d0baeff826c122e4dee2cf6c00831c0667f181ea1256a552254110a7cf7ecf36',
+            'old':'玄米パックご飯おすすめランキング10選｜まずいと感じる理由とレンジでおいしく食べるコツ',
+            'title':'玄米パックご飯おすすめ10選｜初心者向けの選び方とまずいと感じる理由',
+            'desc':'玄米パックご飯はまずい？マルちゃん玄米ごはんなど10商品を、初心者も選びやすいよう原材料・香りや食感・一食の量で比較。レンジで食べられる玄米の選び方を村田の経験とともに紹介します。',
+            'marker':'<section aria-labelledby="murata-brown-rice">',
+            'heading':'玄米パックご飯はまずい？ 初心者はどれから試す？',
+            'intro':'マルちゃんの「玄米ごはん」など、どの商品も万人が同じようにおいしいと感じるとは限りません。まずは好みの食感と一食の量、続けやすさで比較しましょう。全商品を実食した評価ではなく、掲載仕様を基にした選び方です。',
+            'items':[
+             ('玄米らしい歯ごたえが好き','第1位のマルちゃん 玄米ごはん160gなどを候補に。量や原材料を購入前に確認。'),
+             ('硬さが苦手・初めての玄米','発芽玄米ごはんや金芽ロウカット玄米ごはんも比較候補。加工方法や原材料を見て、自分が試したい一膳を選ぶ。'),
+             ('いろいろな食感を楽しみたい','大麦やもち麦入り、寝かせ玄米なども候補に。食感の好みと必要な量を見ながら選ぶ。')
+            ],
+            'note':'好みが分からないうちは、いきなり大容量を買わず、少量から。温め方は商品の表示に従ってください。',
+            'cta':'玄米パックご飯10商品を見る',
+            'jump':'topic-8',
+            'slug':'玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/'
+           }
+          }
+          style='''<style id="kurashi-query-guide-css-20261225">
+          #kurashi-query-guide-20261225{box-sizing:border-box;margin:20px 0;padding:clamp(14px,3vw,26px);border:1px solid #e2c5ac;border-radius:14px;background:#fffaf2;color:#342a24;min-width:0}
+          #kurashi-query-guide-20261225 .query-kicker{margin:0 0 3px;color:#8b3a26;font-size:12px;font-weight:800;letter-spacing:.06em}
+          #kurashi-query-guide-20261225 h2{color:#752b25;margin:0 0 10px;font-size:clamp(19px,3vw,26px);line-height:1.5;overflow-wrap:anywhere}
+          #kurashi-query-guide-20261225 p{margin:7px 0;font-size:15px;line-height:1.75;overflow-wrap:anywhere;text-align:left}
+          #kurashi-query-guide-20261225 .query-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+          #kurashi-query-guide-20261225 .query-choice{min-width:0;box-sizing:border-box;background:#fff;border:1px solid #ebd7c8;border-radius:9px;padding:13px}
+          #kurashi-query-guide-20261225 .query-choice strong{color:#802b28;font-size:15px;line-height:1.5;display:block;overflow-wrap:anywhere}
+          #kurashi-query-guide-20261225 .query-choice p{margin:6px 0 0;font-size:14px}
+          #kurashi-query-guide-20261225 .query-note{font-size:13px;color:#695144}
+          #kurashi-query-guide-20261225 a.query-jump{box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-height:47px;width:fit-content;max-width:100%;padding:10px 20px;border-radius:9px;background:#922e26;color:#fff!important;text-decoration:none;font-size:15px;font-weight:800;text-align:center;line-height:1.4;margin:14px 0 0}
+          #kurashi-query-guide-20261225 a.query-jump:focus-visible{outline:3px solid #c17735;outline-offset:3px}
+          @media(max-width:640px){#kurashi-query-guide-20261225 .query-choices{grid-template-columns:1fr;gap:7px}#kurashi-query-guide-20261225 p{font-size:14px}#kurashi-query-guide-20261225 a.query-jump{width:100%}}
+          </style>'''
+          class P(HTMLParser):
+              def __init__(self):super().__init__(convert_charrefs=True);self.links=Counter();self.images=Counter();self.canon=[];self.ids=set();self.scripts=[];self.in_script=False
+              def handle_starttag(self,t,attrs):
+                  a=dict(attrs)
+                  if t=='a' and a.get('href'):self.links[a['href']]+=1
+                  if t=='img' and a.get('src'):self.images[a['src']]+=1
+                  if t=='link' and a.get('rel','').lower()=='canonical':self.canon.append(a.get('href'))
+                  if a.get('id'):self.ids.add(a['id'])
+                  if t=='script':self.in_script=True;self.scripts.append(('src',a.get('src')))
+              def handle_endtag(self,t):
+                  if t=='script':self.in_script=False
+              def handle_data(self,d):
+                  if self.in_script:self.scripts.append(d)
+          def parse(s):p=P();p.feed(s);return p
+          for name,c in cfg.items():
+              raw=Path(name+'.original').read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==c['sha'],name+' public source changed'
+              s=raw.decode(); old=s; p=parse(old)
+              assert c['jump'] in p.ids and 'kurashi-query-guide-20261225' not in s,(name,c['jump'])
+              oldtitle=c['old']+'｜暮らしのいいもの案内所'; newtitle=c['title']+'｜暮らしのいいもの案内所'
+              assert s.count('<title>'+oldtitle+'</title>')==1 and s.count('<h1>'+c['old']+'</h1>')==1,name
+              s=s.replace('<title>'+oldtitle+'</title>','<title>'+newtitle+'</title>',1).replace('<h1>'+c['old']+'</h1>','<h1>'+c['title']+'</h1>',1)
+              # Keep all old body copy; align only the redundant matching H2 with its role.
+              oldh2='<h2>'+c['old']+'</h2>'
+              if s.count(oldh2)==1:
+                  s=s.replace(oldh2,'<h2>'+('調理器具選びで大切なこと' if name=='cooking' else '収納用品を選ぶ前に考えたいこと')+'</h2>',1)
+              pattern=r'<meta\b(?=[^>]*\bname\s*=\s*["\']description["\'])[^>]*>'
+              s,n=re.subn(pattern,lambda _: '<meta name="description" content="'+html.escape(c['desc'],quote=True)+'">',s,flags=re.I);assert n==1,name
+              # If already present, align social preview metadata without adding unrequested tags.
+              for key,value in [('og:title',newtitle),('twitter:title',newtitle),('og:description',c['desc']),('twitter:description',c['desc'])]:
+                  pat=r'<meta\b(?=[^>]*\b(?:name|property)\s*=\s*["\']'+re.escape(key)+r'["\'])[^>]*>'
+                  def repl(m):return re.sub(r'(\bcontent\s*=\s*)(["\'])(.*?)\2',lambda a:a.group(1)+a.group(2)+html.escape(value,quote=True)+a.group(2),m.group(0),flags=re.I)
+                  s=re.sub(pat,repl,s,flags=re.I)
+              choices=''.join('<div class="query-choice"><strong>'+html.escape(a)+'</strong><p>'+html.escape(b)+'</p></div>' for a,b in c['items'])
+              block='<section id="kurashi-query-guide-20261225" aria-labelledby="kurashi-query-guide-title"><p class="query-kicker">買う前の早見ガイド</p><h2 id="kurashi-query-guide-title">'+html.escape(c['heading'])+'</h2><p>'+html.escape(c['intro'])+'</p><div class="query-choices">'+choices+'</div><p class="query-note">'+html.escape(c['note'])+'</p><a class="query-jump" href="#'+c['jump']+'">'+html.escape(c['cta'])+' →</a></section>'
+              assert s.count(c['marker'])==1 and s.count('</head>')==1,name
+              s=s.replace(c['marker'],block+c['marker'],1).replace('</head>',style+'</head>',1)
+              q=parse(s)
+              assert q.links==p.links+Counter(['#'+c['jump']]),name+' link changed'
+              assert q.images==p.images and q.canon==p.canon and q.scripts==p.scripts,name+' assets or canonical changed'
+              # Product cards, links, and the complete original sections stay unchanged.
+              assert re.findall(r'<article\b.*?</article>',old,re.S)==re.findall(r'<article\b.*?</article>',s,re.S),name+' product articles changed'
+              new=s.encode('utf-8');Path(name+'.revised').write_bytes(new)
+              Path(name+'.old.sha').write_text(c['sha']+'\n');Path(name+'.new.sha').write_text(hashlib.sha256(new).hexdigest()+'\n')
+              print('PASS preserved all products, existing links/images/scripts/canonicals',name,len(p.links),len(p.images),flush=True)
+          Path('expected.json').write_text(json.dumps(cfg,ensure_ascii=False))
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          import sys,json
+          from urllib.parse import quote
+          from playwright.sync_api import sync_playwright
+          from pathlib import Path
+          live='--live' in sys.argv
+          cfg=json.load(open('expected.json'))
+          base='https://rakudadou.sakura.ne.jp/kurashi/'
+          with sync_playwright() as pw:
+              browser=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+              for name,c in cfg.items():
+                  url=base+quote(c['slug'],safe='/')+'?v=20261225-search-guide'
+                  for w,m in ((390,True),(1366,False)):
+                      ctx=browser.new_context(viewport={'width':w,'height':900},is_mobile=m,has_touch=m)
+                      pg=ctx.new_page()
+                      def route(r):
+                          if not r.request.url.startswith('https://rakudadou.sakura.ne.jp/'):return r.abort()
+                          if not live and r.request.is_navigation_request():return r.fulfill(content_type='text/html; charset=utf-8',path=name+'.revised')
+                          return r.continue_()
+                      pg.route('**/*',route)
+                      resp=pg.goto(url,wait_until='domcontentloaded',timeout=45000)
+                      assert resp.status==200
+                      assert pg.title()==c['title']+'｜暮らしのいいもの案内所' and pg.locator('h1').inner_text()==c['title'],name
+                      assert pg.locator('meta[name="description"]').get_attribute('content')==c['desc']
+                      guide=pg.locator('#kurashi-query-guide-20261225')
+                      assert guide.count()==1 and guide.is_visible() and guide.locator('.query-choice').count()==3
+                      jump=guide.locator('a.query-jump'); assert jump.get_attribute('href')=='#'+c['jump']
+                      jump.scroll_into_view_if_needed(); box=jump.bounding_box()
+                      assert box and box['height']>=44 and box['x']>=-1 and box['x']+box['width']<=w+2,(name,w,box)
+                      assert guide.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2'),(name,w,'guide overflow')
+                      jump.click(); assert pg.url.endswith('#'+c['jump'])
+                      target=pg.locator('#'+c['jump']); assert target.count()==1 and target.is_visible()
+                      print('PASS', 'LIVE' if live else 'PREVIEW',name,w,'title, meta, comparison guide, same-page product jump, no guide overflow',flush=True)
+                      ctx.close()
+              browser.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/kurashi-seo-three.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/kurashi-seo-three\.[a-zA-Z0-9]+$ ]]
+          tar -cf - cooking.revised cooking.old.sha cooking.new.sha storage.revised storage.old.sha storage.new.sha rice.revised rice.old.sha rice.new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          base=/home/rakudadou/www/kurashi
+          target(){ case "$1" in cooking) printf '%s' "$base/調理用品/index.html";; storage) printf '%s' "$base/収納と整理用品/index.html";; rice) printf '%s' "$base/玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/index.html";; esac; }
+          for n in cooking storage rice; do
+            f=$(target "$n")
+            test -f "$f" && test ! -L "$f"
+            test "$(sha256 -q "$f")" = "$(cat "$stage/$n.old.sha")"
+            test "$(sha256 -q "$stage/$n.revised")" = "$(cat "$stage/$n.new.sha")"
+            cp -p "$f" "$stage/$n.backup"
+            chmod 644 "$stage/$n.revised"
+          done
+          recover(){ for n in cooking storage rice; do f=$(target "$n"); if test "$(sha256 -q "$f")" = "$(cat "$stage/$n.new.sha")"; then cp -p "$stage/$n.backup" "$stage/$n.restore"; mv -f "$stage/$n.restore" "$f"; fi; done; }
+          trap recover EXIT
+          for n in cooking storage rice; do f=$(target "$n"); mv -f "$stage/$n.revised" "$f"; test "$(sha256 -q "$f")" = "$(cat "$stage/$n.new.sha")"; done
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          base=/home/rakudadou/www/kurashi
+          target(){ case "$1" in cooking) printf '%s' "$base/調理用品/index.html";; storage) printf '%s' "$base/収納と整理用品/index.html";; rice) printf '%s' "$base/玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/index.html";; esac; }
+          for n in cooking storage rice; do f=$(target "$n"); if test "$(sha256 -q "$f")" = "$(cat "$stage/$n.new.sha")"; then cp -p "$stage/$n.backup" "$stage/$n.restore"; mv -f "$stage/$n.restore" "$f"; fi; done
+          ROLLBACK
+            exit 1
+          fi
+          echo KURASHI_SEO_THREE_LIVE
