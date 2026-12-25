@@ -1,0 +1,38 @@
+name: Find missing offer placeholders
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/kurashi-missing-card-inspect-20261225.yml']
+permissions: {}
+jobs:
+  audit:
+    if: github.event.head_commit.message == 'Find missing offer placeholders'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Measure public cards at desktop and smartphone widths
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet beautifulsoup4 playwright
+          python3 - <<'PY'
+          from urllib.request import urlopen
+          from urllib.parse import quote,urlsplit
+          from bs4 import BeautifulSoup
+          from playwright.sync_api import sync_playwright
+          base='https://rakudadou.sakura.ne.jp/kurashi/'
+          cases={'ストレッチとコンディショニング用品/':'B041','収納と整理用品/':'D041','食品と飲料/':'B09M4447L4','セルフで選ぶ/':'KSH002'}
+          with sync_playwright() as pw:
+            b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+            ctx=b.new_context(viewport={'width':1366,'height':900})
+            ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(base) and r.request.resource_type not in ('image','font','media') else r.abort())
+            p=ctx.new_page()
+            for slug,i in cases.items():
+              u=base+quote(slug,safe='/')
+              s=BeautifulSoup(urlopen(u,timeout=25).read(),'html.parser')
+              c=s.select_one('article[data-product-id="'+i+'"]')
+              print('PAGE',slug,i,'source',str(c)[:6500],flush=True)
+              p.goto(u,wait_until='domcontentloaded')
+              x=p.locator('article[data-product-id="'+i+'"]').first
+              print('RENDER',x.evaluate('e=>[...e.children].map(c=>[c.tagName,c.className,c.innerText.slice(0,120),c.getBoundingClientRect().height,getComputedStyle(c).display,getComputedStyle(c).marginTop,getComputedStyle(c).flex])'),flush=True)
+            b.close()
+          PY
