@@ -1,0 +1,192 @@
+name: Unify affiliate product photo display frames
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/kurashi-affiliate-photo-frames-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.event.head_commit.message == 'Unify affiliate product photo display frames'
+    steps:
+      - name: Measure and align product cards without changing content
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          mkdir -p original revised
+          cat > pages.json <<'JSON'
+          [["自宅筋トレ器具・プロテイン・掃除用品/",3],["ストレッチとコンディショニング用品/",5],["セルフで選ぶ/",156],["プロテインとサプリメント/",28],["プロテイン・調理用品・食事管理用品/",1],["ランニングシューズ/",10],["健康管理用品/",4],["収納と整理用品/",20],["掃除と洗濯用品/",19],["掃除用品・洗濯用品・収納グッズ/",1],["暮らしの便利グッズ/",13],["有酸素運動用品/",1],["温度と湿度と空気環境用品/",8],["睡眠と寝具用品/",8],["筋トレ器具・ストレッチ用品・健康管理グッズ/",1],["筋力トレーニング用品/",11],["調理用品/",12],["身体のセルフケア用品/",2],["食品と飲料/",26],["食品保存と作り置き用品/",7]]
+          JSON
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          Path('targets.txt').write_text('\n'.join(slug+'index.html' for slug,n in json.load(open('pages.json')))+'\n')
+          PY
+          connect "tar -cf - -C '/home/rakudadou/www/kurashi' -T -" < targets.txt > source.tar
+          tar -xf source.tar -C original
+          python3 -m pip install --quiet beautifulsoup4 playwright
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import json,hashlib,re
+          from urllib.parse import quote
+          from urllib.request import Request,urlopen
+          from concurrent.futures import ThreadPoolExecutor
+          from bs4 import BeautifulSoup
+          pages=json.load(open('pages.json'))
+          selector='a[href*="rpx.a8.net"] img[src*="thumbnail.image.rakuten.co.jp"]:not([width="1"]):not([height="1"])'
+          css=r'''<style id="kurashi-affiliate-photo-frames-20261225">
+          html body a[href*="rpx.a8.net"] img[src*="thumbnail.image.rakuten.co.jp"]:not([width="1"]):not([height="1"]),
+          html body :is(#main,#catalog-list,main,section,article,.page,.product-card) a[href*="rpx.a8.net"] img[src*="thumbnail.image.rakuten.co.jp"]:not([width="1"]):not([height="1"]){
+            box-sizing:border-box!important;
+            display:block!important;
+            width:128px!important;
+            min-width:0!important;
+            max-width:100%!important;
+            height:128px!important;
+            min-height:128px!important;
+            max-height:128px!important;
+            aspect-ratio:auto!important;
+            object-fit:contain!important;
+            object-position:center!important;
+            margin-inline:auto!important;
+            padding:0!important;
+            flex:0 0 auto!important;
+          }
+          </style>'''
+          base='https://rakudadou.sakura.ne.jp/kurashi/'
+          def prepare(row):
+           slug,n=row;path=slug+'index.html';raw=(Path('original')/path).read_bytes();s=raw.decode()
+           assert s.count('</head>')==1 and 'kurashi-affiliate-photo-frames-20261225' not in s,slug
+           soup=BeautifulSoup(s,'html.parser')
+           photos=soup.select(selector)
+           assert len(photos)>=n,(slug,len(photos),n)
+           with urlopen(Request(base+quote(slug,safe='/'),headers={'User-Agent':'Mozilla/5.0'}),timeout=25) as resp: assert resp.status==200 and resp.read()==raw,(slug,'public source mismatch')
+           new=s.replace('</head>',css+'</head>',1)
+           assert new.replace(css,'',1).encode()==raw
+           out=Path('revised')/path;out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes(new.encode())
+           print('PREPARED',slug,len(photos),flush=True)
+           return(path,hashlib.sha256(raw).hexdigest(),hashlib.sha256(new.encode()).hexdigest())
+          with ThreadPoolExecutor(max_workers=5) as ex:manifest=list(ex.map(prepare,pages))
+          Path('manifest.tsv').write_text(''.join('\t'.join(x)+'\n' for x in manifest))
+          
+          PY
+          python3 build.py
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import quote,urlsplit
+          from pathlib import Path
+          import json,sys
+          pages=json.load(open('pages.json'))
+          base='https://rakudadou.sakura.ne.jp/kurashi/'
+          live='--live' in sys.argv
+          js=r'''()=>{
+          const r=e=>e.getBoundingClientRect(),vis=e=>r(e).width>0&&r(e).height>0;
+          const photos=[...document.querySelectorAll('a[href*="rpx.a8.net"] img[src*="thumbnail.image.rakuten.co.jp"]:not([width="1"]):not([height="1"])')].filter(vis).map(i=>({src:i.getAttribute('src'),href:i.closest('a').getAttribute('href'),h:r(i).height,w:r(i).width,fit:getComputedStyle(i).objectFit,nh:i.naturalHeight,nw:i.naturalWidth,cell:i.closest('td')?r(i.closest('td')).width:null}));
+          const pixels=[...document.querySelectorAll('img[width="1"][height="1"]')].map(i=>({src:i.getAttribute('src'),w:r(i).width,h:r(i).height}));
+          const cards=[...document.querySelectorAll('.product-grid')].map(g=>({overflow:getComputedStyle(g).overflowX,groupW:r(g).width,items:[...g.querySelectorAll(':scope>article.product-card')].filter(vis).map(c=>({id:c.dataset.productId,w:r(c).width,h:r(c).height,clip:c.scrollWidth>c.clientWidth+3,links:[...c.querySelectorAll('a')].map(a=>a.getAttribute('href')),cta:[...c.querySelectorAll('a.product-cta,a.kurashi-review-link')].filter(vis).map(a=>({fit:a.scrollHeight<=a.clientHeight+2&&a.scrollWidth<=a.clientWidth+2,h:r(a).height}))}))})).filter(g=>g.items.length);
+          return {photos,pixels,cards,overflow:document.documentElement.scrollWidth>innerWidth+2}
+          }'''
+          def read(ctx,slug,variant):
+           p=ctx.new_page()
+           def route(req):
+            u=urlsplit(req.request.url)
+            if req.request.resource_type=='image' and u.netloc=='thumbnail.image.rakuten.co.jp':return req.continue_()
+            if not req.request.url.startswith(base) or req.request.resource_type in ('image','media','font'):return req.abort()
+            if variant!='live' and req.request.is_navigation_request():return req.fulfill(content_type='text/html; charset=utf-8',path=str(Path(variant)/(slug+'index.html')))
+            return req.continue_()
+           p.route('**/*',route)
+           resp=p.goto(base+quote(slug,safe='/')+'?v=20261225-affiliate-photo-frames',wait_until='domcontentloaded',timeout=35000)
+           assert resp.status==200
+           p.wait_for_timeout(400)
+           result=p.evaluate(js);p.close();return result
+          def ht(x):return round(min(i['h'] for i in x),1),round(max(i['h'] for i in x),1)
+          with sync_playwright() as pw:
+           b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,m in ((320,True),(390,True),(1366,False)):
+            ctx=b.new_context(viewport={'width':w,'height':900},is_mobile=m,has_touch=m)
+            for slug,n in pages:
+             a=read(ctx,slug,'original');z=read(ctx,slug,'live' if live else 'revised');x=a['photos'];y=z['photos']
+             assert x and len(x)==len(y),(slug,w,len(x),len(y))
+             if w!=320:assert len(y)==n,(slug,w,n,len(y))
+             assert [(i['src'],i['href']) for i in x]==[(i['src'],i['href']) for i in y]
+             bad=[(round(i['h'],1),round(i['w'],1),i['fit']) for i in y if abs(i['h']-128)>1 or i['w']<=0 or i['w']>129 or i['fit']!='contain']
+             assert not bad,(slug,w,'photo dimensions',bad[:10])
+             assert not z['overflow'] or a['overflow'],(slug,w,'new page overflow')
+             assert a['pixels']==z['pixels'],(slug,w,'tracking pixels changed')
+             assert len(a['cards'])==len(z['cards'])
+             for g,k in zip(a['cards'],z['cards']):
+              assert g['overflow']==k['overflow'] and abs(g['groupW']-k['groupW'])<=2,(slug,w,'grid changed')
+              assert len(g['items'])==len(k['items'])
+              for old,new in zip(g['items'],k['items']):
+               assert old['id']==new['id'] and old['links']==new['links'] and abs(old['w']-new['w'])<=2
+               assert not new['clip'] or old['clip'],(slug,w,new['id'],'card clipping')
+               assert len(old['cta'])==len(new['cta'])
+               assert all(not a['fit'] or b['fit'] for a,b in zip(old['cta'],new['cta'])),(slug,w,new['id'],'button clipped')
+              oldspread=max(v['h'] for v in g['items'])-min(v['h'] for v in g['items'])
+              newspread=max(v['h'] for v in k['items'])-min(v['h'] for v in k['items'])
+              assert newspread<=max(3,oldspread+2),(slug,w,'height spread',oldspread,newspread)
+             print('PHOTO_VERIFY','LIVE' if live else 'PREVIEW',w,slug,len(y),'before',ht(x),'after',ht(y),'loaded',sum(i['nh']>0 for i in y),flush=True)
+            ctx.close()
+           b.close()
+          print('PASS affiliate photo frames 128px contain; exact picture URLs, affiliate links, original cards and tracking pixels preserved')
+          
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/kurashi-affiliate-photo.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/kurashi-affiliate-photo\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised manifest.tsv | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          dest=/home/rakudadou/www/kurashi
+          tab=$(printf '\t')
+          while IFS="$tab" read -r p old new; do
+            f="$dest/$p"
+            test -f "$f" && test ! -L "$f"
+            test "$(sha256 -q "$f")" = "$old"
+            test "$(sha256 -q "$stage/revised/$p")" = "$new"
+            mkdir -p "$stage/backup/$(dirname "$p")"
+            cp -p "$f" "$stage/backup/$p"
+            chmod 644 "$stage/revised/$p"
+          done < "$stage/manifest.tsv"
+          recover(){
+            while IFS="$tab" read -r p old new; do
+              f="$dest/$p"
+              if test "$(sha256 -q "$f")" = "$new"; then cp -p "$stage/backup/$p" "$stage/restore"; mv -f "$stage/restore" "$f"; fi
+            done < "$stage/manifest.tsv"
+          }
+          trap recover EXIT
+          while IFS="$tab" read -r p old new; do
+            f="$dest/$p"; mv -f "$stage/revised/$p" "$f"; test "$(sha256 -q "$f")" = "$new"
+          done < "$stage/manifest.tsv"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          dest=/home/rakudadou/www/kurashi
+          tab=$(printf '\t')
+          while IFS="$tab" read -r p old new; do
+            f="$dest/$p"
+            if test "$(sha256 -q "$f")" = "$new"; then cp -p "$stage/backup/$p" "$stage/restore"; mv -f "$stage/restore" "$f"; fi
+          done < "$stage/manifest.tsv"
+          ROLLBACK
+            exit 1
+          fi
+          echo KURASHI_AFFILIATE_PHOTO_FRAMES_LIVE
