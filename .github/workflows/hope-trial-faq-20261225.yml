@@ -1,0 +1,181 @@
+name: Add HOPE trial FAQ
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-trial-faq-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  form:
+    if: github.event.head_commit.message == 'Add HOPE trial FAQ'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Preview and deploy trial page improvement
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          
+          connect "cat '/home/rakudadou/www/hope-mobile/体験トレーニング/index.html'" > trial.original
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import re, hashlib, html
+          old=Path('trial.original').read_bytes()
+          s=old.decode('utf-8')
+          assert 'id="hope-trial-hero-v2-20261225"' in s
+          assert 'id="hope-trial-faq"' not in s
+          faqs=[
+            ('運動が苦手でも、体験できますか？','はい。運動経験や体力に合わせて、無理のない内容から始めます。運動を久しぶりに再開する方も、まずはご相談ください。'),
+            ('加圧トレーニングは初めてでも大丈夫ですか？','初めての方にもトレーナーがマンツーマンで説明し、体調やご希望に合わせて進めます。分からないことは遠慮なくお尋ねください。'),
+            ('体験では何をするのですか？','まず、運動の目的やお悩み、ご希望をお伺いします。そのうえで、体力に合わせたトレーニングを体験していただきます。'),
+            ('体験料金と所要時間は？','パーソナル体験は初回約60分で3,000円、加圧だけの体験は初回約30分で0円です。'),
+            ('当日、入会を決めないといけませんか？','いいえ。体験だけでも大丈夫です。無理な勧誘はありませんので、ご自身に合うかどうかをゆっくり考えてください。'),
+            ('ほかのお客様と一緒に運動するのですか？','HOPEは完全予約制のマンツーマントレーニングです。貸切空間なので、周りの目を気にせずご自身のペースで運動できます。'),
+            ('何を持って行けばいいですか？','動きやすい服装でお越しください。その他の持ち物は、このページの「持ち物」案内をご確認ください。'),
+            ('車で行けますか？','はい。無料駐車場を1台ご用意しています。場所が分かりにくい場合は、ご予約時にお気軽にお尋ねください。'),
+            ('予約はどのように確定しますか？','Webの体験予約フォームや公式LINEから希望日時をお知らせください。HOPEからの返信で日時が確定します。')
+          ]
+          rows=''.join('<details><summary><span class="faq-letter" aria-hidden="true">Q</span><span>'+html.escape(q)+'</span><span class="faq-toggle" aria-hidden="true"></span></summary><div class="faq-answer"><span class="faq-letter" aria-hidden="true">A</span><p>'+html.escape(a)+'</p></div></details>' for q,a in faqs)
+          faq='<section id="hope-trial-faq" aria-labelledby="hope-trial-faq-title"><div class="faq-heading"><span>FIRST VISIT FAQ</span><h2 id="hope-trial-faq-title">体験前のよくある質問</h2><p>体験前に気になることをまとめました。</p></div><div class="faq-list">'+rows+'</div><p class="faq-foot">ほかにも気になることがあれば、ご予約前でもお気軽にご相談ください。</p></section>'
+          contact=re.search(r'<(?:section|div)\b[^>]*\bid="contact"[^>]*>',s)
+          assert contact, 'Contact section not found; no changes made'
+          at=contact.start()
+          s=s[:at]+faq+s[at:]
+          css='''<style id="hope-trial-faq-css-20261225">
+          #hope-trial-faq{box-sizing:border-box;margin:24px 0;padding:clamp(15px,3.4vw,30px);border:1px solid #e3cdc0;border-radius:16px;background:#fff8f0;color:#392c26;scroll-margin-top:20px}
+          #hope-trial-faq .faq-heading{text-align:center;margin:0 0 19px}
+          #hope-trial-faq .faq-heading>span{display:block;color:#a06d47;font-size:11px;font-weight:800;letter-spacing:.16em;margin-bottom:5px}
+          #hope-trial-faq .faq-heading h2{margin:0;color:#71343a;font-size:clamp(22px,3.5vw,30px);line-height:1.4}
+          #hope-trial-faq .faq-heading p,#hope-trial-faq .faq-foot{font-size:14px;line-height:1.6;color:#655349;margin:8px 0 0;text-align:center}
+          #hope-trial-faq .faq-list{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+          #hope-trial-faq details{background:#fff;border:1px solid #e4d4ca;border-radius:11px;min-width:0;overflow:hidden}
+          #hope-trial-faq summary{display:grid;grid-template-columns:26px minmax(0,1fr) 20px;gap:10px;align-items:center;list-style:none;cursor:pointer;font-size:15px;font-weight:800;color:#4a302b;min-height:52px;box-sizing:border-box;padding:12px 14px;line-height:1.5;text-align:left}
+          #hope-trial-faq summary::-webkit-details-marker{display:none}
+          #hope-trial-faq summary:focus-visible{outline:3px solid #be8050;outline-offset:-3px}
+          #hope-trial-faq .faq-letter{display:inline-grid;place-items:center;align-self:start;width:26px;height:26px;border-radius:50%;font-size:14px;font-weight:900;background:#87343a;color:white;line-height:1}
+          #hope-trial-faq .faq-toggle{position:relative;width:18px;height:18px}
+          #hope-trial-faq .faq-toggle:before,#hope-trial-faq .faq-toggle:after{content:"";position:absolute;background:#87343a;top:8px;left:3px;width:12px;height:2px;border-radius:1px}
+          #hope-trial-faq .faq-toggle:after{transform:rotate(90deg)}
+          #hope-trial-faq details[open] .faq-toggle:after{transform:rotate(0)}
+          #hope-trial-faq details[open] summary{background:#fffaf5}
+          #hope-trial-faq .faq-answer{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;align-items:start;padding:12px 14px 16px;border-top:1px solid #efe3d9;text-align:left}
+          #hope-trial-faq .faq-answer .faq-letter{background:#ead6bd;color:#633c23}
+          #hope-trial-faq .faq-answer p{margin:0;font-size:14px;line-height:1.75;overflow-wrap:anywhere}
+          #hope-trial-faq .faq-foot{margin-top:16px}
+          @media(max-width:480px){#hope-trial-faq summary{font-size:14px;padding:12px 10px;gap:8px}#hope-trial-faq .faq-answer{padding:12px 10px;gap:8px}#hope-trial-faq .faq-heading p,#hope-trial-faq .faq-foot{font-size:13px}}
+          </style>'''
+          assert s.count('</head>')==1
+          s=s.replace('</head>',css+'</head>',1)
+          assert s.replace(faq,'',1).replace(css,'',1).encode()==old, 'Unrelated page edits detected'
+          new=s.encode()
+          Path('trial.revised').write_bytes(new)
+          Path('trial.old.sha').write_text(hashlib.sha256(old).hexdigest()+'\n')
+          Path('trial.new.sha').write_text(hashlib.sha256(new).hexdigest()+'\n')
+          print('PASS: 9 FAQs added, only FAQ and its styles inserted; original page byte-for-byte preserved')
+          PY
+          python3 build.py
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import re,sys
+          from pathlib import Path
+          live='--live' in sys.argv
+          html=Path('trial.original').read_text()
+          canonical=re.search(r'<link rel="canonical" href="([^"]+)"',html).group(1)
+          url=canonical+'?v=20261225-trial-faq'
+          with sync_playwright() as pw:
+           b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,m,h in ((320,True,800),(390,True,844),(768,True,1024),(1366,False,900)):
+            ua=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if m else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36')
+            ctx=b.new_context(viewport={'width':w,'height':h},is_mobile=m,has_touch=m,user_agent=ua)
+            ctx.route(re.compile(r'https://[^/]*(google-analytics|googletagmanager)[^/]*'),lambda r:r.abort())
+            p=ctx.new_page()
+            if not live:
+             p.goto(url,wait_until='domcontentloaded',timeout=45000)
+             target=p.url
+             p.route(target,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='trial.revised'))
+             p.reload(wait_until='domcontentloaded',timeout=45000)
+            else:
+             res=p.goto(url,wait_until='domcontentloaded',timeout=45000); assert res.status==200
+            hero=p.locator('#hope-trial-hero-v2-20261225')
+            assert hero.count()==1 and hero.is_visible() and '3,000' in hero.inner_text() and '0' in hero.locator('.trial-plan').nth(1).inner_text() and '約30分' in hero.inner_text()
+            for sel,expected in [('#hope-trial-first-web','https://www.rakudadou.jp/hope-mobile/trial-request.php'),('#hope-trial-first-line','https://lin.ee/oIkHYzi')]:
+             a=p.locator(sel+':visible')
+             assert a.count()==1 and a.get_attribute('href')==expected
+             box=a.bounding_box()
+             assert box and box['x']>=-1 and box['x']+box['width']<=w+2 and box['y']>=0 and box['y']+box['height']<=h and box['height']>=44,(w,sel,box)
+             assert a.evaluate('(e)=>{let r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}')
+            assert p.locator('#hope-member-trial').count()==1 and p.locator('.hero-call').get_attribute('href')=='tel:0836398200'
+            studio=hero.locator('.trial-hero-studio img')
+            assert studio.count()==1
+            p.wait_for_function('document.querySelector(".trial-hero-studio img").complete && document.querySelector(".trial-hero-studio img").naturalWidth>0',timeout=30000)
+            if w>=1000:
+             copy=hero.locator('.hero-copy').bounding_box()
+             pic=hero.locator('.trial-hero-studio').bounding_box()
+             assert pic['x']>copy['x']+copy['width'] and pic['y']<h
+            assert p.evaluate('document.documentElement.scrollWidth <= innerWidth + 2'), w
+            p.locator('#hope-trial-actual-photos-20261224').scroll_into_view_if_needed()
+            imgs=p.locator('#hope-trial-actual-photos-20261224 img')
+            assert imgs.count()==1
+            p.wait_for_function('Array.from(document.querySelectorAll("#hope-trial-actual-photos-20261224 img")).every(e=>e.complete && e.naturalWidth>0)',timeout=30000)
+            faq=p.locator('#hope-trial-faq')
+            assert faq.count()==1
+            assert faq.locator('details').count()==9
+            for row in faq.locator('details').all():
+             summary=row.locator('summary')
+             summary.scroll_into_view_if_needed()
+             assert summary.is_visible() and summary.bounding_box()['height']>=44
+             assert not row.locator('.faq-answer').is_visible()
+             summary.click()
+             assert row.locator('.faq-answer').is_visible()
+             assert p.evaluate('document.documentElement.scrollWidth <= innerWidth + 2'), w
+             summary.click()
+             assert not row.locator('.faq-answer').is_visible()
+            assert p.locator('#contact').count()==1
+            print('PASS all 9 FAQs expand and collapse; no overflow',w,flush=True)
+            print('PASS', 'LIVE' if live else 'PREVIEW',w,'both CTA above fold and clickable; studio and actual consultation photo loaded; phone/member links preserved',flush=True)
+            ctx.close()
+           b.close()
+          PY
+          python3 -m pip install --quiet playwright
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-trial-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-trial-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - trial.revised trial.old.sha trial.new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd '/home/rakudadou/www/hope-mobile/体験トレーニング'
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/trial.old.sha")"
+          test "$(sha256 -q "$stage/trial.revised")" = "$(cat "$stage/trial.new.sha")"
+          cp -p index.html "$stage/trial.backup"
+          chmod 644 "$stage/trial.revised"
+          recover(){ if test "$(sha256 -q index.html)" = "$(cat "$stage/trial.new.sha")"; then cp -p "$stage/trial.backup" "$stage/trial.restore"; mv -f "$stage/trial.restore" index.html; fi; }
+          trap recover EXIT
+          mv -f "$stage/trial.revised" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/trial.new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+           connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd '/home/rakudadou/www/hope-mobile/体験トレーニング'
+          if test "$(sha256 -q index.html)" = "$(cat "$stage/trial.new.sha")"; then cp -p "$stage/trial.backup" "$stage/trial.restore"; mv -f "$stage/trial.restore" index.html; fi
+          ROLLBACK
+           exit 1
+          fi
+          echo HOPE_TRIAL_FAQ_LIVE
