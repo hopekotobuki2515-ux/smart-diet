@@ -1,0 +1,171 @@
+name: Refresh Kurashi canonical sitemap
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/kurashi-canonical-sitemap-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    if: github.event.head_commit.message == 'Refresh Kurashi canonical sitemap'
+    steps:
+      - name: Crawl public pages and refresh only sitemap
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect "cat '/home/rakudadou/www/kurashi/sitemap.xml'" > sitemap.original
+          cat > build.py <<'PY'
+          from pathlib import Path
+          from urllib.parse import urlsplit, urljoin, unquote, quote
+          from urllib.request import Request, urlopen, build_opener, HTTPRedirectHandler
+          from urllib.error import HTTPError
+          from html.parser import HTMLParser
+          from xml.etree import ElementTree as ET
+          from concurrent.futures import ThreadPoolExecutor
+          from collections import defaultdict
+          import re, hashlib, html, sys
+          base='https://rakudadou.sakura.ne.jp/kurashi/'
+          ns='http://www.sitemaps.org/schemas/sitemap/0.9'
+          ET.register_namespace('',ns)
+          def normalize(u, origin=base):
+              try: p=urlsplit(urljoin(origin,u))
+              except ValueError: return None
+              if p.scheme!='https' or p.netloc!='rakudadou.sakura.ne.jp' or not p.path.startswith('/kurashi/') or p.query: return None
+              path=unquote(p.path)
+              if not(path.endswith('/') or path.endswith('.html')):return None
+              if any(x.startswith('.') for x in path.split('/') if x):return None
+              if re.search(r'(?:^|/)(?:assets|backup[^/]*|admin[^/]*|preview[^/]*|test[^/]*|video-check[^/]*)(?:/|\.html$)',path,re.I):return None
+              return 'https://rakudadou.sakura.ne.jp'+quote(path,safe='/')
+          class Page(HTMLParser):
+              def __init__(self):super().__init__(convert_charrefs=True);self.canon=[];self.robots=[];self.refs=set();self.title=[];self.intitle=False;self.main=0;self.hidden=0;self.body=[];self.h1=[];self.inh1=False
+              def handle_starttag(self,t,attrs):
+                  a=dict(attrs)
+                  if t=='title':self.intitle=True
+                  if t=='main':self.main+=1
+                  if t in ('script','style'):self.hidden+=1
+                  if t=='h1':self.inh1=True
+                  if t=='link' and 'canonical' in a.get('rel','').lower().split(): self.canon.append(a.get('href',''))
+                  if t=='meta' and a.get('name','').lower() in ('robots','googlebot'):self.robots.append(a.get('content',''))
+                  if t=='meta' and a.get('http-equiv','').lower()=='refresh':self.robots.append('noindex')
+                  if t=='a' and a.get('href'):self.refs.add(a['href'])
+              def handle_endtag(self,t):
+                  if t=='title':self.intitle=False
+                  if t=='main':self.main=max(0,self.main-1)
+                  if t in ('script','style'):self.hidden=max(0,self.hidden-1)
+                  if t=='h1':self.inh1=False
+              def handle_data(self,d):
+                  if self.intitle:self.title.append(d)
+                  if self.inh1:self.h1.append(d)
+                  if self.main and not self.hidden:self.body.append(d)
+          class LimitRedirect(HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  if not normalize(newurl):raise HTTPError(newurl,code,'out of scope redirect',headers,fp)
+                  return super().redirect_request(req,fp,code,msg,headers,newurl)
+          def fetch(u):
+              try:
+                  with build_opener(LimitRedirect()).open(Request(u,headers={'User-Agent':'Mozilla/5.0 Kurashi public sitemap verification'}),timeout=24) as r:
+                      final=normalize(r.url); status=r.status; ct=r.headers.get('Content-Type',''); robots=r.headers.get('X-Robots-Tag',''); raw=r.read()
+              except HTTPError as e:
+                  if e.code in (301,302,303,307,308,404,410):return (u,None,None,None,[],f'HTTP {e.code}')
+                  raise
+              if not final or status!=200 or 'text/html' not in ct.lower(): return (u,None,None,None,[],'non-html')
+              p=Page();p.feed(raw.decode('utf-8',errors='replace'))
+              title=' '.join(p.title).strip();h1=' '.join(p.h1).strip()
+              refs=[normalize(x,final) for x in p.refs]
+              if not title or '暮らしのいいもの案内所' not in title:
+                  return (u,final,None,None,[], 'not branded public page')
+              if 'noindex' in (robots+' '+' '.join(p.robots)).lower():return (u,final,None,None,refs,'noindex')
+              can={normalize(c,final) for c in p.canon}
+              if len(can)>1 or None in can:return(u,final,None,None,refs,'invalid canonical')
+              chosen=next(iter(can)) if can else final
+              if chosen!=final:return(u,final,chosen,None,refs+[chosen],'canonical alias')
+              if re.search(r'/index\.html$',unquote(final)):
+                  return(u,final,normalize(final.rsplit('/',1)[0]+'/'),None,refs+[normalize(final.rsplit('/',1)[0]+'/')],'index alias')
+              main=''.join(re.sub(r'\s+','',x) for x in p.body)
+              digest=hashlib.sha256(main.encode()).hexdigest() if len(main)>=200 else None
+              return(u,final,chosen,(title,h1,digest,p.canon),refs,'indexable')
+          orig=Path('sitemap.original').read_bytes()
+          original={normalize(x.text) for x in ET.fromstring(orig).iter('{'+ns+'}loc')}
+          assert None not in original and len(original)>=20,len(original)
+          pending=set(original)|{base,normalize('ランニングシューズ/'),normalize('玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/')}
+          seen=set(); valid={}; discovered={}; 
+          with ThreadPoolExecutor(max_workers=4) as ex:
+              while pending:
+                  assert len(seen)+len(pending)<180,'unexpected crawl growth'
+                  batch=sorted(pending);seen.update(batch);pending=set()
+                  for u,final,canon,data,refs,reason in ex.map(fetch,batch):
+                      print('CHECK',unquote(u),'->',unquote(final or ''),unquote(canon or ''),reason,flush=True)
+                      if reason=='indexable':
+                          valid[canon]=data
+                          if u!=canon:discovered[u]=canon
+                      elif reason in ('canonical alias','index alias'):
+                          discovered[u]=canon
+                      for ref in refs+[final,canon]:
+                          if ref and ref not in seen:pending.add(ref)
+          # Canonical URLs with exactly matching substantial main text are represented once.
+          groups=defaultdict(list)
+          for u,(title,h1,digest,canonical) in valid.items():
+              if digest: groups[digest].append(u)
+          for urls in groups.values():
+              if len(urls)>1:
+                  preferred=sorted(urls,key=lambda u:(u!=base,u not in original,len(unquote(u)),u))[0]
+                  for u in urls:
+                      if u!=preferred:print('EXACT DUPLICATE omit:',unquote(u),'->',unquote(preferred)); del valid[u]
+          assert len(valid)>=20 and len(valid)<=80,len(valid)
+          assert normalize('ランニングシューズ/') in valid
+          # The homepage may redirect to its canonical route; verify it is included.
+          home=base if base in valid else discovered.get(base)
+          assert home in valid,home
+          for u,(title,h1,digest,canonical) in sorted(valid.items()): print('INCLUDED',unquote(u),'TITLE',title,'H1',h1,flush=True)
+          print('Old URLs',len(original),'New validated URLs',len(valid),'Added',len(set(valid)-original),'Removed',len(original-set(valid)),flush=True)
+          root=ET.Element('{'+ns+'}urlset')
+          for u in sorted(valid,key=lambda x:(x!=home,x)):
+              node=ET.SubElement(root,'{'+ns+'}url');ET.SubElement(node,'{'+ns+'}loc').text=u
+          ET.indent(root,space='  ')
+          new=ET.tostring(root,encoding='UTF-8',xml_declaration=True)+b'\n'
+          assert len(list(ET.fromstring(new)))==len(valid)
+          Path('sitemap.revised').write_bytes(new)
+          Path('sitemap.old.sha').write_text(hashlib.sha256(orig).hexdigest()+'\n')
+          Path('sitemap.new.sha').write_text(hashlib.sha256(new).hexdigest()+'\n')
+          PY
+          python3 build.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/kurashi-sitemap-refresh.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/kurashi-sitemap-refresh\.[a-zA-Z0-9]+$ ]]
+          tar -cf - sitemap.revised sitemap.old.sha sitemap.new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd '/home/rakudadou/www/kurashi'
+          test -f sitemap.xml && test ! -L sitemap.xml
+          test "$(sha256 -q sitemap.xml)" = "$(cat "$stage/sitemap.old.sha")"
+          test "$(sha256 -q "$stage/sitemap.revised")" = "$(cat "$stage/sitemap.new.sha")"
+          cp -p sitemap.xml "$stage/sitemap.backup"
+          chmod 644 "$stage/sitemap.revised"
+          mv -f "$stage/sitemap.revised" sitemap.xml
+          test "$(sha256 -q sitemap.xml)" = "$(cat "$stage/sitemap.new.sha")"
+          REMOTE
+          if ! curl -fsS --max-time 30 'https://rakudadou.sakura.ne.jp/kurashi/sitemap.xml' > sitemap.live || ! cmp sitemap.revised sitemap.live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd '/home/rakudadou/www/kurashi'
+          if test "$(sha256 -q sitemap.xml)" = "$(cat "$stage/sitemap.new.sha")"; then cp -p "$stage/sitemap.backup" "$stage/sitemap.restore"; mv -f "$stage/sitemap.restore" sitemap.xml; fi
+          ROLLBACK
+            exit 1
+          fi
+          echo KURASHI_CANONICAL_SITEMAP_LIVE
