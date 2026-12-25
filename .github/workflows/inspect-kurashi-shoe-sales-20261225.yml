@@ -1,0 +1,26 @@
+name: Inspect Kurashi shoe sales card structure
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-kurashi-shoe-sales-20261225.yml']
+permissions: {}
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    if: github.event.head_commit.message == 'Inspect Kurashi shoe sales card structure'
+    steps:
+      - name: Inspect card layouts without clicking affiliate links
+        run: |
+          python3 - <<'PY'
+          from urllib.request import Request,urlopen
+          from urllib.parse import quote
+          from html.parser import HTMLParser
+          import re,hashlib
+          url='https://rakudadou.sakura.ne.jp/kurashi/'+quote('ランニングシューズ/') 
+          raw=urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=20).read();s=raw.decode()
+          print('SHA',hashlib.sha256(raw).hexdigest())
+          for m in re.finditer(r'<article\b[^>]*\bdata-product-id="(KSH\d+)"[^>]*>.*?</article>',s,re.S):
+            card=m.group(); print('CARD',m.group(1))
+            # Preserve the tag/class structure in the diagnostic, but omit long tracking URLs.
+            print(re.sub(r'\b(href|src|srcset|data-[\w-]+)="[^"]*"',lambda m:m.group(1)+'="[omitted]"',card).replace('&nbsp;',' ').strip()[:13000])
+          PY
