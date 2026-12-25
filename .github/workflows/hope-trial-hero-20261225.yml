@@ -1,0 +1,214 @@
+name: Refine HOPE trial entry hero
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-trial-hero-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  form:
+    if: github.event.head_commit.message == 'Refine HOPE trial entry hero'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Preview and deploy trial page improvement
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          
+          connect "cat '/home/rakudadou/www/hope-mobile/体験トレーニング/index.html'" > trial.original
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import re, hashlib
+          old=Path('trial.original').read_bytes()
+          s=old.decode('utf-8')
+          assert 'hope-trial-hero-v2-20261225' not in s
+          hero=re.search(r'<section class="hero" aria-labelledby="hero-heading">[\s\S]*?</section>',s)
+          assert hero and s.count('id="hero-heading"')==1
+          orig=hero.group()
+          for needle in ('3,000円','30分 0円','hope-trial-first-web','hope-trial-first-line','無理な勧誘はありません','href="#contact"'):
+           assert needle in orig, needle
+          cta=re.search(r'<div id="hope-trial-first-cta-20261224">[\s\S]*?</div>',orig)
+          assert cta and 'https://www.rakudadou.jp/hope-mobile/trial-request.php' in cta.group() and 'https://lin.ee/oIkHYzi' in cta.group()
+          actual=re.search(r'<section id="hope-trial-actual-photos-20261224"[\s\S]*?</section>',s)
+          assert actual
+          pictures=re.findall(r'<figure>[\s\S]*?</figure>',actual.group())
+          assert len(pictures)==2 and 'HOPEの実際のトレーニング施設' in pictures[0] and 'HOPEの実際のカウンセリングの様子' in pictures[1]
+          studio=re.search(r'<img\b[^>]*>',pictures[0]).group()
+          assert 'hope-home-photo-5281-20261210.jpeg' in studio
+          studio=studio.replace('loading="lazy"','loading="eager"')
+          newhero='''<section class="hero hope-trial-new" id="hope-trial-hero-v2-20261225" aria-labelledby="hero-heading">
+          <div class="trial-hero-layout">
+            <div class="hero-copy">
+              <div class="trial-kicker"><span></span> はじめての方へ <span class="trial-kicker-en">FIRST VISIT</span></div>
+              <h1 id="hero-heading">体験トレーニング</h1>
+              <p class="trial-message">運動に自信がなくても、<br class="trial-soft-break">大丈夫。</p>
+              <p class="trial-description">あなたの体力と目的に合わせ、トレーナーが1対1でサポートします。まずはHOPEの雰囲気を体験してみませんか。</p>
+              <ul class="trial-features" aria-label="HOPEの特徴"><li>完全予約制</li><li>マンツーマン</li><li>貸切空間</li></ul>
+              <div class="trial-plan-grid" aria-label="初回体験料金">
+                <div class="trial-plan trial-plan-primary"><span>パーソナル体験</span><strong>3,000<small>円</small></strong><span>初回 約60分</span></div>
+                <div class="trial-plan"><span>加圧だけ体験</span><strong>0<small>円</small></strong><span>初回 約30分</span></div>
+              </div>
+              '''+cta.group()+'''
+              <a class="hero-contact trial-contact-secondary" href="#contact">メール・電話など、ほかのご相談方法を見る →</a>
+            </div>
+            <figure class="trial-hero-studio">'''+studio+'''<figcaption><span class="trial-photo-kicker">PRIVATE TRAINING STUDIO</span><strong>人目を気にせず、自分のペースで。</strong><span>実際のHOPEのトレーニング空間</span></figcaption></figure>
+          </div>
+          </section>'''
+          # Move the existing approved studio photo to the hero, instead of duplicating it.
+          newactual=actual.group().replace(pictures[0],'',1).replace('実際のHOPEの施設とご相談の様子です。','実際のHOPEのご相談の様子です。',1)
+          s=s.replace(orig,newhero,1).replace(actual.group(),newactual,1)
+          brand='<strong>加圧パーソナルエクササイズスタジオ</strong>'
+          if s.count(brand)==1:
+           s=s.replace(brand,'<strong>加圧パーソナルエクササイズスタジオHOPE</strong>',1)
+          css='''<style id="hope-trial-hero-css-20261225">
+          #hope-trial-page .hero.hope-trial-new{padding:clamp(20px,3.6vw,52px) clamp(16px,4vw,42px);text-align:left;background:radial-gradient(ellipse at 85% 90%,#eee0cf 0%,transparent 55%),linear-gradient(115deg,#fffaf3,#f4e7d8);color:#332822}
+          #hope-trial-hero-v2-20261225 .trial-hero-layout{max-width:1200px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,64px);align-items:center}
+          #hope-trial-hero-v2-20261225 .hero-copy{width:100%;max-width:none;margin:0;min-width:0}
+          #hope-trial-hero-v2-20261225 .trial-kicker{display:flex;align-items:center;gap:9px;color:#87343a;font-size:13px;font-weight:800;letter-spacing:.04em;line-height:1.4;margin:0 0 10px}
+          #hope-trial-hero-v2-20261225 .trial-kicker>span:first-child{width:27px;height:2px;background:#ab7546;display:inline-block}
+          #hope-trial-hero-v2-20261225 .trial-kicker-en{font-size:10px;letter-spacing:.14em;color:#846e5d}
+          #hope-trial-hero-v2-20261225 h1{font-size:clamp(29px,4vw,47px);line-height:1.15;letter-spacing:.01em;color:#582d28;margin:0;font-weight:900}
+          #hope-trial-hero-v2-20261225 .trial-message{font-size:clamp(23px,3.1vw,37px);line-height:1.35;color:#87343a;font-weight:850;margin:12px 0 0;text-wrap:balance}
+          #hope-trial-hero-v2-20261225 .trial-soft-break{display:none}
+          #hope-trial-hero-v2-20261225 .trial-description{font-size:15px;line-height:1.65;margin:11px 0 0;text-wrap:initial}
+          #hope-trial-hero-v2-20261225 .trial-features{display:flex;flex-wrap:wrap;gap:7px;list-style:none;padding:0;margin:14px 0}
+          #hope-trial-hero-v2-20261225 .trial-features li{color:#613a32;background:#fffdf9;border:1px solid #d9c5b4;border-radius:999px;padding:5px 12px;white-space:nowrap;font-size:12px;font-weight:800;line-height:1.35}
+          #hope-trial-hero-v2-20261225 .trial-plan-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:0 0 14px}
+          #hope-trial-hero-v2-20261225 .trial-plan{min-width:0;background:#fffdf9;border:1px solid #d5b8a6;border-radius:12px;padding:12px;text-align:center;display:grid;gap:2px;line-height:1.3;font-size:12px;font-weight:750;color:#5a4035}
+          #hope-trial-hero-v2-20261225 .trial-plan-primary{border:2px solid #87343a;padding:11px;background:#fff9f5}
+          #hope-trial-hero-v2-20261225 .trial-plan strong{font-size:clamp(29px,4vw,43px);color:#87343a;white-space:nowrap;font-weight:900;line-height:1.12}
+          #hope-trial-hero-v2-20261225 .trial-plan strong small{font-size:14px;margin-left:2px}
+          #hope-trial-hero-v2-20261225 #hope-trial-first-cta-20261224{margin:0;gap:8px}
+          #hope-trial-hero-v2-20261225 #hope-trial-first-cta-20261224 .trial-first-action{border-radius:10px;min-height:49px}
+          #hope-trial-hero-v2-20261225 #hope-trial-first-cta-20261224 .trial-first-note{color:#5c4a43!important;text-align:left;line-height:1.55!important}
+          #hope-trial-hero-v2-20261225 .hero-contact.trial-contact-secondary{background:transparent;color:#7b3035;font-size:13px;min-height:38px;width:auto;margin:5px 0 0;padding:5px 0;text-decoration:underline;text-underline-offset:3px;justify-content:flex-start;box-shadow:none}
+          #hope-trial-hero-v2-20261225 .trial-hero-studio{position:relative;margin:0;min-width:0;display:block;overflow:hidden;border-radius:18px;box-shadow:0 16px 35px #54351f26;background:#4b3830;isolation:isolate}
+          #hope-trial-hero-v2-20261225 .trial-hero-studio img{display:block;width:100%;height:auto;aspect-ratio:1/1.08;object-fit:cover;object-position:center;min-height:0}
+          #hope-trial-hero-v2-20261225 .trial-hero-studio figcaption{position:absolute;bottom:0;left:0;right:0;display:grid;gap:4px;padding:48px 20px 18px;background:linear-gradient(transparent,#211813e8 65%,#211813f7);color:#fff;text-align:left;font-size:13px;line-height:1.4}
+          #hope-trial-hero-v2-20261225 .trial-hero-studio figcaption strong{font-size:clamp(18px,2.2vw,25px);line-height:1.35}
+          #hope-trial-hero-v2-20261225 .trial-photo-kicker{font-size:10px;letter-spacing:.14em;color:#f4d6a6}
+          #hope-trial-actual-photos-20261224 .trial-actual-grid{grid-template-columns:minmax(0,1fr)!important;max-width:520px;margin:auto}
+          @media(max-width:800px){
+           #hope-trial-hero-v2-20261225 .trial-hero-layout{grid-template-columns:minmax(0,1fr);gap:19px;max-width:560px}
+           #hope-trial-page .hero.hope-trial-new{padding:20px 16px 24px}
+           #hope-trial-hero-v2-20261225 .trial-kicker{font-size:12px;margin-bottom:7px}
+           #hope-trial-hero-v2-20261225 h1{font-size:clamp(27px,7.5vw,38px)}
+           #hope-trial-hero-v2-20261225 .trial-message{font-size:clamp(21px,5.8vw,28px);margin-top:8px;line-height:1.35}
+           #hope-trial-hero-v2-20261225 .trial-description{font-size:14px;margin-top:7px;line-height:1.55}
+           #hope-trial-hero-v2-20261225 .trial-features{margin:10px 0;gap:5px}
+           #hope-trial-hero-v2-20261225 .trial-features li{font-size:11px;padding:5px 8px}
+           #hope-trial-hero-v2-20261225 .trial-plan-grid{gap:7px;margin-bottom:11px}
+           #hope-trial-hero-v2-20261225 .trial-plan{font-size:11px;padding:10px 5px}
+           #hope-trial-hero-v2-20261225 .trial-plan-primary{padding:9px 4px}
+           #hope-trial-hero-v2-20261225 .trial-plan strong{font-size:31px}
+           #hope-trial-hero-v2-20261225 .trial-hero-studio img{aspect-ratio:16/10;object-fit:cover}
+           #hope-trial-hero-v2-20261225 .trial-hero-studio figcaption{font-size:11px;padding:30px 13px 12px}
+           #hope-trial-hero-v2-20261225 .trial-hero-studio figcaption strong{font-size:17px}
+           #hope-trial-hero-v2-20261225 .trial-hero-studio{border-radius:13px}
+          }
+          </style>'''
+          assert s.count('</head>')==1
+          s=s.replace('</head>',css+'</head>',1)
+          assert s.count('hope-home-photo-5281-20261210.jpeg')==1
+          for token in ['id="hope-trial-first-web"','id="hope-trial-first-line"','id="hope-member-trial"','href="tel:0836398200"','id="courses"','id="flow"','id="bring"','id="contact"']:
+           assert token in s
+          assert re.findall(r'href="([^"]+)"',s)==re.findall(r'href="([^"]+)"',old.decode()), 'Existing link destinations/order changed'
+          assert s.replace(newhero,orig,1).replace(newactual,actual.group(),1).replace(css,'',1).replace('<strong>加圧パーソナルエクササイズスタジオHOPE</strong>',brand,1).encode()==old, 'Unrelated changes detected'
+          new=s.encode()
+          Path('trial.revised').write_bytes(new)
+          Path('trial.old.sha').write_text(hashlib.sha256(old).hexdigest()+'\n')
+          Path('trial.new.sha').write_text(hashlib.sha256(new).hexdigest()+'\n')
+          print('PASS: hero only plus moved approved studio image; all links preserved, no form changes')
+          PY
+          python3 build.py
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import re,sys
+          from pathlib import Path
+          live='--live' in sys.argv
+          html=Path('trial.original').read_text()
+          canonical=re.search(r'<link rel="canonical" href="([^"]+)"',html).group(1)
+          url=canonical+'?v=20261225-trial-hero'
+          with sync_playwright() as pw:
+           b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,m,h in ((320,True,800),(390,True,844),(768,True,1024),(1366,False,900)):
+            ua=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' if m else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36')
+            ctx=b.new_context(viewport={'width':w,'height':h},is_mobile=m,has_touch=m,user_agent=ua)
+            ctx.route(re.compile(r'https://[^/]*(google-analytics|googletagmanager)[^/]*'),lambda r:r.abort())
+            p=ctx.new_page()
+            if not live:
+             p.goto(url,wait_until='domcontentloaded',timeout=45000)
+             target=p.url
+             p.route(target,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='trial.revised'))
+             p.reload(wait_until='domcontentloaded',timeout=45000)
+            else:
+             res=p.goto(url,wait_until='domcontentloaded',timeout=45000); assert res.status==200
+            hero=p.locator('#hope-trial-hero-v2-20261225')
+            assert hero.count()==1 and hero.is_visible() and '3,000' in hero.inner_text() and '0' in hero.locator('.trial-plan').nth(1).inner_text() and '約30分' in hero.inner_text()
+            for sel,expected in [('#hope-trial-first-web','https://www.rakudadou.jp/hope-mobile/trial-request.php'),('#hope-trial-first-line','https://lin.ee/oIkHYzi')]:
+             a=p.locator(sel+':visible')
+             assert a.count()==1 and a.get_attribute('href')==expected
+             box=a.bounding_box()
+             assert box and box['x']>=-1 and box['x']+box['width']<=w+2 and box['y']>=0 and box['y']+box['height']<=h and box['height']>=44,(w,sel,box)
+             assert a.evaluate('(e)=>{let r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}')
+            assert p.locator('#hope-member-trial').count()==1 and p.locator('.hero-call').get_attribute('href')=='tel:0836398200'
+            studio=hero.locator('.trial-hero-studio img')
+            assert studio.count()==1
+            p.wait_for_function('document.querySelector(".trial-hero-studio img").complete && document.querySelector(".trial-hero-studio img").naturalWidth>0',timeout=30000)
+            if w>=1000:
+             copy=hero.locator('.hero-copy').bounding_box()
+             pic=hero.locator('.trial-hero-studio').bounding_box()
+             assert pic['x']>copy['x']+copy['width'] and pic['y']<h
+            assert p.evaluate('document.documentElement.scrollWidth <= innerWidth + 2'), w
+            p.locator('#hope-trial-actual-photos-20261224').scroll_into_view_if_needed()
+            imgs=p.locator('#hope-trial-actual-photos-20261224 img')
+            assert imgs.count()==1
+            p.wait_for_function('Array.from(document.querySelectorAll("#hope-trial-actual-photos-20261224 img")).every(e=>e.complete && e.naturalWidth>0)',timeout=30000)
+            print('PASS', 'LIVE' if live else 'PREVIEW',w,'both CTA above fold and clickable; studio and actual consultation photo loaded; phone/member links preserved',flush=True)
+            ctx.close()
+           b.close()
+          PY
+          python3 -m pip install --quiet playwright
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-trial-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-trial-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - trial.revised trial.old.sha trial.new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd '/home/rakudadou/www/hope-mobile/体験トレーニング'
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/trial.old.sha")"
+          test "$(sha256 -q "$stage/trial.revised")" = "$(cat "$stage/trial.new.sha")"
+          cp -p index.html "$stage/trial.backup"
+          chmod 644 "$stage/trial.revised"
+          recover(){ if test "$(sha256 -q index.html)" = "$(cat "$stage/trial.new.sha")"; then cp -p "$stage/trial.backup" "$stage/trial.restore"; mv -f "$stage/trial.restore" index.html; fi; }
+          trap recover EXIT
+          mv -f "$stage/trial.revised" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/trial.new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+           connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd '/home/rakudadou/www/hope-mobile/体験トレーニング'
+          if test "$(sha256 -q index.html)" = "$(cat "$stage/trial.new.sha")"; then cp -p "$stage/trial.backup" "$stage/trial.restore"; mv -f "$stage/trial.restore" index.html; fi
+          ROLLBACK
+           exit 1
+          fi
+          echo HOPE_TRIAL_HERO_LIVE
