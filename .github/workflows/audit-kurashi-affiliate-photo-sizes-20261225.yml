@@ -1,0 +1,57 @@
+name: Audit Kurashi affiliate photo sizes
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audit-kurashi-affiliate-photo-sizes-20261225.yml']
+permissions: {}
+jobs:
+  audit:
+    if: github.event.head_commit.message == 'Audit Kurashi affiliate photo sizes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Measure public cards at desktop and smartphone widths
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet playwright
+          python3 - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from urllib.request import urlopen
+          from xml.etree import ElementTree as ET
+          from urllib.parse import unquote,urlsplit
+          import json
+          base='https://rakudadou.sakura.ne.jp/kurashi/'
+          urls=[x.text for x in ET.fromstring(urlopen(base+'sitemap.xml',timeout=20).read()).iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]
+          js=r'''()=>{
+          const images=[...document.querySelectorAll('img')].map(i=>{
+           const a=i.closest('a'),src=i.getAttribute('src')||'',href=a?.getAttribute('href')||'',b=i.getBoundingClientRect(),style=getComputedStyle(i);
+           if(b.height<=0||b.width<=0||i.getAttribute('width')==='1'||i.getAttribute('height')==='1'||/\/0\.gif|\/pixel|\/tracking/i.test(src))return null;
+           if(!/rpx\.a8\.net|rakuten\.co\.jp|r10s\.jp|a8\.net|amazon\.co\.jp|link\.amazon|amzn\.to/i.test(src+' '+href))return null;
+           const card=i.closest('article,[data-product-id],.market-card,.product-card,.kurashi-rollout-deal,.kurashi-rakuten-offer');
+           return {host:new URL(src,location.href).hostname,hrefHost:a?new URL(href,location.href).hostname:'',class:i.className,parent:i.parentElement.className,wrap:card?.className||'',id:card?.dataset.productId||'',h:Math.round(b.height),w:Math.round(b.width),natural:[i.naturalWidth,i.naturalHeight],width:i.getAttribute('width'),height:i.getAttribute('height'),fit:style.objectFit};
+          }).filter(Boolean);
+          const grouped={};for(const i of images){const key=[i.host,i.hrefHost,i.wrap].join('|');if(!grouped[key])grouped[key]={count:0,h:new Set(),w:new Set(),examples:[]};let g=grouped[key];g.count++;g.h.add(i.h);g.w.add(i.w);if(g.examples.length<2)g.examples.push(i)}
+          return Object.entries(grouped).map(([k,g])=>({key:k,n:g.count,h:[...g.h].sort((a,b)=>a-b),w:[...g.w].sort((a,b)=>a-b),examples:g.examples}))
+          }'''
+          with sync_playwright() as pw:
+           b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,m in ((390,True),(1366,False)):
+            ctx=b.new_context(viewport={'width':w,'height':900},is_mobile=m,has_touch=m)
+            def route(r):
+             u=urlsplit(r.request.url)
+             if r.request.resource_type=='image' and u.netloc in ('thumbnail.image.rakuten.co.jp','image.rakuten.co.jp','tshop.r10s.jp','shop.r10s.jp'):return r.continue_()
+             if not r.request.url.startswith(base) or r.request.resource_type in ('image','media','font'):return r.abort()
+             return r.continue_()
+            ctx.route('**/*',route);p=ctx.new_page()
+            for u in urls:
+             try:
+              res=p.goto(u+'?v=20261225-photo-audit',wait_until='domcontentloaded',timeout=25000)
+              assert res.status==200
+              p.wait_for_timeout(600)
+              g=p.evaluate(js)
+              if g:print('PHOTO',w,unquote(u).replace(base,''),json.dumps(g,ensure_ascii=False),flush=True)
+             except Exception as e:print('ERROR',unquote(u),str(e)[:200],flush=True)
+            ctx.close()
+           b.close()
+          print('AUDIT_DONE',len(urls))
+          PY
