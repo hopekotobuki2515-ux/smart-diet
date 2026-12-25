@@ -1,0 +1,42 @@
+name: Inspect Kurashi sales card markup
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-kurashi-sale-markup-20261225.yml']
+permissions: {}
+jobs:
+  audit:
+    if: github.event.head_commit.message == 'Inspect Kurashi sales card markup'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Measure public cards at desktop and smartphone widths
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet beautifulsoup4
+          python3 - <<'PY'
+          from urllib.request import urlopen
+          from urllib.parse import quote
+          from bs4 import BeautifulSoup
+          from collections import Counter
+          base='https://rakudadou.sakura.ne.jp/kurashi/'
+          pages=['セルフで選ぶ/','プロテインとサプリメント/','ストレッチとコンディショニング用品/','食品と飲料/','掃除と洗濯用品/','健康管理用品/','プロテイン・調理用品・食事管理用品/']
+          for pg in pages:
+           s=BeautifulSoup(urlopen(base+quote(pg,safe='/'),timeout=25).read(),'html.parser')
+           cs=s.select('.product-grid > article.product-card')
+           print('PAGE',pg,'count',len(cs),flush=True)
+           groups={}
+           for c in cs:
+            k=tuple((x.name,','.join(x.get('class',[]))) for x in c.find_all(recursive=False))
+            if k not in groups:groups[k]=[0,c]
+            groups[k][0]+=1
+           for k,(n,c) in groups.items():
+            print('TYPE',n,c.get('data-product-id'),str(k),flush=True)
+            print('CHILDREN',[(x.name,','.join(x.get('class',[])),x.get_text(' ',strip=True)[:140],[(y.name,','.join(y.get('class',[])),y.get('width'),y.get('height')) for y in x.find_all(recursive=False)][:10]) for x in c.find_all(recursive=False)],flush=True)
+            if any(x in str(k) for x in ['kurashi-paired-store','kurashi-listing-photo-pair']):print('PAIR',str(c.select_one('.kurashi-paired-store,.kurashi-listing-photo-pair'))[:5500],flush=True)
+           print('CSS relevant selectors',flush=True)
+           for st in s.find_all('style'):
+            for line in st.get_text().splitlines():
+             if any(x in line for x in ['.kurashi-listing-photo-pair','.kurashi-paired-store','.product-card','kurashi-rollout-deal']) and len(line)<900: print(line.strip(),flush=True)
+          
+          PY
