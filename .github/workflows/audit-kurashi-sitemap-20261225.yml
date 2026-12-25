@@ -1,0 +1,26 @@
+name: Audit Kurashi sitemap crawler accessibility
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audit-kurashi-sitemap-20261225.yml']
+permissions: {}
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event.head_commit.message == 'Audit Kurashi sitemap crawler accessibility'
+    steps:
+      - name: Check public sitemap and crawler rules
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          for url in 'https://rakudadou.sakura.ne.jp/robots.txt' 'https://rakudadou.sakura.ne.jp/kurashi/robots.txt' 'https://rakudadou.sakura.ne.jp/kurashi/sitemap.xml'; do
+            for agent in 'Mozilla/5.0' 'Googlebot'; do
+              echo "$url $agent"
+              curl -sSL --max-time 25 -A "$agent" -D headers -o body -w 'Status: %{http_code}; effective: %{url_effective}; bytes: %{size_download}\n' "$url"
+              grep -Ei '^(HTTP/|Content-Type:|X-Robots-Tag:|Location:|Cache-Control:|Content-Encoding:|Last-Modified:)' headers || true
+              if [[ "$url" = */robots.txt ]]; then grep -Ei '^(User-agent|Disallow|Allow|Sitemap):' body || true; fi
+              if [[ "$url" = */sitemap.xml ]]; then python3 -c 'from xml.etree import ElementTree as e; from pathlib import Path; import hashlib; a=Path("body").read_bytes(); print("XML URL count",len(e.fromstring(a)),"SHA256",hashlib.sha256(a).hexdigest())'; fi
+            done
+          done
+          echo SITEMAP_AUDIT_FINISHED
