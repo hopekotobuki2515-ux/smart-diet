@@ -1,0 +1,191 @@
+name: Publish privacy-minimized blog route measurements
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-blog-route-metrics-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Publish privacy-minimized blog route measurements'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Test route click classification and publish only the shared analytics fragment
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cat > analytics-event.html <<'JS'
+          <script id="hope-blog-route-metrics-v2">
+          (function(){
+            'use strict';
+            var host=location.hostname.toLowerCase(), path=location.pathname;
+            var source=(host==='hope-fitness.jp'||host==='www.hope-fitness.jp')?'fc2':((host==='www.rakudadou.jp'||host==='rakudadou.jp')&&path.indexOf('/hope-blog/')===0?'sakura':'');
+            if(!source||location.protocol!=='https:'||window.__hopeBlogRouteMetricsV2)return;
+            var query=new URLSearchParams(location.search), mode=query.get('hope_measure');
+            if(query.has('preview_entry')||query.has('entrypass')||mode==='qa'||mode==='work'||path.indexOf('/admin')===0||path.indexOf('/hope-blog/admin')===0)return;
+            window.__hopeBlogRouteMetricsV2=true;
+            function domain(h,d){return h===d||h.endsWith('.'+d);}
+            function type(u){
+              if(u.protocol!=='https:'&&u.protocol!=='http:')return '';
+              var h=u.hostname.toLowerCase(), p=u.pathname;
+              try{p=decodeURIComponent(p);}catch(_){}
+              if(domain(h,'amazon.co.jp')||domain(h,'amazon.jp')||domain(h,'amzn.to')||domain(h,'amzn.asia')||h==='link.amazon'||h==='a.co')return 'amazon_click';
+              if(domain(h,'rakuten.co.jp')||domain(h,'r10.to'))return 'rakuten_click';
+              if(h==='rpx.a8.net'&&(u.searchParams.get('rakuten')==='y'||/https?:\/\/([^/]+\.)?rakuten\.co\.jp(?:\/|$)/i.test(u.searchParams.get('a8ejpredirect')||'')))return 'rakuten_click';
+              if(h==='www.rakudadou.jp'||h==='rakudadou.jp'||h==='rakudadou.sakura.ne.jp'){
+                if(p==='/kurashi'||p.indexOf('/kurashi/')===0)return 'kurashi_click';
+                if(p==='/hope-mobile/trial-request.php'||p==='/hope-mobile/trial.html'||p.indexOf('/体験トレーニング/')===0||p==='/体験トレーニング')return 'hope_trial_click';
+              }
+              return '';
+            }
+            function collect(e){
+              if(!e.isTrusted||(typeof e.button==='number'&&((e.type==='auxclick'&&e.button!==1)||(e.type==='click'&&e.button!==0)))||typeof window.gtag!=='function')return;
+              var t=e.target, a=t&&t.closest?t.closest('a[href]'):null;
+              if(!a)return;
+              var u;try{u=new URL(a.href,location.href);}catch(_){return;}
+              var name=type(u);if(!name)return;
+              var meta={source_blog:source,page_location:location.origin+path,link_domain:u.hostname,send_to:'G-Y4G18KF9NV'};
+              try{meta.page_referrer=document.referrer?new URL(document.referrer).origin:'';}catch(_){meta.page_referrer='';}
+              if(name==='amazon_click'){
+                meta.product_name=(a.dataset.productName||'商品名未設定').slice(0,100);
+                meta.amazon_link_type=(a.dataset.amazonLinkType||'product').slice(0,100);
+                meta.link_url=u.origin+u.pathname;
+                meta.page_title=document.title.slice(0,150);
+              }
+              window.gtag('event',name,meta);
+            }
+            document.addEventListener('click',collect,true);
+            document.addEventListener('auxclick',collect,true);
+          })();
+          </script>
+          JS
+          cat > test.cjs <<'JS'
+          const assert=require('node:assert/strict'), vm=require('node:vm'), fs=require('node:fs');
+          const code=fs.readFileSync('analytics-event.html','utf8').match(/<script[^>]*>([\s\S]*?)<\/script>/)[1];
+          function fixture(url,ref='https://example.org/lookup?email=fake@example.org',hasGtag=true){
+           const location=new URL(url), calls=[], listeners={};
+           const document={title:'Planning tests',referrer:ref,addEventListener:(name,fn,capture)=>{(listeners[name]??=[]).push(fn);assert.equal(capture,true);}};
+           const window=hasGtag?{gtag:(...v)=>calls.push(v)}:{};
+           const ctx=vm.createContext({window,document,location,URL,URLSearchParams});
+           vm.runInContext(code,ctx);
+           function click(href, opts={}){
+            const {trusted=true,kind='click',button=kind==='auxclick'?1:0}=opts;
+            const a={href,dataset:{productName:'Demo',amazonLinkType:'product'}};
+            for(const fn of listeners[kind]||[])fn({isTrusted:trusted,type:kind,button,target:{closest:()=>a},preventDefault:()=>{throw new Error('Navigation was intercepted')}});
+           }
+           return {calls,listeners,click,ctx};
+          }
+          const f=fixture('https://www.rakudadou.jp/hope-blog/blog-entry-127.html?email=fake@example.org');
+          const valid=[
+           ['https://www.amazon.co.jp/dp/TESTVALUE1?tag=not-real&email=fake@example.org','amazon_click'],
+           ['https://amzn.to/test','amazon_click'],['https://link.amazon/test','amazon_click'],
+           ['https://hb.afl.rakuten.co.jp/test','rakuten_click'],['https://rpx.a8.net/svt/ejp?rakuten=y','rakuten_click'],
+           ['https://rpx.a8.net/svt/ejp?a8ejpredirect=https%3A%2F%2Fhb.afl.rakuten.co.jp%2Ftest','rakuten_click'],
+           ['https://rakudadou.sakura.ne.jp/kurashi/%E9%A3%9F%E5%93%81/#products-food-drinks','kurashi_click'],
+           ['https://www.rakudadou.jp/hope-mobile/trial-request.php','hope_trial_click'],
+           ['https://www.rakudadou.jp/%E4%BD%93%E9%A8%93%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0/%E3%82%B8%E3%83%A0/','hope_trial_click']
+          ];
+          for(const [href,name] of valid){
+           const before=f.calls.length;f.click(href);assert.equal(f.calls.length,before+1);
+           const [cmd,event,data]=f.calls.at(-1);assert.equal(cmd,'event');assert.equal(event,name);
+           assert.equal(data.page_location,'https://www.rakudadou.jp/hope-blog/blog-entry-127.html');
+           assert.equal(data.page_referrer,'https://example.org');assert.equal(data.source_blog,'sakura');
+           assert.equal(data.send_to,'G-Y4G18KF9NV');assert.ok(!JSON.stringify(data).includes('fake@example.org'));
+           if(name==='amazon_click'){assert.equal(data.product_name,'Demo');assert.equal(data.amazon_link_type,'product');assert.equal(data.page_title,'Planning tests');assert.ok(!data.link_url.includes('?'));}
+          }
+          const before=f.calls.length;
+          for(const href of ['https://rakuten.co.jp.bad.test/','https://www.example.org/?amazon.co.jp','https://rpx.a8.net/svt/ejp?a8mat=unknown','https://www.rakudadou.jp/hope-booking-admin/','https://www.rakudadou.jp/hope-mobile/member-request.php','https://www.rakudadou.jp/hope-blog/blog-entry-123.html','mailto:fake@example.org']) f.click(href);
+          f.click('https://amazon.co.jp/',{trusted:false});f.click('https://amazon.co.jp/',{button:2});
+          assert.equal(f.calls.length,before);
+          f.click('https://item.rakuten.co.jp/test',{kind:'auxclick'});assert.equal(f.calls.at(-1)[1],'rakuten_click');
+          const n=f.calls.length;
+          vm.runInContext(code,f.ctx);f.click('https://www.amazon.co.jp/dp/test');
+          assert.equal(f.calls.length,n+1);
+          for(const url of ['https://www.rakudadou.jp/hope-blog/?preview_entry=1','https://hope-fitness.jp/blog-entry-112.html?hope_measure=qa','https://hope-fitness.jp/blog-entry-112.html?hope_measure=work','https://hope-fitness.jp/blog-entry-79.html?entrypass','http://www.rakudadou.jp/hope-blog/','https://www.rakudadou.jp/hope-booking-admin/','https://www.rakudadou.jp/hope-blog/admin.php','https://rakudadou.sakura.ne.jp/hope-blog/']){
+           const p=fixture(url);p.click('https://www.amazon.co.jp/dp/test');assert.equal(p.calls.length,0);
+          }
+          const fc=fixture('https://hope-fitness.jp/blog-entry-112.html');fc.click('https://www.rakudadou.jp/hope-mobile/trial-request.php');assert.equal(fc.calls[0][2].source_blog,'fc2');
+          const ng=fixture('https://hope-fitness.jp/blog-entry-112.html','',false);ng.click('https://amazon.co.jp/test');assert.equal(ng.calls.length,0);
+          console.log('PASS: 9 link types/routes, non-matches, preview/work/QA/admin guards, untrusted/right click, middle click, duplicate listener, source+query sanitization; network not used.');
+          JS
+          node test.cjs
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          S=(ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=hope_hosts "$SAKURA_USER@$SAKURA_HOST")
+          remote_file=$("${S[@]}" 'umask 077; mktemp /home/rakudadou/hope-blog-private/data/.analytics-route-stage.XXXXXXXX')
+          [[ "$remote_file" =~ ^/home/rakudadou/hope-blog-private/data/\.analytics-route-stage\.[A-Za-z0-9]+$ ]]
+          scp -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=hope_hosts analytics-event.html "$SAKURA_USER@$SAKURA_HOST:$remote_file"
+          hash=$(sha256sum analytics-event.html|cut -d ' ' -f1)
+          "${S[@]}" "sh -s -- '$remote_file' '$hash'" <<'REMOTE'
+          set -eu
+          P=/home/rakudadou/www/hope-blog/index.php
+          D=/home/rakudadou/hope-blog-private/data
+          F="$D/analytics-event.html"
+          N="$1"
+          H="$2"
+          test -f "$F"
+          test ! -L "$F"
+          test ! -L "$N"
+          trap 'rm -f "$N"' EXIT
+          grep -Fq "analytics-event.html" "$P"
+          php -r 'if(hash_file("sha256",$argv[1])!==$argv[2])exit(1);' "$N" "$H"
+          php -r '
+          $old=file_get_contents($argv[1]);
+          $new=file_get_contents($argv[2]);
+          if($old===$new){echo "Already published\n";exit(0);}
+          if(substr_count($old,"<script>")!==1||substr_count($old,"</script>")!==1||
+            substr_count($old,"document.addEventListener")!==1||substr_count($old,"amazon_click")!==1||
+            !str_contains($old,"preview_entry")||!str_contains($old,"amazonLinkType")||
+            str_contains($old,"hope-blog-route-metrics-v2"))throw new RuntimeException("Unexpected previous analytics implementation; no changes made");
+          if(substr_count($new,"hope-blog-route-metrics-v2")!==1||!str_contains($new,"hope_trial_click"))throw new RuntimeException("Unexpected staged code");
+          ' "$F" "$N"
+          if cmp -s "$F" "$N"; then exit 0; fi
+          B="$D/analytics-route-backup-$(date +%Y%m%d%H%M%S)"
+          mkdir -m 700 "$B"
+          cp -p "$F" "$B/analytics-event.html"
+          chmod 600 "$B/analytics-event.html"
+          php -r 'foreach(["articles.json","config.json","fragments.json"] as $f) echo hash_file("sha256",$argv[1]."/".$f),PHP_EOL;' "$D" > "$B/before.sha256"
+          chmod 600 "$B/before.sha256"
+          chmod 644 "$N"
+          mv "$N" "$F"
+          php -r 'foreach(["articles.json","config.json","fragments.json"] as $f) echo hash_file("sha256",$argv[1]."/".$f),PHP_EOL;' "$D" > "$B/after.sha256"
+          if ! cmp -s "$B/before.sha256" "$B/after.sha256"; then echo 'Unexpected concurrent private data change; restore analytics only'; cp -p "$B/analytics-event.html" "$F"; chmod 644 "$F"; exit 1; fi
+          php -r 'if(hash_file("sha256",$argv[1])!==$argv[2])exit(1);' "$F" "$H"
+          echo 'PASS: shared fragment replaced atomically, previous version backed up; article/config/template content unchanged.'
+          REMOTE
+          python - <<'PY'
+          import re, urllib.request,urllib.parse
+          from html.parser import HTMLParser
+          from collections import Counter
+          class P(HTMLParser):
+            def __init__(self): super().__init__();self.urls=[]
+            def handle_starttag(self,t,a):
+              if t=='a' and dict(a).get('href'): self.urls.append(dict(a)['href'])
+          urls=['https://www.rakudadou.jp/hope-blog/?all=','https://www.rakudadou.jp/hope-blog/blog-entry-127.html','https://www.rakudadou.jp/hope-blog/blog-entry-146.html','https://www.rakudadou.jp/hope-blog/blog-entry-154.html']
+          for url in urls:
+            h=urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=20).read().decode('utf-8','replace')
+            assert h.count('id="hope-blog-route-metrics-v2"')==1, url
+            assert 'G-Y4G18KF9NV' in h and all(v in h for v in ('amazon_click','rakuten_click','kurashi_click','hope_trial_click')),url
+            p=P();p.feed(h)
+            found=Counter()
+            for href in p.urls:
+              u=urllib.parse.urlsplit(urllib.parse.urljoin(url,href)); path=urllib.parse.unquote(u.path)
+              if u.hostname in ('www.rakudadou.jp','rakudadou.jp','rakudadou.sakura.ne.jp'):
+                if path.startswith('/kurashi/'):found['kurashi']+=1
+                elif path.startswith('/体験トレーニング/') or path in ('/hope-mobile/trial-request.php','/hope-mobile/trial.html'):found['trial']+=1
+              elif 'rakuten.co.jp' in u.hostname if u.hostname else False:found['rakuten']+=1
+              elif u.hostname=='rpx.a8.net' and urllib.parse.parse_qs(u.query).get('rakuten')==['y']:found['rakuten']+=1
+              elif u.hostname in ('www.amazon.co.jp','amazon.co.jp','amzn.to','amzn.asia','link.amazon'):found['amazon']+=1
+            print('PASS public HTML and measurement marker:',url,'eligible links',dict(found))
+          PY
