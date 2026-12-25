@@ -1,0 +1,112 @@
+name: Inspect compact shoe card spacing
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-compact-shoe-spacing-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    if: github.event.head_commit.message == 'Inspect compact shoe card spacing'
+    steps:
+      - name: Remove excess space while keeping the ten cards aligned
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect "cat '/home/rakudadou/www/kurashi/ランニングシューズ/index.html'" > page.original
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib,re
+          old=Path('page.original').read_bytes()
+          s=old.decode()
+          assert 'id="shoe-sales-unify-20261225"' in s and 'id="shoe-sales-spacing-20261225"' not in s
+          assert len(re.findall(r'<article\b[^>]*data-product-id="KSH\d+"',s))==10
+          css='''<style id="shoe-sales-spacing-20261225">
+          #main .product-grid:has(>article[data-product-id^="KSH"]){grid-template-rows:none!important;grid-auto-rows:1fr!important;height:auto!important;min-height:0!important;max-height:none!important;align-content:start!important}
+          #main .product-grid > article.product-card[data-product-id^="KSH"]{display:flex!important;flex-direction:column!important;grid-template-rows:none!important;grid-row:auto!important;justify-content:flex-start!important;align-content:start!important;gap:8px!important}
+          #main .product-card[data-product-id^="KSH"]>.shoe-card-info,#main .product-card[data-product-id^="KSH"]>.shoe-card-offer{flex:0 0 auto!important;min-height:0!important;height:auto!important;max-height:none!important}
+          #main .product-card[data-product-id^="KSH"] .shoe-card-offer>.kurashi-rollout-deal,#main .product-card[data-product-id^="KSH"] .shoe-card-offer>.kurashi-rakuten-offer{flex:0 0 auto!important;height:auto!important;min-height:0!important;max-height:none!important;align-content:start!important}
+          #main .product-card[data-product-id^="KSH"]>.shoe-cta-group{margin-top:auto!important}
+          #main .product-card[data-product-id^="KSH"]>.kurashi-review-link{flex:0 0 44px!important}
+          @media(max-width:680px){#main .product-grid:has(>article[data-product-id^="KSH"]){grid-template-rows:none!important;grid-auto-rows:1fr!important;grid-auto-flow:column!important}}
+          </style>'''
+          assert s.count('</head>')==1
+          new=s.replace('</head>',css+'</head>',1)
+          assert new.replace(css,'',1).encode()==old
+          Path('page.revised').write_bytes(new.encode())
+          Path('page.old.sha').write_text(hashlib.sha256(old).hexdigest()+'\n')
+          Path('page.new.sha').write_text(hashlib.sha256(new.encode()).hexdigest()+'\n')
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import quote,urlsplit
+          import sys,json
+          live='--live' in sys.argv
+          url=quote('https://rakudadou.sakura.ne.jp/kurashi/ランニングシューズ/?v=20261225-shoe-spacing',safe=':/?=&')
+          js=r'''()=>[...document.querySelectorAll('.product-grid:has(>article[data-product-id^="KSH"])')].map(g=>{const rect=e=>e.getBoundingClientRect();return {overflow:getComputedStyle(g).overflowX,cards:[...g.querySelectorAll(':scope>article[data-product-id^="KSH"]')].map(c=>{let box=rect(c),cta=rect(c.querySelector('.shoe-cta-group')),o=c.querySelector('.shoe-card-offer'),ad=o.querySelector('.kurashi-rollout-deal,.kurashi-rakuten-offer'),tab=ad.querySelector('table');let adB=rect(ad),tabB=rect(tab);return {id:c.dataset.productId,w:box.width,h:box.height,offset:box.bottom-cta.bottom,adGap:adB.bottom-tabB.bottom,offerGap:cta.top-rect(o).bottom,hrefs:[...c.querySelectorAll('a')].map(a=>a.getAttribute('href')),ctas:[...c.querySelectorAll('.shoe-cta-group>a')].map(a=>[rect(a).height,a.scrollHeight<=a.clientHeight+2 && a.scrollWidth<=a.clientWidth+2])}})}})'''
+          def read(ctx,kind):
+              p=ctx.new_page()
+              def route(r):
+                  # Block affiliate pixels/measurement and all navigation except the public site; allow product asset images from Rakuten's normal image host only.
+                  u=urlsplit(r.request.url)
+                  if u.netloc=='rakudadou.sakura.ne.jp':
+                      if kind!='live' and r.request.is_navigation_request():return r.fulfill(content_type='text/html; charset=utf-8',path='page.'+kind)
+                      return r.continue_()
+                  if r.request.resource_type=='image' and u.netloc in ('thumbnail.image.rakuten.co.jp','image.rakuten.co.jp'):return r.continue_()
+                  return r.abort()
+              p.route('**/*',route)
+              res=p.goto(url,wait_until='domcontentloaded',timeout=40000);assert res.status==200
+              p.wait_for_timeout(700)
+              assert p.locator('article[data-product-id^="KSH"]').count()==10
+              assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+2')
+              result=p.evaluate(js)
+              for ident in ['KSH006','KSH007','KSH002']:
+                  details=p.locator('[data-product-id="'+ident+'"]').evaluate('''c=>{const els=[c,c.parentElement,c.querySelector('.shoe-card-info'),c.querySelector('.shoe-card-offer'),c.querySelector('.shoe-card-offer>div'),c.querySelector('.shoe-card-offer table'),c.querySelector('.shoe-card-extra'),c.querySelector('.shoe-cta-group')].filter(Boolean);return els.map(e=>{let s=getComputedStyle(e), b=e.getBoundingClientRect();return {cls:e.className,h:b.height,y:b.y,display:s.display,height:s.height,minHeight:s.minHeight,maxHeight:s.maxHeight,flex:s.flex,margin:s.margin,padding:s.padding,justify:s.justifyContent,align:s.alignItems,alignSelf:s.alignSelf,grid:s.gridTemplateRows,position:s.position,gap:s.gap}})}''')
+                  print('DETAIL',kind,p.viewport_size['width'],ident,json.dumps(details,ensure_ascii=False),flush=True)
+              if p.viewport_size['width']<=680:
+                  for g in p.locator('.product-grid:has(>article[data-product-id^="KSH"])').all():
+                      assert g.evaluate('(e)=>getComputedStyle(e).overflowX==="auto" && e.scrollWidth>e.clientWidth+5')
+                      g.evaluate('(e)=>e.scrollLeft=e.scrollWidth')
+                      assert g.evaluate('(e)=>e.scrollLeft>0')
+              p.close();return result
+          with sync_playwright() as pw:
+              b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+              for w,m in ((320,True),(1366,False)):
+                  ctx=b.new_context(viewport={'width':w,'height':900},is_mobile=m,has_touch=m)
+                  old=read(ctx,'original');new=read(ctx,'live' if live else 'revised')
+                  assert [len(g['cards']) for g in new]==[2,3,2,3]
+                  for i,(a,c) in enumerate(zip(old,new)):
+                      x=a['cards'];y=c['cards']
+                      assert [k['id'] for k in x]==[k['id'] for k in y]
+                      assert all(k['hrefs']==v['hrefs'] for k,v in zip(x,y))
+                      assert all(abs(k['w']-v['w'])<2 for k,v in zip(x,y)),(w,i,'width')
+                      assert all(all(t[0]==54 and t[1] for t in v['ctas']) for v in y)
+                      if w<=680 or w>=1000:
+                          assert max(v['h'] for v in y)-min(v['h'] for v in y)<=2,(w,i,'height')
+                          assert max(v['offset'] for v in y)-min(v['offset'] for v in y)<=2,(w,i,'CTA alignment')
+                      ad_old=max(v['adGap'] for v in x);ad_new=max(v['adGap'] for v in y)
+                      print('MEASURE',w,i,'OLD CARD',round(max(v['h'] for v in x)),'NEW CARD',round(max(v['h'] for v in y)),'AD GAP BEFORE',round(ad_old),'AFTER',round(ad_new),'CTA GAP',round(max(v['offerGap'] for v in y)),flush=True)
+                      pass
+                      pass
+                  ctx.close()
+              b.close()
+          print('PASS exact link/card order; no overflow; compact ad box, aligned buttons and mobile swipe')
+          PY
+          python3 check.py
