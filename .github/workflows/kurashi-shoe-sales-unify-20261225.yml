@@ -1,0 +1,195 @@
+name: Unify ten Kurashi shoe sales cards
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/kurashi-shoe-sales-unify-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    if: github.event.head_commit.message == 'Unify ten Kurashi shoe sales cards'
+    steps:
+      - name: Unify shoe sales card structure and verify purchase destinations
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect "cat '/home/rakudadou/www/kurashi/ランニングシューズ/index.html'" > page.original
+          cat > build.py <<'PY'
+          from pathlib import Path
+          from collections import Counter
+          import re,html,json,hashlib
+          raw=Path('page.original').read_bytes()
+          assert hashlib.sha256(raw).hexdigest()=='9370e8efa337ffe999bce72806bdfe3a383dc39c88d630f9ef4313bfa9072a29','page changed since inspection'
+          s=raw.decode('utf-8')
+          pat=re.compile(r'(<article\b[^>]*\bdata-product-id="(KSH\d+)"[^>]*>)(.*?)(</article>)',re.S)
+          href=re.compile(r'\bhref="([^"]*)"')
+          src=re.compile(r'\bsrc="([^"]*)"')
+          table=re.compile(r'<table\b.*?</table>',re.S)
+          expected={}
+          def change(m):
+              opening,ident,inner,closing=m.groups()
+              ctapat=re.compile(r'<div class="shoe-cta-group">.*?</div>',re.S)
+              assert len(ctapat.findall(inner))==1,ident
+              cta=ctapat.search(inner).group()
+              review=re.search(r'<a class="kurashi-review-link"[^>]*>.*?</a>\s*$',inner,re.S)
+              assert review,ident
+              reviewhtml=review.group()
+              rest=inner[:review.start()].replace(cta,'',1)
+              extra=''
+              if 'class="kurashi-paired-store"' in rest:
+                  pair=re.fullmatch(r'<div class="kurashi-paired-store"><div class="kurashi-paired-info">(.*?)<div class="kurashi-paired-buy">(.*?)</div></div>(<div class="kurashi-rakuten-offer"[^>]*>.*?</div>)</div>',rest,re.S)
+                  assert pair,ident
+                  info,extra,offer=pair.groups()
+              else:
+                  parts=re.fullmatch(r'(.*?)(<div class="(?:kurashi-rollout-deal|kurashi-rakuten-offer)"[^>]*>.*?</div>)\s*',rest,re.S)
+                  assert parts,ident
+                  info,offer=parts.groups()
+              assert '<h3' in info and '詳しい商品解説を読む' in info and len(table.findall(offer))==1
+              extra='<div class="shoe-card-extra">'+extra+'</div>' if extra else ''
+              revised=opening+'<div class="shoe-card-info">'+info+'</div><div class="shoe-card-offer">'+offer+extra+'</div>'+cta+reviewhtml+closing
+              assert Counter(href.findall(revised))==Counter(href.findall(m.group())),ident+' href changed'
+              assert Counter(src.findall(revised))==Counter(src.findall(m.group())),ident+' src changed'
+              assert table.findall(revised)==table.findall(m.group()),ident+' original Rakuten table modified'
+              assert 'Amazonで価格・在庫を見る' in cta and '楽天で価格・在庫を見る' in cta
+              a,r=[html.unescape(x) for x in href.findall(cta)]
+              assert a.startswith('https://www.amazon.co.jp/') and 'tag=muratakensaku-22' in a and r.startswith('https://rpx.a8.net/')
+              expected[ident]=[a,r]
+              return revised
+          new=pat.sub(change,s)
+          assert set(expected)=={'KSH%03d'%i for i in range(1,11)}
+          assert Counter(href.findall(new))==Counter(href.findall(s)) and Counter(src.findall(new))==Counter(src.findall(s))
+          assert table.findall(new)==table.findall(s),'Any approved table modified'
+          assert pat.sub('',new)==pat.sub('',s),'Outside product cards unexpectedly changed'
+          css='''<style id="shoe-sales-unify-20261225">
+          #main .product-grid:has(>article[data-product-id^="KSH"]){display:grid!important;grid-template-columns:repeat(auto-fit,minmax(245px,340px))!important;grid-template-rows:none!important;grid-auto-rows:auto!important;grid-auto-flow:row!important;justify-content:center!important;align-items:stretch!important;gap:12px!important;min-width:0!important;width:100%!important;margin:18px auto!important;overflow:visible!important}
+          #main .product-grid > article.product-card[data-product-id^="KSH"]{display:grid!important;grid-template-rows:subgrid!important;grid-row:span 4!important;grid-column:auto!important;max-width:none!important;width:100%!important;min-width:0!important;min-height:0!important;height:auto!important;max-height:none!important;align-self:stretch!important;box-sizing:border-box!important;margin:0!important;padding:12px!important;gap:8px!important;background:#fff!important;border:1px solid #e4c7ad!important;border-radius:12px!important;justify-content:stretch!important}
+          #main .product-card[data-product-id^="KSH"] .shoe-card-info{display:flex;min-width:0;flex-direction:column;gap:6px}
+          #main .product-card[data-product-id^="KSH"] .shoe-card-info .shoe-decision{box-sizing:border-box;width:100%;min-height:60px;margin:0!important;padding:9px 11px}
+          #main .product-card[data-product-id^="KSH"] .shoe-card-info .muted{font-size:12px;line-height:1.4}
+          #main .product-card[data-product-id^="KSH"] .shoe-card-info h3{font-size:17px;line-height:1.45;color:#392a22;margin:0!important;overflow-wrap:anywhere}
+          #main .product-card[data-product-id^="KSH"] .shoe-card-info p:not(.muted){font-size:14px;line-height:1.65;margin:0!important;overflow-wrap:anywhere}
+          #main .product-card[data-product-id^="KSH"] .shoe-card-info a[class*="kurashi-product-guide"]{margin:0!important;font-size:13px!important;align-self:flex-start}
+          #main .product-card[data-product-id^="KSH"] .shoe-card-offer{display:flex;flex-direction:column;gap:7px;min-width:0;align-items:stretch}
+          #main .product-card[data-product-id^="KSH"] .shoe-card-offer>.kurashi-rollout-deal,
+          #main .product-card[data-product-id^="KSH"] .shoe-card-offer>.kurashi-rakuten-offer{display:flex!important;flex-direction:column!important;justify-content:flex-start!important;align-items:center!important;gap:6px!important;margin:0!important;padding:10px!important;border:1px solid #eadbd0!important;border-radius:9px!important;background:#fcfaf6!important;flex:1 0 auto!important;width:100%!important;max-width:none!important;height:auto!important;min-height:0!important;box-sizing:border-box!important;min-width:0!important}
+          #main .product-card[data-product-id^="KSH"] .shoe-card-offer table{width:100%!important;max-width:100%!important;table-layout:fixed!important;border:0!important;background:white!important}
+          #main .product-card[data-product-id^="KSH"] .shoe-card-offer table td{width:auto!important;max-width:100%!important;vertical-align:middle!important;text-align:center!important;overflow-wrap:anywhere!important;padding:7px 8px!important}
+          #main .product-card[data-product-id^="KSH"] .shoe-card-offer table img{display:block!important;margin:0 auto!important;max-width:100%!important;height:auto!important;object-fit:contain!important}
+          #main .product-card[data-product-id^="KSH"] .shoe-card-offer table td a{display:inline!important;overflow-wrap:anywhere!important;font-size:12px!important;line-height:1.55!important;color:#713d26!important}
+          #main .product-card[data-product-id^="KSH"] .shoe-card-offer .kurashi-rollout-stock,#main .product-card[data-product-id^="KSH"] .shoe-card-offer .kurashi-rakuten-ad-label{font-size:12px!important;line-height:1.45!important;margin:0!important;text-align:center!important;overflow-wrap:anywhere!important}
+          #main .product-card[data-product-id^="KSH"] .shoe-card-extra{font-size:12px;line-height:1.5;color:#65554b;overflow-wrap:anywhere}
+          #main .product-card[data-product-id^="KSH"] .shoe-card-extra p{margin:3px 0;font-size:12px!important;line-height:1.5!important}
+          #main .product-card[data-product-id^="KSH"]>.shoe-cta-group{margin:0!important;width:100%!important;align-self:end!important}
+          #main .product-card[data-product-id^="KSH"]>.shoe-cta-group>a{min-height:54px!important;height:54px!important;line-height:1.3!important;font-weight:800!important;font-size:14px!important}
+          #main .product-card[data-product-id^="KSH"]>.kurashi-review-link{min-height:44px!important;height:44px!important;margin:0!important;text-decoration:underline!important;display:flex!important;justify-content:center!important;align-items:center!important;text-align:center!important;font-size:13px!important}
+          @media(max-width:680px){
+            #main .product-grid:has(>article[data-product-id^="KSH"]){grid-template-columns:none!important;grid-template-rows:repeat(4,auto)!important;grid-auto-columns:min(82vw,320px)!important;grid-auto-flow:column!important;justify-content:start!important;overflow-x:auto!important;overflow-y:hidden!important;scroll-snap-type:x proximity;overscroll-behavior-x:contain;scrollbar-width:thin;padding:2px 0 10px!important;gap:10px!important;max-width:100%!important}
+            #main .product-grid>article.product-card[data-product-id^="KSH"]{scroll-snap-align:start;padding:10px!important}
+          }
+          </style>'''
+          assert new.count('</head>')==1
+          new=new.replace('</head>',css+'</head>',1)
+          newraw=new.encode('utf-8')
+          Path('page.revised').write_bytes(newraw)
+          Path('expected.json').write_text(json.dumps(expected,ensure_ascii=False))
+          Path('page.old.sha').write_text(hashlib.sha256(raw).hexdigest()+'\n')
+          Path('page.new.sha').write_text(hashlib.sha256(newraw).hexdigest()+'\n')
+          print('PASS byte-identical ten approved Rakuten ad tables, all original hrefs and image URLs preserved; all 10 card structures unified')
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import quote
+          import json,sys
+          live='--live' in sys.argv
+          expected=json.load(open('expected.json'))
+          url=quote('https://rakudadou.sakura.ne.jp/kurashi/ランニングシューズ/?v=20261225-sales-card',safe=':/?=&')
+          with sync_playwright() as pw:
+              b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+              for w,m in ((320,True),(390,True),(768,True),(1366,False)):
+                  ctx=b.new_context(viewport={'width':w,'height':900},is_mobile=m,has_touch=m)
+                  p=ctx.new_page()
+                  def route(r):
+                      if not r.request.url.startswith('https://rakudadou.sakura.ne.jp/'):return r.abort()
+                      if not live and r.request.is_navigation_request():return r.fulfill(content_type='text/html; charset=utf-8',path='page.revised')
+                      return r.continue_()
+                  p.route('**/*',route)
+                  resp=p.goto(url,wait_until='domcontentloaded',timeout=45000);assert resp.status==200
+                  assert p.locator('article[data-product-id^="KSH"]').count()==10
+                  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+2'),w
+                  widths=[]; groupcounts=[]
+                  for g in p.locator('.product-grid:has(>article[data-product-id^="KSH"])').all():
+                      cards=g.locator(':scope > article[data-product-id^="KSH"]').all()
+                      groupcounts.append(len(cards))
+                      hs=[];offset=[]; ws=[]
+                      for c in cards:
+                          ident=c.get_attribute('data-product-id')
+                          assert c.locator(':scope > .shoe-card-info').count()==1 and c.locator(':scope > .shoe-card-offer table').count()==1
+                          assert c.locator(':scope > .shoe-cta-group').count()==1 and c.locator(':scope > .kurashi-review-link').count()==1
+                          assert c.evaluate('(e)=>e.scrollWidth<=e.clientWidth+3'),(w,ident,'card overflow')
+                          box=c.bounding_box(); hs.append(box['height']);ws.append(box['width']);widths.append(box['width'])
+                          cta=c.locator(':scope>.shoe-cta-group')
+                          for a,label,link in [(cta.locator('a').nth(0),'Amazonで価格・在庫を見る',expected[ident][0]),(cta.locator('a').nth(1),'楽天で価格・在庫を見る',expected[ident][1])]:
+                              assert a.inner_text()==label and a.get_attribute('href')==link
+                              assert a.bounding_box()['height']==54,(w,ident,label,a.bounding_box())
+                              assert a.evaluate('(e)=>e.scrollHeight<=e.clientHeight+2&&e.scrollWidth<=e.clientWidth+2'),(w,ident,label,'button overflow')
+                          offset.append(box['y']+box['height']-(cta.bounding_box()['y']+cta.bounding_box()['height']))
+                      # Desktop comparison cards within a row; on phones, every card is on one horizontal shelf.
+                      assert max(ws)-min(ws)<=2,(w,'width mismatch',ws)
+                      if w<=680 or w>=1000:
+                          assert max(hs)-min(hs)<=2,(w,'height mismatch',hs)
+                          assert max(offset)-min(offset)<=2,(w,'button mismatch',offset)
+                      if w<=680:
+                          assert g.evaluate('(e)=>getComputedStyle(e).overflowX==="auto" && e.scrollWidth>e.clientWidth+5'),w
+                          g.evaluate('(e)=>e.scrollLeft=e.scrollWidth'); assert g.evaluate('(e)=>e.scrollLeft>0'),w
+                  assert groupcounts==[2,3,2,3],groupcounts
+                  assert max(widths)-min(widths)<=2,(w,widths)
+                  print('PASS','LIVE' if live else 'PREVIEW',w,'all ten cards same width, matched row heights, Amazon/Rakuten destinations, same-size buttons, mobile swipe',flush=True)
+                  ctx.close()
+              b.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/kurashi-shoes-cta.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/kurashi-shoes-cta\.[a-zA-Z0-9]+$ ]]
+          tar -cf - page.revised page.old.sha page.new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd '/home/rakudadou/www/kurashi/ランニングシューズ'
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/page.old.sha")"
+          test "$(sha256 -q "$stage/page.revised")" = "$(cat "$stage/page.new.sha")"
+          cp -p index.html "$stage/page.backup"
+          chmod 644 "$stage/page.revised"
+          recover(){ if test "$(sha256 -q index.html)" = "$(cat "$stage/page.new.sha")"; then cp -p "$stage/page.backup" "$stage/page.restore"; mv -f "$stage/page.restore" index.html; fi; }
+          trap recover EXIT
+          mv -f "$stage/page.revised" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/page.new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd '/home/rakudadou/www/kurashi/ランニングシューズ'
+          if test "$(sha256 -q index.html)" = "$(cat "$stage/page.new.sha")"; then cp -p "$stage/page.backup" "$stage/page.restore"; mv -f "$stage/page.restore" index.html; fi
+          ROLLBACK
+            exit 1
+          fi
+          echo KURASHI_SHOE_SALES_LIVE
