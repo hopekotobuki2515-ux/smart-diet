@@ -1,0 +1,30 @@
+name: Check exact retired e-soda tracking code
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-exact-esoda-20261225.yml']
+permissions: {}
+jobs:
+  inspect:
+    if: github.event.head_commit.message == 'Check exact old e-soda code in current FC2 article'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check exact current public FC2 article and linked sitemap only
+        run: |
+          python3 - <<'PY'
+          import urllib.request as rq, urllib.parse as up, re, html, concurrent.futures as cf
+          targets=['https://hope-fitness.jp/blog-entry-39.html','https://hopekaatuparsonaru.blog.fc2.com/blog-entry-39.html','https://www.rakudadou.jp/hope-blog/blog-entry-39.html']
+          pattern=re.compile(r'(?:3YYNIB[+% ](?:2B)?92UZW2[+% ](?:2B)?4K9C|4K9C|e[-_ ]?soda|s00000021288008)',re.I)
+          def check(url):
+            try:
+              req=rq.Request(url,headers={'User-Agent':'Mozilla/5.0'})
+              with rq.urlopen(req,timeout=15) as res:
+                s=html.unescape(res.read(8*1024*1024).decode(res.headers.get_content_charset() or 'utf-8',errors='replace'))
+                title=re.search(r'<title[^>]*>(.*?)</title>',s,re.S|re.I)
+                print('CHECK',url,'status',res.status,'actual',res.geturl(),'title',title.group(1)[:150] if title else '?','matched',len(pattern.findall(s)),flush=True)
+                for m in list(pattern.finditer(s))[:8]:
+                  print('MATCH',url,repr(s[max(0,m.start()-70):m.end()+75]),flush=True)
+            except Exception as e:print('ERROR',url,type(e).__name__,str(e)[:150],flush=True)
+          with cf.ThreadPoolExecutor(max_workers=3) as pool:list(pool.map(check,targets))
+          PY
