@@ -1,0 +1,62 @@
+name: Audit Kurashi live product card heights
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audit-kurashi-card-heights-20261225.yml']
+permissions: {}
+jobs:
+  audit:
+    if: github.event.head_commit.message == 'Audit Kurashi live product card heights'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Measure public cards at desktop and smartphone widths
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet playwright
+          python3 - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from urllib.request import urlopen
+          from xml.etree import ElementTree as ET
+          from urllib.parse import unquote
+          import json,re
+          base='https://rakudadou.sakura.ne.jp/kurashi/'
+          urls=[x.text for x in ET.fromstring(urlopen(base+'sitemap.xml',timeout=20).read()).iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]
+          assert len(urls)==29
+          js=r'''() => {
+            const visible=e=>e.getBoundingClientRect().width>0 && e.getBoundingClientRect().height>0;
+            const cls=e=>e.tagName+'.'+(typeof e.className==='string'?e.className.trim().replace(/\s+/g,'.'):'');
+            const cards=[...document.querySelectorAll('article[data-product-id],article.product-card,article.kurashi-product-card,article[class*="rank-card"],[data-product-id]')].filter(e=>visible(e)&&!e.parentElement.closest('article[data-product-id]'));
+            const parents=new Map(); for(const c of cards){let p=c.parentElement;if(!parents.has(p))parents.set(p,[]);parents.get(p).push(c)}
+            const rnd=x=>Math.round(x*10)/10, box=e=>{let r=e.getBoundingClientRect();return [rnd(r.width),rnd(r.height),rnd(r.y),rnd(r.bottom)]};
+            const shape=e=>({class:cls(e),display:getComputedStyle(e).display,align:getComputedStyle(e).alignItems,alignself:getComputedStyle(e).alignSelf,flex:getComputedStyle(e).flex,grid:getComputedStyle(e).gridTemplateRows,height:getComputedStyle(e).height,minHeight:getComputedStyle(e).minHeight,box:box(e)});
+            const group=[...parents].map(([p,cs])=>{let hs=cs.map(e=>box(e)[1]);let sorted=cs.slice().sort((a,b)=>box(a)[1]-box(b)[1]);let samples=[sorted[0],sorted.at(-1)].map(c=>({id:c.getAttribute('data-product-id'),title:(c.querySelector('h2,h3,h4')?.innerText||'').slice(0,100),shape:shape(c),children:[...c.children].filter(visible).slice(0,16).map(e=>({c:cls(e),h:box(e)[1],display:getComputedStyle(e).display,flex:getComputedStyle(e).flex,children:[...e.children].filter(visible).slice(0,8).map(el=>({c:cls(el),h:box(el)[1]}))})),buttons:[...c.querySelectorAll('a')].filter(e=>visible(e)&&/amazon|楽天/i.test(e.innerText)&&/価格|在庫|見る|購入|チェック/.test(e.innerText)).slice(0,6).map(e=>({c:cls(e),text:e.innerText.slice(0,50),h:box(e)[1],bottom:rnd(c.getBoundingClientRect().bottom-e.getBoundingClientRect().bottom)}))}));return {parent:cls(p),count:cs.length,range:[Math.min(...hs),Math.max(...hs)],heightDiff:rnd(Math.max(...hs)-Math.min(...hs)),parentDisplay:getComputedStyle(p).display,parentAlign:getComputedStyle(p).alignItems,overflowX:getComputedStyle(p).overflowX,cardClasses:[...new Set(cs.map(cls))],samples};});
+            const other=[...document.querySelectorAll('article')].filter(e=>visible(e)&&!cards.includes(e)&&e.querySelector('a[href*="amazon.co.jp"],a[href*="rpx.a8.net"],a[href*="rakuten.co.jp"]')).map(e=>({cls:cls(e),p:cls(e.parentElement),h:box(e)[1]}));
+            return {groups:group,other:other.slice(0,30),overflow:document.documentElement.scrollWidth>innerWidth+2};
+          }'''
+          with sync_playwright() as pw:
+              b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+              for w,m in ((390,True),(1366,False)):
+                  ctx=b.new_context(viewport={'width':w,'height':900},is_mobile=m,has_touch=m)
+                  def route(r):
+                      # No analytics requests, impressions, or affiliate clicks.
+                      if not r.request.url.startswith('https://rakudadou.sakura.ne.jp/'):return r.abort()
+                      if r.request.resource_type in ('image','font','media'):return r.abort()
+                      return r.continue_()
+                  ctx.route('**/*',route)
+                  p=ctx.new_page()
+                  for u in urls:
+                      try:
+                          res=p.goto(u+'?v=20261225-height-audit',wait_until='domcontentloaded',timeout=25000)
+                          if res.status!=200:print('HTTP',res.status,unquote(u),flush=True);continue
+                          p.wait_for_timeout(100)
+                          data=p.evaluate(js)
+                          if not data['groups'] and not data['other']:continue
+                          print('PAGE',w,unquote(u),'OVERFLOW',data['overflow'],'GROUPS',json.dumps([{k:v for k,v in g.items() if k!='samples'} for g in data['groups']],ensure_ascii=False),'other',json.dumps(data['other'],ensure_ascii=False),flush=True)
+                          for g in data['groups']:
+                              if g['heightDiff']>3 or g['count']==1 or any('kurashi' in x for x in g['cardClasses']):
+                                  print('DETAIL',w,unquote(u),g['parent'],json.dumps(g['samples'],ensure_ascii=False)[:5000],flush=True)
+                      except Exception as e: print('ERROR',unquote(u),str(e)[:200],flush=True)
+                  ctx.close()
+              b.close()
+          PY
