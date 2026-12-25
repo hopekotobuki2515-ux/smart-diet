@@ -1,0 +1,40 @@
+name: Inspect public squat directory index mirror
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-squat-static-source-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: github.event.head_commit.message == 'Inspect public squat directory index mirror'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Read exact public directory file types and hashes
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=hope_hosts "$SAKURA_USER@$SAKURA_HOST" 'php -d display_errors=stderr' <<'PHP'
+          <?php
+          $d='/home/rakudadou/www/hope-blog/スクワット-苦手-フォーム-やり方/';
+          foreach(['index.html','index.php'] as $f){
+            $p=$d.$f;
+            if(is_file($p)&&!is_link($p)){
+              $h=file_get_contents($p);
+              echo "PUBLIC_MIRROR ".$f." ".hash('sha256',$h)." HTML_ONLY ".(str_contains(strtolower($h),'<html')&&!str_contains($h,'<?')?'true':'false')." METRICS ".substr_count($h,'hope-static-ga4-v1').PHP_EOL;
+            }else echo "ABSENT_OR_NOT_REGULAR ".$f.PHP_EOL;
+          }
+          PHP
