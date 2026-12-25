@@ -1,0 +1,151 @@
+name: Publish selected HOPE related-article and comparison routes
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-priority-rice-route-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Publish HOPE rice comparison route'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify and publish one static rice comparison card
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          cat > config.json <<'JSON'
+          {"card":{"anchor":"<h2 id=\"topic-8\">8. 玄米パックご飯ランキング｜第1位から第10位まで商品紹介</h2>","title":"玄米パックご飯おすすめランキング10選｜まずいと感じる理由とレンジでおいしく食べるコツ","hash":"098e58d37de035c83daaeefc8dcd9f1beca650640e5bccbc66f478094fee40a2","heading":"気になった玄米パックご飯を、購入先でも見比べる","body":"マルちゃん玄米ごはんやコジマフーズ有機玄米ごはんは、暮らしのいいもの案内所にも掲載しています。価格だけでなく、1パックの内容量、入り数、送料をそろえて比べます。初めてなら少量から試し、合わない場合は無理に続ける必要はありません。","links":[["food","Amazon・楽天の食品・玄米パックご飯を比較する →"]],"ads":true},"target":{"url":"https://rakudadou.sakura.ne.jp/kurashi/食品と飲料/#products-food-drinks","proof":["マルちゃん 玄米ごはん","コジマフーズ 有機玄米ごはん"],"ad":true},"url":"https://www.rakudadou.jp/hope-blog/玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/"}
+          JSON
+          cat > prepare.py <<'PY'
+          import json,re,html,hashlib,time
+          from urllib.request import Request,urlopen
+          from urllib.parse import quote
+          from pathlib import Path
+          cfg=json.loads(Path('config.json').read_text());c=cfg['card']
+          def load(url):
+           req=Request(quote(url,safe=':/?=&%'),headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'})
+           with urlopen(req,timeout=20) as r:
+            assert r.status==200
+            return r.read()
+          p=load(cfg['target']['url'].split('#',1)[0]).decode()
+          assert all(proof in html.unescape(p) for proof in cfg['target']['proof'])
+          assert re.search(r'\bid=["\']products-food-drinks["\']',p)
+          assert ('a8.net' in p or 'rakuten.co.jp' in p) and ('link.amazon' in p or 'amazon.co.jp' in p or 'amzn.to' in p)
+          print('VERIFIED_TARGET',cfg['target']['url'])
+          original=load(cfg['url'])
+          assert hashlib.sha256(original).hexdigest()==c['hash'],('public source changed',hashlib.sha256(original).hexdigest())
+          assert c['title'] in original.decode()
+          assert original.count(c['anchor'].encode())==1
+          assert b'hope-priority-route-rice' not in original
+          btn='<a href="'+html.escape(cfg['target']['url'],quote=True)+'" style="display:block;box-sizing:border-box;width:100%;padding:12px 10px;margin:8px 0 0;text-align:center;background:#8e3634;color:#fff;text-decoration:none;font-weight:bold;line-height:1.55;border-radius:8px;overflow-wrap:anywhere">'+html.escape(c['links'][0][1])+'</a>'
+          c['markup']='<!-- hope-priority-route-rice-start --><aside id="hope-priority-route-rice" aria-labelledby="hope-priority-title-rice" style="box-sizing:border-box;width:100%;max-width:100%;margin:24px 0;padding:16px;border:1px solid #ead5be;border-top:4px solid #f39a32;border-radius:12px;background:#fff9f1;color:#322620"><p id="hope-priority-title-rice" style="font-size:18px;line-height:1.5;margin:0 0 10px"><strong>'+html.escape(c['heading'])+'</strong></p><p style="font-size:15px;line-height:1.75;margin:0 0 12px">'+html.escape(c['body'])+'</p>'+btn+'<p style="margin:10px 0 0;color:#665650;font-size:12px;line-height:1.5">リンク先には広告を含みます。価格・在庫・販売元は購入先でご確認ください。</p></aside><!-- hope-priority-route-rice-end -->'
+          new=original.replace(c['anchor'].encode(),(c['markup']+'\n'+c['anchor']).encode())
+          assert new.replace((c['markup']+'\n').encode(),b'')==original
+          cfg['expected_hash']=hashlib.sha256(new).hexdigest()
+          Path('prepared.json').write_text(json.dumps(cfg,ensure_ascii=False))
+          Path('expected.dat').write_bytes(new)
+          print('PUBLIC_BEFORE',c['hash'],'EXPECT_AFTER',cfg['expected_hash'])
+          PY
+          python3 prepare.py
+          cat > update.php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          set_exception_handler(function(Throwable $e){fwrite(STDERR,get_class($e).': '.$e->getMessage().PHP_EOL);exit(43);});
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected store');
+          $cfg=json_decode(base64_decode($encoded,true),true,512,JSON_THROW_ON_ERROR);
+          $c=$cfg['card'];
+          $p='/home/rakudadou/www/hope-blog/玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/index.html';
+          if(realpath($p)!==$p||!is_file($p)||is_link($p))throw new RuntimeException('Unexpected path');
+          $old=file_get_contents($p);
+          if(hash('sha256',$old)!==$c['hash']||substr_count($old,$c['anchor'])!==1||str_contains($old,'hope-priority-route-rice'))throw new RuntimeException('Article changed');
+          $new=str_replace($c['anchor'],$c['markup']."\n".$c['anchor'],$old);
+          if(str_replace($c['markup']."\n",'',$new)!==$old||hash('sha256',$new)!==$cfg['expected_hash'])throw new RuntimeException('Original body mismatch');
+          $b=tempnam(DATA,'before-rice-route-');if(!$b||!copy($p,$b)||!chmod($b,0600)||hash_file('sha256',$b)!==$c['hash'])throw new RuntimeException('Backup failed');
+          $tmp=tempnam(dirname($p),'.hope-rice-');if(!$tmp||file_put_contents($tmp,$new,LOCK_EX)!==strlen($new)||!chmod($tmp,fileperms($p)&0777)||hash_file('sha256',$tmp)!==$cfg['expected_hash'])throw new RuntimeException('Staging failed');
+          if(!rename($tmp,$p))throw new RuntimeException('Rename failed');
+          clearstatcache(true,$p);
+          if(file_get_contents($p)!==$new)throw new RuntimeException('Readback failed');
+          echo "RICEBACKUP=".basename($b)."\nRICEAFTER=".hash_file('sha256',$p)."\n";
+          PHP
+          { printf '<?php\n $encoded="%s";\n' "$(base64 -w0 prepared.json)"; tail -n +2 update.php; } > apply.php
+          php -l apply.php
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'php -d display_errors=stderr'; }
+          connect < apply.php | tee update.log
+          rollback(){
+           rb=$(sed -n 's/^RICEBACKUP=//p' update.log)
+           rh=$(sed -n 's/^RICEAFTER=//p' update.log)
+           [[ "$rb" =~ ^before-rice-route-[A-Za-z0-9]+$ ]] && [[ "$rh" =~ ^[a-f0-9]{64}$ ]] || return 1
+           {
+           printf "<?php\n \$ricebackup='%s';\$riceexpected='%s';\n" "$rb" "$rh"
+           cat <<'PHP_R'
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected store');
+          $p='/home/rakudadou/www/hope-blog/玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/index.html';
+          if(realpath($p)!==$p||is_link($p)||hash_file('sha256',$p)!==$riceexpected)throw new RuntimeException('Concurrent write; refusing rollback');
+          $prior=file_get_contents(DATA.$ricebackup);
+          $tmp=tempnam(dirname($p),'.hope-rice-revert-');
+          if(!$tmp||file_put_contents($tmp,$prior,LOCK_EX)!==strlen($prior)||!chmod($tmp,fileperms($p)&0777)||!rename($tmp,$p)||file_get_contents($p)!==$prior)throw new RuntimeException('Rice rollback failed');
+          echo "ROLLBACK_OK\n";
+          PHP_R
+           } > rollback.php
+           connect < rollback.php
+          }
+          trap rollback EXIT
+          cat > verify.py <<'PY'
+          import json,re,html,time,hashlib
+          from urllib.request import Request,urlopen
+          from urllib.parse import quote
+          from pathlib import Path
+          cfg=json.loads(Path('prepared.json').read_text());expected=Path('expected.dat').read_bytes()
+          for i in range(10):
+           ok=True
+           for suffix in ['', 'index.html']:
+            url=cfg['url']+suffix
+            try:
+             req=Request(quote(url,safe=':/'),headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'})
+             with urlopen(req,timeout=20) as response:
+              assert response.status==200
+              raw=response.read()
+             sha=hashlib.sha256(raw).hexdigest()
+             print('PUBLIC_SHA',suffix or 'canonical',sha,'match',raw==expected)
+             assert raw==expected
+            except Exception as exc:print('WAIT',i,suffix,str(exc));ok=False
+           if ok:break
+           time.sleep(3)
+          else:raise RuntimeError('Live rice route not changed')
+          print('VERIFIED_RICE_LIVE',cfg['url'])
+          PY
+          python3 verify.py
+          npm install --no-save --no-audit --no-fund playwright-core >/dev/null
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright-core'),assert=require('node:assert/strict'),fs=require('node:fs');
+          (async()=>{const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox']});
+          try{const {url}=JSON.parse(fs.readFileSync('prepared.json'));
+          for(const width of [390,1366]){
+           const page=await browser.newPage({viewport:{width,height:850}});
+           await page.route('**/*',route=>{const u=route.request().url();if(/google-analytics|googletagmanager|doubleclick|analytics\.google|googleadservices|a8\.net|afl\.rakuten|amazon-adsystem/.test(u))return route.abort();return route.continue()});
+           const resp=await page.goto(url,{waitUntil:'domcontentloaded'});assert.equal(resp.status(),200);
+           const card=page.locator('#hope-priority-route-rice');await card.waitFor({state:'visible'});assert.ok(await card.evaluate(e=>e.scrollWidth<=e.clientWidth+2));
+           const link=card.locator('a');assert.equal(await link.count(),1);assert.ok(await link.isVisible());assert.ok((await link.boundingBox()).height>=44);
+           await page.close();console.log('PASS UI rice',width)
+          }}finally{await browser.close()}})().catch(e=>{console.error(e.message);process.exit(1)})
+          JS
+          node verify.cjs
+          trap - EXIT
+          echo HOPE_RICE_ROUTE_LIVE
