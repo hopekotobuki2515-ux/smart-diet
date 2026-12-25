@@ -1,0 +1,199 @@
+name: Align missing comparison panels in visual order
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/kurashi-compact-cards-completion-retry-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.event.head_commit.message == 'Align missing comparison panels in visual order'
+    steps:
+      - name: Measure and align product cards without changing content
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          mkdir -p original revised
+          cat > pages.json <<'JSON'
+          ["ストレッチとコンディショニング用品/","セルフで選ぶ/","プロテインとサプリメント/","収納と整理用品/","掃除と洗濯用品/","暮らしの便利グッズ/","有酸素運動用品/","温度と湿度と空気環境用品/","睡眠と寝具用品/","筋力トレーニング用品/","調理用品/","身体のセルフケア用品/","食品と飲料/","食品保存と作り置き用品/"]
+          JSON
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          Path('targets.txt').write_text('\n'.join(s+'index.html' for s in json.load(open('pages.json')))+'\n')
+          PY
+          connect "tar -cf - -C '/home/rakudadou/www/kurashi' -T -" < targets.txt > source.tar
+          tar -xf source.tar -C original
+          cat > build.py <<'PY'
+          import json,re,hashlib
+          from pathlib import Path
+          pages=json.load(open('pages.json'))
+          css=r'''<style id="kurashi-compact-sales-20261225">
+          #main .product-grid > article.product-card img[width="1"][height="1"]{width:1px!important;height:1px!important;min-width:1px!important;min-height:1px!important;max-width:1px!important;max-height:1px!important;aspect-ratio:1/1!important;margin:0!important;padding:0!important}
+          #main .product-grid > article.product-card > .kurashi-compare-unavailable{box-sizing:border-box;flex:1 0 auto!important;min-height:155px;display:flex!important;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:7px;padding:12px 10px;border:1px solid #e7ddd6;border-radius:11px;background:linear-gradient(140deg,#faf6f0,#fff);color:#59483d;line-height:1.5;font-size:.84rem}
+          #main .kurashi-compare-unavailable .ku-empty-icon{width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:#f0e7de;color:#946c4d}
+          #main .kurashi-compare-unavailable strong{font-size:.97rem;color:#83443b}
+          #main .product-grid > article.product-card > .kurashi-listing-photo-pair,#main .product-grid > article.product-card > .kurashi-paired-store{flex:0 0 auto!important;align-items:start!important;align-content:start!important;min-height:0!important;height:auto!important;max-height:none!important;grid-auto-rows:auto!important}
+          #main .product-grid > article.product-card .kurashi-listing-a8,#main .product-grid > article.product-card .kurashi-rakuten-offer,#main .product-grid > article.product-card .kurashi-rollout-deal{align-content:start!important;min-height:0!important;height:auto!important;max-height:none!important}
+          #main .product-grid > article.product-card:has(> .kurashi-listing-photo-pair) > a.kurashi-review-link,#main .product-grid > article.product-card:has(> .kurashi-paired-store) > a.kurashi-review-link{margin-top:auto!important}
+          #main .product-grid > article.product-card > a.product-cta{min-height:68px!important;box-sizing:border-box!important;white-space:normal!important;line-height:1.3!important;overflow-wrap:anywhere!important}
+          #main .product-grid > article.product-card a.kurashi-review-link{min-height:44px;box-sizing:border-box}
+          </style>'''
+          mobile=r'''<style id="kurashi-compact-swipe-20261225">
+          @media(max-width:680px){
+          #main .product-grid.category-article-scroll{display:grid!important;grid-template-columns:none!important;grid-template-rows:auto!important;grid-auto-columns:min(270px,82vw)!important;grid-auto-flow:column!important;grid-auto-rows:auto!important;align-items:stretch!important;justify-content:start!important;align-content:start!important;gap:12px!important;overflow-x:auto!important;overflow-y:hidden!important;scroll-snap-type:x proximity;scroll-padding-inline:0;padding-bottom:12px!important;max-width:100%!important}
+          #main .product-grid.category-article-scroll > article.product-card{grid-column:auto!important;grid-row:1!important;width:auto!important;min-width:0!important;max-width:none!important;scroll-snap-align:start;margin-inline:0!important}
+          }
+          </style>'''
+          panel='<div class="kurashi-compare-unavailable"><span class="ku-empty-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 11h20l2 17H4z"/><path d="M11 13V8a5 5 0 0 1 10 0v5"/><path d="M13 21h6"/></svg></span><strong>楽天比較リンク未掲載</strong><span>現在はAmazonの商品ページから詳細を確認できます。</span></div>'
+          swipe=set(pages)-{'セルフで選ぶ/','ストレッチとコンディショニング用品/','食品と飲料/'}
+          manifest=[]
+          for slug in pages:
+           path=slug+'index.html';raw=(Path('original')/path).read_bytes();s=raw.decode()
+           assert s.count('</head>')==1 and 'kurashi-compact-sales-20261225' in s and 'kurashi-compact-pass2-20261225' not in s
+           added=[0]
+           def patch(m):
+            c=m.group(0)
+            if not re.search(r'<article\b[^>]*\bproduct-card\b',c):return c
+            if '楽天比較リンク未掲載' in c or '楽天で該当なし' in c or '楽天比較リンクなし' in c:return c
+            if re.search(r'href\s*=\s*["\'][^"\']*(?:rakuten\.co\.jp|rpx\.a8\.net|hb\.afl\.rakuten|a8\.net)',c,re.I):return c
+            if not re.search(r'(?:amazon\.co\.jp|link\.amazon/|amzn\.to/|data-amazon-link=)',c,re.I):return c
+            pattern=r'<a\b(?=[^>]*class\s*=\s*["\'][^"\']*\bproduct-cta\b)[^>]*>'
+            a=re.search(pattern,c)
+            if not a:return c
+            added[0]+=1
+            return c[:a.start()]+panel+c[a.start():]
+           new=re.sub(r'<article\b[^>]*>[\s\S]*?</article>',patch,s,flags=re.I)
+           insertion='''<style id="kurashi-compact-pass2-20261225">
+          #main .product-grid > article.product-card:has(> .kurashi-compare-unavailable){display:flex!important;flex-direction:column!important;grid-template-rows:none!important;align-content:start!important;justify-content:flex-start!important;gap:8px!important;box-sizing:border-box!important;height:auto!important;min-height:0!important;max-height:none!important}
+          #main .product-grid > article.product-card:has(> .kurashi-compare-unavailable) > *{order:0!important}
+          #main .product-grid > article.product-card > .kurashi-compare-unavailable{flex:1 0 auto!important;min-height:155px!important}
+          #main .product-grid > article.product-card:has(> .kurashi-compare-unavailable) > a.product-cta{margin-top:0!important}
+          #main .product-grid > article.product-card > .kurashi-listing-photo-pair{display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto auto!important;grid-auto-rows:auto!important;align-content:start!important;justify-content:stretch!important;gap:8px!important}
+          #main .product-grid > article.product-card .kurashi-listing-photo-pair > .kurashi-listing-a8{height:auto!important;min-height:0!important;width:100%!important;max-width:100%!important;align-self:start!important;flex:none!important}
+          #main .product-grid > article.product-card .kurashi-listing-photo-pair > .kurashi-listing-copy{height:auto!important;min-height:0!important;align-self:start!important;flex:none!important}
+          #main .product-grid > article.product-card .kurashi-listing-photo-pair .kurashi-listing-a8 img[width="1"][height="1"]{position:absolute!important;bottom:1px!important;left:1px!important}
+          </style>'''
+           if slug!='セルフで選ぶ/':insertion='\n'.join(line for line in insertion.split('\n') if 'kurashi-listing-photo-pair' not in line)
+           new=new.replace('</head>',insertion+'</head>',1)
+           assert new.replace(insertion,'',1).replace(panel,'',added[0])==s or new.replace(insertion,'',1).replace(panel,'')==s.replace(panel,'')
+           assert re.findall(r'\b(?:href|src)\s*=\s*["\'][^"\']*["\']',new)==re.findall(r'\b(?:href|src)\s*=\s*["\'][^"\']*["\']',s)
+           out=Path('revised')/path;out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes(new.encode())
+           manifest.append((path,hashlib.sha256(raw).hexdigest(),hashlib.sha256(new.encode()).hexdigest()))
+           print('PREPARED',slug,'missing link panels',added[0],'mobile swipe',slug in swipe,flush=True)
+          Path('manifest.tsv').write_text(''.join('\t'.join(x)+'\n' for x in manifest))
+          
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import quote
+          from pathlib import Path
+          import json,sys
+          pages=json.load(open('pages.json'))
+          base='https://rakudadou.sakura.ne.jp/kurashi/'
+          live='--live' in sys.argv
+          js=r'''()=>{
+          const r=e=>e.getBoundingClientRect(),vis=e=>r(e).width>0&&r(e).height>0;
+          return {overflow:document.documentElement.scrollWidth>innerWidth+2,groups:[...document.querySelectorAll('.product-grid')].map(g=>({overflow:getComputedStyle(g).overflowX,scroll:g.scrollWidth-g.clientWidth,cards:[...g.querySelectorAll(':scope>article.product-card')].filter(vis).map(c=>{let b=r(c),ch=[...c.children].filter(vis).sort((a,b)=>r(a).top-r(b).top),gaps=ch.slice(1).map((e,i)=>r(e).top-r(ch[i]).bottom),ad=[...c.querySelectorAll('.kurashi-listing-photo-pair,.kurashi-rollout-deal,.kurashi-rakuten-offer')].filter(vis),cta=c.querySelector(':scope > a.product-cta');return {id:c.dataset.productId,w:b.width,h:b.height,gap:Math.max(0,...gaps),adGap:Math.max(0,...ad.map(e=>{let last=[...e.children].filter(vis).at(-1);return last?r(e).bottom-r(last).bottom:0})),clip:c.scrollWidth>c.clientWidth+3,links:[...c.querySelectorAll('a')].map(a=>a.getAttribute('href')),missing:!!c.querySelector('.kurashi-compare-unavailable'),button:cta&&vis(cta)?{h:r(cta).height,fit:cta.scrollHeight<=cta.clientHeight+2&&cta.scrollWidth<=cta.clientWidth+2}:null}})})).filter(g=>g.cards.length)}
+          }'''
+          def read(ctx,slug,variant):
+           p=ctx.new_page()
+           def route(r):
+            if not r.request.url.startswith(base) or r.request.resource_type in ('image','media','font'):return r.abort()
+            if variant!='live' and r.request.is_navigation_request():return r.fulfill(content_type='text/html; charset=utf-8',path=str(Path(variant)/(slug+'index.html')))
+            return r.continue_()
+           p.route('**/*',route)
+           res=p.goto(base+quote(slug,safe='/')+'?v=20261225-compact-cards',wait_until='domcontentloaded',timeout=30000)
+           assert res.status==200,(slug,res.status)
+           result=p.evaluate(js)
+           if variant!='original' and p.viewport_size['width']<=680 and slug not in ('セルフで選ぶ/','ストレッチとコンディショニング用品/','食品と飲料/'):
+            for g in p.locator('.product-grid.category-article-scroll').all():
+             assert g.evaluate('(e)=>getComputedStyle(e).overflowX==="auto" && e.scrollWidth>e.clientWidth+5'),slug
+             g.evaluate('(e)=>e.scrollLeft=e.scrollWidth');assert g.evaluate('(e)=>e.scrollLeft>0'),slug
+           p.close();return result
+          with sync_playwright() as pw:
+           b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,m in ((390,True),(1366,False)):
+            ctx=b.new_context(viewport={'width':w,'height':900},is_mobile=m,has_touch=m)
+            for slug in pages:
+             x=read(ctx,slug,'original');y=read(ctx,slug,'live' if live else 'revised')
+             assert not y['overflow'],(slug,w,'page overflow')
+             assert len(x['groups'])==len(y['groups']) and y['groups']
+             flat=lambda z:[c for g in z['groups'] for c in g['cards']]
+             a=flat(x);c=flat(y);assert len(a)==len(c)
+             for i,(old,new) in enumerate(zip(a,c)):
+              assert old['id']==new['id'] and old['links']==new['links'],(slug,i,'changed links')
+              assert not new['clip'] or old['clip'],(slug,i,'new clipping')
+              if old['button'] and new['button'] and old['button']['fit']:assert new['button']['fit'],(slug,i,'button clipped')
+             spread=max(max(k['h'] for k in g['cards'])-min(k['h'] for k in g['cards']) for g in y['groups'])
+             assert spread<=4,(slug,w,'height spread',spread)
+             assert all(k['gap']<=110 for k in c if k['missing']),(slug,w,'blank space in missing offer',[(k['id'],round(k['gap'])) for k in c if k['missing'] and k['gap']>110])
+             maxgap=lambda arr:max(k['gap'] for k in arr)
+             maxad=lambda arr:max(k['adGap'] for k in arr)
+             print('MEASURE','LIVE' if live else 'PREVIEW',w,slug,'cards',len(c),'placeholder',sum(k['missing'] for k in c),'width',round(c[0]['w']),'height spread',round(spread),'gap',round(maxgap(a)),'->',round(maxgap(c)),'ad gap',round(maxad(a)),'->',round(maxad(c)),flush=True)
+            ctx.close()
+           b.close()
+          print('PASS compact cards, exact original links, same card order, no new clipping, aligned heights')
+          
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/kurashi-card-completion.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/kurashi-card-completion\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised manifest.tsv | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          dest=/home/rakudadou/www/kurashi
+          tab=$(printf '\t')
+          while IFS="$tab" read -r p old new; do
+            f="$dest/$p"
+            test -f "$f" && test ! -L "$f"
+            test "$(sha256 -q "$f")" = "$old"
+            test "$(sha256 -q "$stage/revised/$p")" = "$new"
+            mkdir -p "$stage/backup/$(dirname "$p")"
+            cp -p "$f" "$stage/backup/$p"
+            chmod 644 "$stage/revised/$p"
+          done < "$stage/manifest.tsv"
+          recover(){
+            while IFS="$tab" read -r p old new; do
+              f="$dest/$p"
+              if test "$(sha256 -q "$f")" = "$new"; then cp -p "$stage/backup/$p" "$stage/restore"; mv -f "$stage/restore" "$f"; fi
+            done < "$stage/manifest.tsv"
+          }
+          trap recover EXIT
+          while IFS="$tab" read -r p old new; do
+            f="$dest/$p"; mv -f "$stage/revised/$p" "$f"; test "$(sha256 -q "$f")" = "$new"
+          done < "$stage/manifest.tsv"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          dest=/home/rakudadou/www/kurashi
+          tab=$(printf '\t')
+          while IFS="$tab" read -r p old new; do
+            f="$dest/$p"
+            if test "$(sha256 -q "$f")" = "$new"; then cp -p "$stage/backup/$p" "$stage/restore"; mv -f "$stage/restore" "$f"; fi
+          done < "$stage/manifest.tsv"
+          ROLLBACK
+            exit 1
+          fi
+          echo KURASHI_COMPACT_CARDS_LIVE
