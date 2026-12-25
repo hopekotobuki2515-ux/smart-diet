@@ -1,0 +1,62 @@
+name: Inspect public blog measurement routes
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-blog-measurement-audit-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.event.head_commit.message == 'Inspect public blog measurement routes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Inspect public measurement code read only
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=hope_hosts "$SAKURA_USER@$SAKURA_HOST" 'sh -s' <<'REMOTE'
+          set -eu
+          P=/home/rakudadou/www/hope-blog
+          D=/home/rakudadou/hope-blog-private
+          echo 'Blog analytics template references (public code):'
+          grep -n -E 'analytics-event\.html|gtag\(|googletagmanager\.com|dataLayer' "$P/index.php" | cut -c1-3000
+          echo 'Analytics fragment locations:'
+          find "$P" "$D" -maxdepth 3 -name 'analytics-event.html' -type f
+          for f in $(find "$P" "$D" -maxdepth 3 -name 'analytics-event.html' -type f); do
+            echo 'Public analytics fragment content:'
+            head -c 12000 "$f"
+          done
+          REMOTE
+          python - <<'PY'
+          import re,urllib.request,html
+          from html.parser import HTMLParser
+          class P(HTMLParser):
+            def __init__(self):super().__init__(); self.scripts=[]; self.inscript=False;self.ex=[];self.buf=''
+            def handle_starttag(self,t,a):
+              if t=='script':self.inscript=True;self.buf='';self.ex.append(dict(a).get('src',''))
+            def handle_endtag(self,t):
+              if t=='script':self.inscript=False;self.scripts.append(self.buf)
+            def handle_data(self,d):
+              if self.inscript:self.buf+=d
+          urls=['https://www.rakudadou.jp/hope-blog/blog-entry-127.html','https://www.rakudadou.jp/hope-blog/?all=','https://hope-fitness.jp/blog-entry-112.html','https://hope-fitness.jp/','https://rakudadou.sakura.ne.jp/kurashi/']
+          for url in urls:
+            h=urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=20).read().decode('utf-8','replace')
+            p=P();p.feed(h);print('PUBLIC',url)
+            print('Measurement IDs',sorted(set(re.findall(r'G-[A-Z0-9]{10}',h))))
+            print('Script tags',[(s[:200]) for s in p.ex if s and re.search('analytics|gtag|googletag|tracking|event',s,re.I)])
+            for s in p.scripts:
+              if re.search(r'gtag\(|dataLayer|analytics-event',s):print('Event/config snippet:',s[:12000])
+          PY
