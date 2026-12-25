@@ -1,0 +1,31 @@
+name: Verify live static blog measurement paths
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-live-static-blog-tracking-20261225.yml']
+permissions: {}
+jobs:
+  inspect:
+    if: github.event.head_commit.message == 'Verify live static blog measurement paths'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect exact public response without scripts or ad clicks
+        run: |
+          python - <<'PY'
+          import re,urllib.parse,urllib.request,hashlib
+          p=['玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/','スクワット-苦手-フォーム-やり方/','スクワット-苦手-健康への自己投資/']
+          for x in p:
+            for suffix in ('','index.html'):
+              url='https://www.rakudadou.jp/hope-blog/'+urllib.parse.quote(x+suffix,safe='/')
+              req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'})
+              try:
+                with urllib.request.urlopen(req,timeout=20) as r:
+                  b=r.read();h=b.decode('utf-8','replace')
+                  title=re.search(r'<title>(.*?)</title>',h,re.S)
+                  ids=sorted(set(re.findall(r'G-[A-Z0-9]{10}',h)))
+                  print('PATH',x+suffix,'FINAL',urllib.parse.unquote(r.url),'HTTP',r.status,'SHA256',hashlib.sha256(b).hexdigest(),'TITLE',title.group(1)[:150] if title else '', 'IDS',ids,'ROUTE',h.count('id="hope-blog-route-metrics-v2"'))
+                  print('Script src',re.findall(r'<script[^>]*src=["\x27]([^"\x27]+)["\x27]',h,re.I))
+                  print('Meta noindex',bool(re.search(r'<meta[^>]*name=["\x27]robots["\x27][^>]*noindex',h,re.I)))
+              except Exception as e: print('PATH error',x+suffix,str(e))
+          PY
