@@ -1,0 +1,65 @@
+name: Audit all products card internals
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audit-kurashi-self-internals-20261225.yml']
+permissions: {}
+jobs:
+  audit:
+    if: github.event.head_commit.message == 'Audit all products card internals'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Inspect live card structure and dimensions
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet beautifulsoup4 playwright
+          python3 - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from urllib.request import urlopen
+          from urllib.parse import quote,urlsplit
+          from bs4 import BeautifulSoup
+          import json
+          url='https://rakudadou.sakura.ne.jp/kurashi/'+quote('セルフで選ぶ',safe='')+'/'
+          s=BeautifulSoup(urlopen(url,timeout=20).read(),'html.parser')
+          groups={}
+          for c in s.select('.product-grid > article.product-card'):
+           k=tuple((x.name,','.join(x.get('class',[]))) for x in c.find_all(recursive=False))
+           groups.setdefault(k,[]).append(c)
+          for k,cs in groups.items():
+           c=cs[0]
+           print('TYPE',len(cs),c.get('data-product-id'),json.dumps(k,ensure_ascii=False),flush=True)
+           if c.select_one('.kurashi-listing-photo-pair,.kurashi-paired-store,.aimedia-product-pair,.shoe-card-offer'):
+            print('NESTED',[(x.name,x.get('class'), [(y.name,y.get('class'),y.get_text(' ',strip=True)[:65]) for y in x.find_all(recursive=False)]) for x in c.find_all(recursive=False)],flush=True)
+          js=r'''()=>{
+          const r=e=>e.getBoundingClientRect(),vis=e=>r(e).width>0&&r(e).height>0,round=x=>Math.round(x);
+          return [...document.querySelectorAll('.product-grid')].map(g=>{
+          let cs=[...g.querySelectorAll(':scope > article.product-card')].filter(vis);
+          let arr=cs.map(c=>{
+           let b=r(c),photo=c.querySelector('a[href*="rpx.a8.net"] img[src*="thumbnail.image.rakuten.co.jp"]'),ad=photo?.closest('table'),offer=photo?.closest('.kurashi-rollout-deal,.kurashi-listing-a8,.kurashi-rakuten-offer,.aimedia-rakuten-photo'),p=c.querySelector('.kurashi-compare-unavailable'),cta=[...c.querySelectorAll('a.product-cta')].filter(vis),rev=[...c.querySelectorAll('a.kurashi-review-link')].filter(vis);
+           let geom=e=>e&&vis(e)?[round(r(e).x-b.x),round(r(e).y-b.y),round(r(e).width),round(r(e).height),round(b.bottom-r(e).bottom)]:null;
+           return {id:c.dataset.productId,card:[round(b.width),round(b.height)],photo:geom(photo),ad:geom(ad),offer:geom(offer),placeholder:geom(p),cta:cta.map(geom),rev:rev.map(geom),children:[...c.children].filter(vis).map(e=>[e.tagName+'.'+e.className,round(r(e).top-b.top),round(r(e).height),getComputedStyle(e).order])}
+          });
+          function range(a){return a.length?[Math.min(...a),Math.max(...a)]:[]}
+          return {title:g.closest('section')?.querySelector('h2,h3')?.innerText||'',n:arr.length,overflow:getComputedStyle(g).overflowX,card:range(arr.map(c=>c.card[1])),photoY:range(arr.filter(c=>c.photo).map(c=>c.photo[1])),adHeight:range(arr.filter(c=>c.ad).map(c=>c.ad[3])),offerY:range(arr.filter(c=>c.offer).map(c=>c.offer[1])),offerHeight:range(arr.filter(c=>c.offer).map(c=>c.offer[3])),ctaHeight:range(arr.flatMap(c=>c.cta.map(a=>a[3]))),ctaBottom:range(arr.flatMap(c=>c.cta.map(a=>a[4]))),reviewBottom:range(arr.flatMap(c=>c.rev.map(a=>a[4]))),examples:arr.slice().sort((a,b)=>(b.photo?.[1]||0)-(a.photo?.[1]||0)).slice(0,1).concat(arr.slice().sort((a,b)=>(a.photo?.[1]||0)-(b.photo?.[1]||0)).filter(c=>c.photo).slice(0,1)),noPhoto:arr.filter(c=>c.placeholder).slice(0,1)}
+          }).filter(g=>g.n)
+          }'''
+          with sync_playwright() as pw:
+           b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,m in ((390,True),(1366,False)):
+            ctx=b.new_context(viewport={'width':w,'height':900},is_mobile=m,has_touch=m)
+            def route(r):
+             u=urlsplit(r.request.url)
+             if r.request.resource_type=='image' and u.netloc=='thumbnail.image.rakuten.co.jp':return r.continue_()
+             if not r.request.url.startswith('https://rakudadou.sakura.ne.jp/kurashi/') or r.request.resource_type in ('image','media','font'):return r.abort()
+             return r.continue_()
+            ctx.route('**/*',route);p=ctx.new_page()
+            resp=p.goto(url+'?v=20261225-selfaudit',wait_until='domcontentloaded',timeout=30000);assert resp.status==200
+            p.wait_for_timeout(700)
+            for g in p.evaluate(js):
+             print('GROUP',w,json.dumps({k:v for k,v in g.items() if k not in ('examples','noPhoto')},ensure_ascii=False),flush=True)
+             print('EXAMPLE',w,json.dumps(g['examples']+g['noPhoto'],ensure_ascii=False),flush=True)
+            ctx.close()
+           b.close()
+          
+          PY
