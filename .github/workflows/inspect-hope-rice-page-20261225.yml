@@ -1,0 +1,66 @@
+name: Inspect rice permalink and remaining priority links
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-hope-rice-page-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: github.event.head_commit.message == 'Inspect rice permalink and remaining priority links'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect public article contents, anchors and related links
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'php -d display_errors=stderr' <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data') throw new RuntimeException('Unexpected article store');
+          $rows=loadj('articles.json');
+          foreach($rows as $r){
+            if(($r['status']??'')!=='public')continue;
+            $id=(int)($r['id']??0);$title=$r['title']??'';
+            if(preg_match('/玄米|プロテイン|ランニングシューズ|トレーニング用品/u',$title))echo 'TOPIC '.$id.' '.$title.PHP_EOL;
+            if(!in_array($id,[112,118,165,163],true)&&!preg_match('/玄米.*レンジ|レンジ.*玄米/u',$title))continue;
+            $body=$r['body']??'';
+            echo 'ARTICLE '.$id.' TITLE '.$title.' HASH '.hash('sha256',$body).PHP_EOL;
+            preg_match_all('~<h[1-3]\\b[^>]*>.*?</h[1-3]>~is',$body,$head);
+            foreach($head[0] as $h)echo 'HEADING '.$h.PHP_EOL;
+            $text=html_entity_decode(strip_tags(preg_replace('~</(?:h[1-6]|p|li|tr|div|section|aside)>~i',"$0\n",$body)),ENT_QUOTES|ENT_HTML5,'UTF-8');
+            $text=preg_replace('/\n\s*\n+/u',"\n",$text);
+            echo 'FIRST '.mb_substr($text,0,1200).PHP_EOL;
+            echo 'LAST '.mb_substr($text,-1600).PHP_EOL;
+            preg_match_all('~<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>~is',$body,$m,PREG_SET_ORDER);
+            foreach($m as $a){if(!str_starts_with($a[1],'#'))echo 'LINK '.html_entity_decode($a[1]).' '.trim(strip_tags($a[2])).PHP_EOL;}
+          }
+          $p='/home/rakudadou/www/hope-blog/玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/index.html';
+          echo 'RICE_LOCAL '.(is_file($p)?realpath($p):'not-found').PHP_EOL;
+          if(is_file($p)){
+            $body=file_get_contents($p);
+            echo 'RICE_HASH '.hash('sha256',$body).PHP_EOL;
+            preg_match('~<title\\b[^>]*>.*?</title>~is',$body,$title);echo 'RICE_TITLE '.($title[0]??'').PHP_EOL;
+            preg_match_all('~<h[1-3]\\b[^>]*>.*?</h[1-3]>~is',$body,$head);
+            foreach($head[0] as $h)echo 'RICE_HEADING '.$h.PHP_EOL;
+            $text=html_entity_decode(strip_tags(preg_replace('~</(?:h[1-6]|p|li|tr|div|section|aside)>~i',"$0\\n",$body)),ENT_QUOTES|ENT_HTML5,'UTF-8');
+            echo 'RICE_FIRST '.mb_substr($text,0,1400).PHP_EOL;
+            echo 'RICE_LAST '.mb_substr($text,-2200).PHP_EOL;
+            preg_match_all('~<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>~is',$body,$m,PREG_SET_ORDER);
+            foreach($m as $a){if(!str_starts_with($a[1],'#'))echo 'RICE_LINK '.html_entity_decode($a[1]).' '.trim(strip_tags($a[2])).PHP_EOL;}
+          }
+          PHP
