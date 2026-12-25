@@ -1,0 +1,181 @@
+name: Publish selected HOPE related-article and comparison routes
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-priority-cluster-links-dynamic-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Publish HOPE priority article links'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify and publish four selected public article route cards
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          cat > config.json <<'JSON'
+          {"cards":{"117":{"anchor":"<h3 style=\"margin-top:1.5em\">よくある迷い：家族と共用するなら？</h3>","title":"自宅用ダンベルはどれがいい？腕・背中と脚・狭い部屋の3パターンで選ぶ","hash":"b005bc552704243427c4d570e5f45c4b9c7b0e6933c9b19d7af1af0be2ec6749","heading":"購入先・他の可変式も比較したい方へ","body":"この記事の候補以外を探すなら、案内所にはBARWINGやMOJEERなどの可変式ダンベルも掲載しています。同じ型番・片手の重量・本数をそろえ、送料や販売元も含めて検討しましょう。楽天とAmazonで同じモデルが見つからない場合は別商品として比較します。","links":[["strength","筋力トレーニング用品の比較一覧を見る →"],["a127","自宅トレーニング用品の選び方を読む →"]],"ads":true},"145":{"anchor":"<h2>まずメーカーの一回分の目安を確認する</h2>","title":"ウエイトゲイナーを飲むタイミングと適切な量","hash":"f8e5105d6cba19a6a286854fb091557e04866b4c2f0d8e3ee51f25ef18ae5504","heading":"飲む時間より先に、補いたい栄養を確認","body":"食事の量が足りずエネルギーを増やしたい場合と、普段の食事で不足したたんぱく質だけを補いたい場合とでは、選ぶ製品が異なります。まず自分の目的に合うか成分表示で確認し、必要がなければ買わない選択も大切です。","links":[["a146","増量・減量・たんぱく質補給の用途別比較を読む →"]]},"146":{"anchor":"<h2>まとめ：飲むことより何を補うか</h2>","title":"プロテインは用途で選ぶ｜増量・減量・たんぱく質補給の違い","hash":"7dfabb6f47a9a40ec35953704caeaefcb0dcfe401d90b0d8e3bff613de69e1d2","heading":"目的が決まったら、次に知りたいことから選ぶ","body":"エネルギーを補いたい場合は食事を妨げない量とタイミングを、たんぱく質補給が目的なら商品ごとの成分、内容量、味、費用を見比べましょう。","links":[["a145","増量向け｜ウェイトゲイナーの量と飲むタイミング →"],["a165","筋トレ向け｜目的別に3商品を比較する →"]]},"165":{"anchor":"<h3 id=\"ranking\">筋トレ向けプロテインおすすめランキング：3商品を比較</h3>","title":"筋トレ向けプロテインおすすめランキング｜初心者が目的別に選ぶ3商品","hash":"b0c21df6ccf42075255aec10cd9fdcb97df0df1e3893fc33ef0877d4645a965c","heading":"ランキングを見る前に、用途をひとつに絞る","body":"体重を増やすためのエネルギー補給と、筋トレや日々の食事で不足したたんぱく質の補給は別の目的です。粉末の味や準備が負担なら、ドリンクとの費用・便利さの違いも比べてみてください。","links":[["a146","増量・減量・たんぱく質補給の用途を比較する →"],["a166","市販ドリンクと粉末のメリット・デメリット →"]]}},"urls":{"117":"https://www.rakudadou.jp/hope-blog/blog-entry-117.html","145":"https://www.rakudadou.jp/hope-blog/blog-entry-145.html","146":"https://www.rakudadou.jp/hope-blog/blog-entry-146.html","165":"https://www.rakudadou.jp/hope-blog/blog-entry-165.html"},"target":{"a145":{"url":"https://www.rakudadou.jp/hope-blog/blog-entry-145.html","proof":["ウエイトゲイナーを飲むタイミングと適切な量"]},"a146":{"url":"https://www.rakudadou.jp/hope-blog/blog-entry-146.html","proof":["プロテインは用途で選ぶ｜増量・減量・たんぱく質補給の違い"]},"a165":{"url":"https://www.rakudadou.jp/hope-blog/blog-entry-165.html","proof":["筋トレ向けプロテインおすすめランキング｜初心者が目的別に選ぶ3商品"]},"a166":{"url":"https://www.rakudadou.jp/hope-blog/blog-entry-166.html","proof":["プロテインドリンクのおすすめ2選｜粉末とどっちが効果的？"]},"a127":{"url":"https://www.rakudadou.jp/hope-blog/blog-entry-127.html","proof":["初心者向け自宅トレーニング用品の選び方"]},"strength":{"url":"https://rakudadou.sakura.ne.jp/kurashi/筋力トレーニング用品/#products-strength-training","proof":["BARWING","MOJEER"],"ad":true}}}
+          JSON
+          cat > prepare.py <<'PY'
+          import json,re,html,time
+          from pathlib import Path
+          from urllib.parse import quote,urlsplit
+          from urllib.request import Request,urlopen
+          cfg=json.loads(Path('config.json').read_text())
+          def get(url):
+           for retry in range(4):
+            try:
+             req=Request(quote(url.split('#',1)[0],safe=':/?=&%')+('?check=' if '?' not in url else '&check=')+str(time.time_ns()),headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'})
+             with urlopen(req,timeout=20) as r:
+              assert r.status==200 and urlsplit(r.url).hostname==urlsplit(url).hostname,(r.status,r.url)
+              return r.read().decode()
+            except Exception:
+             if retry==3:raise
+             time.sleep(2)
+          def excerpt(id,p):
+           return p if id=='rice' else p.split('class="blog_entry_text">',1)[1].split('<div class="blog_entry_more">',1)[0]
+          for key,t in cfg['target'].items():
+           p=get(t['url'])
+           for proof in t['proof']: assert proof in html.unescape(p),(key,proof)
+           if '#' in t['url']:assert re.search(r'\bid=["\']'+re.escape(t['url'].split('#',1)[1])+r'["\']',p),key
+           if t.get('ad'):assert ('a8.net' in p or 'rakuten.co.jp' in p) and ('link.amazon' in p or 'amazon.co.jp' in p or 'amzn.to' in p),key
+           print('VERIFIED_TARGET',key,t['url'])
+          for id,c in cfg['cards'].items():
+           p=get(cfg['urls'][id]);clip=excerpt(id,p)
+           assert c['title'] in html.unescape(p),(id,'title')
+           assert c['anchor'] in clip and 'hope-priority-route-'+id not in clip,(id,'anchor')
+           Path('before-'+id+'.html').write_text(clip)
+           Path('before-title-'+id+'.txt').write_text(re.search(r'<title>.*?</title>',p,re.S).group())
+           start='<!-- hope-priority-route-'+id+'-start -->';end='<!-- hope-priority-route-'+id+'-end -->'
+           btn=''.join('<a href="'+html.escape(cfg['target'][k]['url'],quote=True)+'" style="display:block;box-sizing:border-box;width:100%;padding:12px 10px;margin:8px 0 0;text-align:center;background:#8e3634;color:#fff;text-decoration:none;font-weight:bold;line-height:1.55;border-radius:8px;overflow-wrap:anywhere">'+html.escape(label)+'</a>' for k,label in c['links'])
+           note='<p style="margin:10px 0 0;color:#665650;font-size:12px;line-height:1.5">リンク先には広告を含みます。価格・在庫・販売元は購入先でご確認ください。</p>' if c.get('ads') else ''
+           c['markup']=start+'<aside id="hope-priority-route-'+id+'" aria-labelledby="hope-priority-title-'+id+'" style="box-sizing:border-box;width:100%;max-width:100%;margin:24px 0;padding:16px;border:1px solid #ead5be;border-top:4px solid #f39a32;border-radius:12px;background:#fff9f1;color:#322620"><p id="hope-priority-title-'+id+'" style="font-size:18px;line-height:1.5;margin:0 0 10px"><strong>'+html.escape(c['heading'])+'</strong></p><p style="font-size:15px;line-height:1.75;margin:0 0 12px">'+html.escape(c['body'])+'</p>'+btn+note+'</aside>'+end
+          Path('prepared.json').write_text(json.dumps(cfg,ensure_ascii=False))
+          PY
+          python3 prepare.py
+          cat > update.php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          set_exception_handler(function(Throwable $e){fwrite(STDERR,get_class($e).': '.$e->getMessage().PHP_EOL);exit(43);});
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected store');
+          $config=json_decode(base64_decode($encoded,true),true,512,JSON_THROW_ON_ERROR);
+          $db=DATA.'articles.json';
+          $lock=fopen(DATA.'write.lock','c');
+          if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+            $rows=loadj('articles.json');$before=$rows;$changed=[];
+            foreach($config['cards'] as $id=>$c){
+              $ids=[];foreach($rows as $i=>$r)if((int)($r['id']??0)===(int)$id&&($r['status']??'')==='public'&&($r['title']??'')===$c['title'])$ids[]=$i;
+              if(count($ids)!==1)throw new RuntimeException('Expected one public article '.$id);
+              $i=$ids[0];$old=$rows[$i]['body']??'';
+              if(hash('sha256',$old)!==$c['hash']||substr_count($old,$c['anchor'])!==1||str_contains($old,'hope-priority-route-'.$id))throw new RuntimeException('Article changed '.$id);
+              $new=str_replace($c['anchor'],$c['markup']."\n".$c['anchor'],$old);
+              if(str_replace($c['markup']."\n",'',$new)!==$old)throw new RuntimeException('Original body difference '.$id);
+              $rows[$i]['body']=$new;$changed[]=$id;
+            }
+            if(count($changed)!==4)throw new RuntimeException('Expected four changes');
+            $backup=tempnam(DATA,'before-priority4-');
+            if(!$backup||!copy($db,$backup)||!chmod($backup,0600)||hash_file('sha256',$db)!==hash_file('sha256',$backup))throw new RuntimeException('Backup failed');
+            try{writej('articles.json',$rows);if(loadj('articles.json')!==$rows)throw new RuntimeException('Readback mismatch');}
+            catch(Throwable $e){writej('articles.json',$before);throw $e;}
+            echo "UPDATED=".implode(',',$changed)."\nBACKUP=".basename($backup)."\nAFTER_HASH=".hash_file('sha256',$db)."\n";
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          PHP
+          # The encoded configuration contains only public article selectors and authored copy.
+          { printf '<?php\n $encoded="%s";\n' "$(base64 -w0 prepared.json)"; tail -n +2 update.php; } > apply.php
+          php -l apply.php
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'php -d display_errors=stderr'; }
+          connect < apply.php | tee update.log
+          rollback(){
+            b=$(sed -n 's/^BACKUP=//p' update.log)
+            h=$(sed -n 's/^AFTER_HASH=//p' update.log)
+            [[ "$b" =~ ^before-priority4-[A-Za-z0-9]+$ ]] && [[ "$h" =~ ^[a-f0-9]{64}$ ]] || return 1
+            {
+              printf "<?php\n \$backup='%s';\$expected='%s';\n" "$b" "$h"
+              cat <<'PHP_R'
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Unexpected store');
+          $l=fopen(DATA.'write.lock','c');
+          if(!$l||!flock($l,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $db=DATA.'articles.json';
+           if(hash_file('sha256',$db)!==$expected)throw new RuntimeException('Concurrent write; refusing rollback');
+           $old=json_decode(file_get_contents(DATA.$backup),true,512,JSON_THROW_ON_ERROR);
+           writej('articles.json',$old);
+           if(loadj('articles.json')!==$old)throw new RuntimeException('Rollback readback failed');
+           echo "ROLLBACK_OK\n";
+          }finally{flock($l,LOCK_UN);fclose($l);}
+          PHP_R
+            } > rollback.php
+            connect < rollback.php
+          }
+          trap rollback EXIT
+          cat > verify.py <<'PY'
+          import json,re,html,time
+          from urllib.request import Request,urlopen
+          from urllib.parse import quote
+          from pathlib import Path
+          cfg=json.loads(Path('prepared.json').read_text())
+          def norm(s):return re.sub(r'>\s+<','><',s).strip()
+          for id,c in cfg['cards'].items():
+           url=cfg['urls'][id]
+           for i in range(5):
+            try:
+             request=Request(quote(url,safe=':/')+'?priority_check='+str(time.time_ns()),headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'})
+             with urlopen(request,timeout=15) as response:assert response.status==200;p=response.read().decode()
+             clip=p if id=='rice' else p.split('class="blog_entry_text">',1)[1].split('<div class="blog_entry_more">',1)[0]
+             start='<!-- hope-priority-route-'+id+'-start -->';end='<!-- hope-priority-route-'+id+'-end -->'
+             assert clip.count(start)==clip.count(end)==1
+             a,rest=clip.split(start,1);added,b=rest.split(end,1)
+             assert c['heading'] in added
+             for target,label in c['links']:assert cfg['target'][target]['url'] in html.unescape(added)
+             old=Path('before-'+id+'.html').read_text()
+             restored=a+b
+             assert norm(restored)==norm(old),(id,'public body difference')
+             assert re.findall(r'(?:href|src)="[^"]+"',restored)==re.findall(r'(?:href|src)="[^"]+"',old)
+             assert re.search(r'<title>.*?</title>',p,re.S).group()==Path('before-title-'+id+'.txt').read_text()
+             print('VERIFIED_LIVE',id,url)
+             break
+            except Exception:
+             if i==4:raise
+             time.sleep(2)
+          PY
+          python3 verify.py
+          npm install --no-save --no-audit --no-fund playwright-core >/dev/null
+          cat > verify.cjs <<'JS'
+          const {chromium}=require('playwright-core'),assert=require('node:assert/strict'),fs=require('node:fs');
+          (async()=>{const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox']});
+          try{const {urls}=JSON.parse(fs.readFileSync('prepared.json'));
+          for(const [id,url] of Object.entries(urls))for(const width of [390,1366]){
+           const page=await browser.newPage({viewport:{width,height:850}});
+           await page.route('**/*',route=>{const u=route.request().url();if(/google-analytics|googletagmanager|doubleclick|analytics\.google|googleadservices|a8\.net|afl\.rakuten|amazon-adsystem/.test(u))return route.abort();return route.continue()});
+           const resp=await page.goto(url+'?priority_render='+Date.now(),{waitUntil:'domcontentloaded'});
+           assert.equal(resp.status(),200);
+           const card=page.locator('#hope-priority-route-'+id);
+           await card.waitFor({state:'visible'});
+           assert.ok(await card.evaluate(e=>e.scrollWidth<=e.clientWidth+2),'card overflow');
+           const links=card.locator('a');
+           assert.ok(await links.count()>0);
+           for(let i=0;i<await links.count();i++){assert.ok(await links.nth(i).isVisible());assert.ok((await links.nth(i).boundingBox()).height>=44)}
+           await page.close();console.log('PASS UI',id,width)
+          }}finally{await browser.close()}})().catch(e=>{console.error(e.message);process.exit(1)})
+          JS
+          node verify.cjs
+          trap - EXIT
+          echo HOPE_PRIORITY_CLUSTER_LIVE
