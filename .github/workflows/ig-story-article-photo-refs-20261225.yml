@@ -1,0 +1,30 @@
+name: Read public article story photo references
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ig-story-article-photo-refs-20261225.yml']
+permissions: {}
+jobs:
+  inspect:
+    if: github.event.head_commit.message == 'Read public article story photo references'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Read public HOPE article titles and editorial photo URLs
+        run: |
+          python3 -m pip install --quiet beautifulsoup4
+          python3 - <<'PY'
+          from urllib.request import Request,urlopen
+          from urllib.parse import urljoin
+          from bs4 import BeautifulSoup
+          urls=['https://hope-fitness.jp/blog-entry-209.html','https://www.rakudadou.jp/hope-blog/blog-entry-166.html','https://www.rakudadou.jp/hope-blog/blog-entry-167.html']
+          for u in urls:
+           with urlopen(Request(u,headers={'User-Agent':'Mozilla/5.0'}),timeout=30) as res:
+            s=BeautifulSoup(res.read(),'html.parser');print('PAGE',u,'TITLE',s.title.get_text(strip=True),flush=True)
+           for m in s.select('meta[property="og:image"],meta[name="twitter:image"]'):print('OG',urljoin(u,m.get('content','')),flush=True)
+           for i in s.select('article img,main img,.entry_body img,.entry-body img,.entry-content img,.entry_text img,.entry-text img')[:18]:
+            print('IMG',urljoin(u,i.get('src','')),i.get('alt',''),i.get('width',''),i.get('height',''),flush=True)
+           for string in s.stripped_strings:
+            if any(x in string for x in ['Wikimedia','CC BY','CC0','パブリックドメイン','出典','画像提供','AI生成']):print('ATTR',string[:350],flush=True)
+          
+          PY
