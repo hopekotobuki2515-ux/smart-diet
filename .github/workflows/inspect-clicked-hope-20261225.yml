@@ -1,0 +1,50 @@
+name: Inspect clicked HOPE articles and catalog choices
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-clicked-hope-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: github.event.head_commit.message == 'Inspect three clicked HOPE articles read only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect three public articles and published catalog navigation only
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'php -d display_errors=stderr' <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data') throw new RuntimeException('Unexpected article store');
+          $rows=loadj('articles.json');
+          foreach($rows as $r){
+            if(!in_array((int)($r['id']??0),[123,154,127],true)||($r['status']??'')!=='public')continue;
+            echo 'ARTICLE '.(int)$r['id'].' TITLE '.($r['title']??'').PHP_EOL;
+            $body=$r['body']??'';
+            echo 'HASH '.hash('sha256',$body).PHP_EOL;
+            // Only public article text, not private rows.
+            $text=html_entity_decode(strip_tags(preg_replace('~</(?:h[1-6]|p|li|tr|div|section|aside)>~i',"$0\n",$body)),ENT_QUOTES|ENT_HTML5,'UTF-8');
+            $text=preg_replace('/\n\s*\n+/u',"\n",$text);
+            echo substr($text,0,26000).PHP_EOL;
+            preg_match_all('~<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>~is',$body,$m,PREG_SET_ORDER);
+            foreach($m as $a){if(str_contains($a[1],'amazon')||str_contains($a[1],'a8.net')||str_contains($a[1],'/kurashi/'))echo 'LINK '.html_entity_decode($a[1]).' '.trim(strip_tags($a[2])).PHP_EOL;}
+          }
+          $root='/home/rakudadou/www/kurashi';
+          foreach(glob($root.'/*/index.html') as $f){if(!is_file($f))continue; $p=file_get_contents($f); preg_match('~<title[^>]*>(.*?)</title>~is',$p,$m); echo 'CATALOG '.basename(dirname($f)).' '.trim(strip_tags($m[1]??'')).PHP_EOL;}
+          PHP
