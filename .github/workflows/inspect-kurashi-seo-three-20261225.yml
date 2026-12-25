@@ -1,0 +1,51 @@
+name: Inspect three Kurashi search landing pages
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-kurashi-seo-three-20261225.yml']
+permissions: {}
+jobs:
+  audit:
+    if: github.event.head_commit.message == 'Inspect three Kurashi search landing pages'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read public search landing pages only
+        run: |
+          python3 - <<'PY'
+          from urllib.request import Request,urlopen
+          from urllib.parse import quote,unquote
+          from html.parser import HTMLParser
+          import re,hashlib
+          links=['調理用品/','収納と整理用品/','玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/']
+          class P(HTMLParser):
+              def __init__(self):super().__init__();self.tag=None;self.parts=[];self.out=[];self.h1=False;self.meta=[];self.canon=[]
+              def handle_starttag(self,t,attrs):
+                  a=dict(attrs)
+                  if t in ('title','h1','h2','h3','p') and self.tag is None:self.tag=t;self.parts=[]
+                  if t=='meta' and a.get('name','').lower()=='description':self.meta.append(a.get('content',''))
+                  if t=='link' and a.get('rel','').lower()=='canonical':self.canon.append(a.get('href',''))
+              def handle_data(self,d):
+                  if self.tag:self.parts.append(d)
+              def handle_endtag(self,t):
+                  if t==self.tag:
+                      x=re.sub(r'\s+',' ',''.join(self.parts)).strip()
+                      if x:self.out.append((t,x))
+                      self.tag=None
+          for path in links:
+              url='https://rakudadou.sakura.ne.jp/kurashi/'+quote(path,safe='/')
+              with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=25) as r:assert r.status==200; raw=r.read()
+              print('PAGE',path,'SHA',hashlib.sha256(raw).hexdigest())
+              text=raw.decode('utf-8'); p=P();p.feed(text)
+              print('META',p.meta,'CANON',list(map(unquote,p.canon)))
+              paras=0
+              for tag,x in p.out:
+                  if tag=='p':
+                      if paras>=14:continue
+                      paras+=1
+                  if tag=='h3' and len(x)>140:x=x[:140]
+                  print(tag,x[:400])
+              for marker in re.findall(r'<(?:h1|main|section)\b[^>]*>',text,re.I)[:15]:
+                  print('MARKER',marker[:220])
+              print('END PAGE')
+          PY
