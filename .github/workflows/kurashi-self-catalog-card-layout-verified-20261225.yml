@@ -1,0 +1,259 @@
+name: Verify self catalog layout at all screen widths
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/kurashi-self-catalog-card-layout-verified-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.event.head_commit.message == 'Verify self catalog layout at all screen widths'
+    steps:
+      - name: Measure and align product cards without changing content
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect "cat '/home/rakudadou/www/kurashi/セルフで選ぶ/index.html'" > page.original
+          python3 -m pip install --quiet beautifulsoup4 playwright
+          cat > build.py <<'PY'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from collections import Counter
+          from bs4 import BeautifulSoup
+          import re,hashlib
+          s=Path('page.original').read_text(encoding='utf-8')
+          assert 'id="kurashi-self-catalog-layout-20261225"' not in s
+          class Node:
+           def __init__(self,t,attrs,start,open_end):
+            self.t=t;self.attrs=dict(attrs);self.start=start;self.open_end=open_end;self.close_start=open_end;self.end=open_end;self.children=[]
+           def raw(self,source):return source[self.start:self.end]
+           def cls(self):return set(self.attrs.get('class','').split())
+          class Parse(HTMLParser):
+           void={'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
+           def __init__(self,source):
+            super().__init__(convert_charrefs=False);self.source=source;self.offsets=[0]+[m.end() for m in re.finditer('\n',source)];self.stack=[];self.roots=[];self.feed(source)
+           def pos(self):
+            a,b=self.getpos();return self.offsets[a-1]+b
+           def handle_starttag(self,t,attrs):
+            at=self.pos();n=Node(t,attrs,at,at+len(self.get_starttag_text()))
+            if self.stack:self.stack[-1].children.append(n)
+            else:self.roots.append(n)
+            if t not in self.void:self.stack.append(n)
+           def handle_startendtag(self,t,attrs):
+            self.handle_starttag(t,attrs)
+            if t not in self.void:self.stack.pop()
+           def handle_endtag(self,t):
+            at=self.pos();end=self.source.find('>',at)+1
+            for i in range(len(self.stack)-1,-1,-1):
+             if self.stack[i].t==t:
+              n=self.stack[i];n.close_start=at;n.end=end;del self.stack[i:];break
+          def inside(node,src):
+           # Direct child elements are retained verbatim; non-whitespace text outside them is not expected.
+           pos=node.open_end
+           for c in node.children:
+            assert not src[pos:c.start].strip(),(node.t,src[pos:c.start][:80])
+            pos=c.end
+           assert not src[pos:node.close_start].strip(),(node.t,src[pos:node.close_start][:80])
+           return node.children
+          def wrap(cls,contents):return '<div class="'+cls+'">'+''.join(contents)+'</div>'
+          n=0;special=0
+          def patch(m):
+           global n,special
+           raw=m.group(0);p=Parse(raw);assert len(p.roots)==1
+           a=p.roots[0]
+           if 'product-card' not in a.cls() or 'data-product-id' not in a.attrs:return raw
+           n+=1
+           children=inside(a,raw)
+           info=[];offers=[];purchases=[];reviews=[]
+           def collect(x):
+            c=x.cls()
+            if 'kurashi-listing-photo-pair' in c or 'kurashi-listing-copy' in c or 'kurashi-ex-market-cta' in c:
+             assert set(x.attrs)<= {'class'},(a.attrs['data-product-id'],x.attrs)
+             for y in inside(x,raw):collect(y)
+            elif c & {'kurashi-rollout-deal','kurashi-listing-a8','kurashi-rakuten-offer','kurashi-compare-unavailable'}:offers.append(x.raw(raw))
+            elif 'product-cta' in c:purchases.append(x.raw(raw))
+            elif 'kurashi-review-link' in c or (x.t=='a' and x.attrs.get('aria-label')=='レビューを読む'):reviews.append(x.raw(raw))
+            else:info.append(x.raw(raw))
+           for x in children:collect(x)
+           assert len(offers)==len(purchases)==len(reviews)==1,(a.attrs['data-product-id'],len(offers),len(purchases),len(reviews))
+           if any('kurashi-listing-photo-pair' in x.cls() for x in children):special+=1
+           offer=offers[0]
+           # A8 link-only cards need a photo-space label, not an invented product image.
+           if False:
+            offer='<div class="catalog-link-photo-note" aria-label="写真は楽天の商品ページで確認"><span aria-hidden="true">▧</span>写真は楽天の商品ページで確認</div>'+offer
+           return raw[:a.open_end]+wrap('catalog-card-info',info)+wrap('catalog-card-offer',[offer])+wrap('catalog-card-actions kurashi-mobile-button-foot',purchases+reviews)+raw[a.close_start:]
+          new=re.sub(r'<article\b[^>]*>[\s\S]*?</article>',patch,s,flags=re.I)
+          assert n==217 and special==5,(n,special)
+          oldSoup=BeautifulSoup(s,'html.parser');newSoup=BeautifulSoup(new,'html.parser')
+          oldCards=oldSoup.select('.product-grid > article.product-card');newCards=newSoup.select('.product-grid > article.product-card')
+          assert len(oldCards)==len(newCards)==217
+          for a,b in zip(oldCards,newCards):
+           assert a.get('data-product-id')==b.get('data-product-id')
+           for sel in ('a','img','table'):
+            assert Counter(str(k) for k in a.select(sel))==Counter(str(k) for k in b.select(sel)),(a.get('data-product-id'),sel)
+           # Original exact ad markup is retained verbatim, including tracking tags and affiliate code.
+           oldOffers=a.select('.kurashi-rollout-deal,.kurashi-listing-a8,.kurashi-rakuten-offer')
+           newOffers=b.select('.kurashi-rollout-deal,.kurashi-listing-a8,.kurashi-rakuten-offer')
+           assert [str(x) for x in oldOffers]==[str(x) for x in newOffers]
+          assert Counter(re.findall(r'<a\b[^>]*>[\s\S]*?</a>',s,re.I))==Counter(re.findall(r'<a\b[^>]*>[\s\S]*?</a>',new,re.I))
+          assert Counter(re.findall(r'<img\b[^>]*>',s,re.I))==Counter(re.findall(r'<img\b[^>]*>',new,re.I))
+          assert Counter(re.findall(r'<table\b[^>]*>[\s\S]*?</table>',s,re.I))==Counter(re.findall(r'<table\b[^>]*>[\s\S]*?</table>',new,re.I))
+          css=r'''<style id="kurashi-self-catalog-layout-20261225">
+          #main #catalog-list .product-grid > article.product-card:has(> .catalog-card-info){position:relative!important;padding-bottom:126px!important;display:flex!important;flex-direction:column!important;gap:8px!important;min-width:0!important;min-height:0!important;height:auto!important;max-height:none!important;justify-content:flex-start!important;align-content:start!important}
+          #catalog-list .product-card > .catalog-card-info,#catalog-list .product-card > .catalog-card-offer,#catalog-list .product-card > .catalog-card-actions{display:flex!important;flex-direction:column!important;align-items:stretch!important;align-content:start!important;box-sizing:border-box!important;width:100%!important;min-width:0!important;margin:0!important;gap:6px!important;flex:0 0 auto!important}
+          #catalog-list .product-card > .catalog-card-info{min-height:var(--catalog-info-height,0px)!important;justify-content:flex-start!important}
+          #catalog-list .catalog-card-info > *{margin:0!important;min-width:0;overflow-wrap:anywhere}
+          #catalog-list .catalog-card-info > .shoe-decision{order:-2}
+          #catalog-list .catalog-card-info > h3{order:-1;line-height:1.35;min-height:0!important}
+          #catalog-list .catalog-card-info > a.kurashi-photo-link:not(.product-cta){font-size:.85rem!important;min-height:0!important;height:auto!important;padding:3px 5px!important;align-self:flex-start!important}
+          #catalog-list .catalog-card-info > .kurashi-photo-note{font-size:.82rem;line-height:1.5}
+          #main #catalog-list .product-card > .catalog-card-offer{min-height:var(--catalog-offer-height,0px)!important;flex:0 0 auto!important;justify-content:flex-start!important}
+          #catalog-list .catalog-card-offer > :is(.kurashi-rollout-deal,.kurashi-listing-a8,.kurashi-rakuten-offer,.kurashi-compare-unavailable){box-sizing:border-box!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:flex-start!important;gap:6px!important;width:100%!important;min-width:0!important;min-height:0!important;height:auto!important;max-height:none!important;margin:0!important;flex:1 0 auto!important;padding:9px 8px!important;background:#fff9f1!important;border:1px solid #efdfce!important;border-radius:9px!important;text-align:center!important}
+          #catalog-list .catalog-card-offer > .kurashi-compare-unavailable{justify-content:center!important;min-height:155px!important;background:#faf6f0!important}
+          #catalog-list .catalog-card-offer > :is(.kurashi-rollout-deal,.kurashi-listing-a8,.kurashi-rakuten-offer) > p:first-child{box-sizing:border-box!important;margin:0!important;display:flex!important;align-items:center!important;justify-content:center!important;min-height:25px!important;line-height:1.35!important;font-size:.82rem!important}
+          #catalog-list .catalog-card-offer > :is(.kurashi-rollout-deal,.kurashi-listing-a8,.kurashi-rakuten-offer) > table{box-sizing:border-box!important;width:100%!important;max-width:240px!important;min-width:0!important;min-height:0!important;height:var(--catalog-table-height,auto)!important;max-height:none!important;table-layout:fixed!important;flex:0 0 auto!important;margin:0 auto!important;overflow-wrap:anywhere!important}
+          #catalog-list .catalog-card-offer > :is(.kurashi-rollout-deal,.kurashi-listing-a8,.kurashi-rakuten-offer) > table:not(:has(img[src*="thumbnail.image.rakuten.co.jp"])){height:auto!important;min-height:0!important}
+          #catalog-list .catalog-card-offer table td{width:auto!important;box-sizing:border-box!important;padding:7px 8px!important;overflow-wrap:anywhere!important;vertical-align:top!important}
+          #catalog-list .catalog-card-offer table tr:has(img[src*="thumbnail.image.rakuten.co.jp"]){height:144px!important}
+          #catalog-list .catalog-card-offer table td:has(img[src*="thumbnail.image.rakuten.co.jp"]){height:144px!important;padding:8px!important;vertical-align:top!important}
+          #catalog-list .catalog-card-offer img[src*="thumbnail.image.rakuten.co.jp"]{width:128px!important;height:128px!important;max-width:100%!important;object-fit:contain!important;display:block!important;margin:0 auto!important}
+          #catalog-list .catalog-card-offer .catalog-link-photo-note{display:flex;align-items:center;justify-content:center;gap:7px;min-height:144px;text-align:center;background:#faf6f0;border:1px solid #efdfce;border-radius:9px;font-size:.85rem;color:#795733}
+          #main #catalog-list .product-card > .catalog-card-actions,#main #catalog-list .product-card > .kurashi-mobile-button-foot{position:absolute!important;bottom:10px!important;left:10px!important;right:10px!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;flex:0 0 auto!important;min-width:0!important;min-height:0!important;height:auto!important;max-height:none!important;width:auto!important;margin:0!important;gap:6px!important}
+          #catalog-list .catalog-card-actions > div{min-width:0;width:100%}
+          #main #catalog-list .product-card .catalog-card-actions a,#main #catalog-list .product-card .kurashi-mobile-button-foot a{box-sizing:border-box!important;display:flex!important;width:100%!important;min-width:0!important;max-width:none!important;align-items:center!important;justify-content:center!important;text-align:center!important;white-space:normal!important;overflow-wrap:anywhere!important;margin:0!important;line-height:1.3!important;padding:6px 8px!important;font-size:.9rem!important}
+          #main #catalog-list .product-card .catalog-card-actions > a.product-cta,#main #catalog-list .product-card .kurashi-mobile-button-foot > a.product-cta{height:54px!important;min-height:54px!important;max-height:none!important;order:0!important}
+          #main #catalog-list .product-card .catalog-card-actions > a:last-child:not(.product-cta),#main #catalog-list .product-card .kurashi-mobile-button-foot > a.kurashi-review-link,#main #catalog-list .product-card .kurashi-mobile-button-foot > a[aria-label="レビューを読む"]{height:44px!important;min-height:44px!important;max-height:none!important;order:1!important;border:1px solid #e5c8ae;border-radius:6px;color:#743c26;background:#fffaf4;text-decoration:none;font-weight:700}
+          </style>'''
+          script=r'''<script id="kurashi-self-catalog-measure-20261225">
+          (function(){
+          function adjust(){
+           document.querySelectorAll('#catalog-list .product-grid').forEach(function(g){
+            const list=[...g.querySelectorAll(':scope > article.product-card')].filter(c=>c.getBoundingClientRect().width>0);
+            if(!list.length)return;
+            list.forEach(c=>{const f=c.querySelector(':scope > .catalog-card-actions'),a=c.querySelector('a.product-cta'),r=c.querySelector('a.kurashi-review-link,a[aria-label="レビューを読む"]');if(f&&a&&r){if(a.parentElement!==f||r.parentElement!==f||f.firstElementChild!==a||f.lastElementChild!==r)f.append(a,r);c.querySelectorAll(':scope > .kurashi-mobile-button-foot').forEach(x=>{if(x!==f&&!x.querySelector('a'))x.remove()});}});
+            ['--catalog-info-height','--catalog-offer-height','--catalog-table-height'].forEach(k=>g.style.removeProperty(k));
+            const max=sel=>Math.ceil(Math.max(0,...list.flatMap(c=>[...c.querySelectorAll(sel)].map(e=>e.getBoundingClientRect().height))));
+            const table=max('.catalog-card-offer table:has(img[src*="thumbnail.image.rakuten.co.jp"])');
+            if(table>0)g.style.setProperty('--catalog-table-height',table+'px');
+            g.style.setProperty('--catalog-info-height',max('.catalog-card-info')+'px');
+            g.style.setProperty('--catalog-offer-height',max('.catalog-card-offer')+'px');
+           });
+          }
+          let token=0;function schedule(){clearTimeout(token);token=setTimeout(adjust,80)}
+          if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule,{once:true});else schedule();
+          window.addEventListener('resize',schedule,{passive:true});
+          window.addEventListener('load',schedule,{once:true});
+          if(document.fonts&&document.fonts.ready)document.fonts.ready.then(schedule);
+          const root=document.querySelector('#catalog-list');if(root)new MutationObserver(schedule).observe(root,{subtree:true,childList:true});
+          })();
+          </script>'''
+          assert new.count('</head>')==1 and new.count('</body>')==1
+          new=new.replace('</head>',css+'</head>',1).replace('</body>',script+'</body>',1)
+          Path('page.revised').write_bytes(new.encode());Path('page.old.sha').write_text(hashlib.sha256(Path('page.original').read_bytes()).hexdigest()+'\n');Path('page.new.sha').write_text(hashlib.sha256(new.encode()).hexdigest()+'\n')
+          print('BUILT',n,'cards',special,'special layouts, all original exact anchors imgs tables retained',flush=True)
+          
+          PY
+          python3 build.py
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          from pathlib import Path
+          from urllib.parse import quote,urlsplit
+          import sys
+          live='--live' in sys.argv
+          base='https://rakudadou.sakura.ne.jp/kurashi/'
+          url=base+quote('セルフで選ぶ',safe='')+'/?v=20261225-catalog-layout'
+          js=r'''()=>{
+           const r=e=>e.getBoundingClientRect(),vis=e=>r(e).width>0&&r(e).height>0;
+           const groups=[...document.querySelectorAll('#catalog-list .product-grid')].map(g=>({overflow:getComputedStyle(g).overflowX,scroll:g.scrollWidth-g.clientWidth,cards:[...g.querySelectorAll(':scope>article.product-card')].filter(vis).map(c=>{let b=r(c),photo=c.querySelector('a[href*="rpx.a8.net"] img[src*="thumbnail.image.rakuten.co.jp"]'),table=photo?.closest('table'),slot=c.querySelector('.catalog-card-offer'),buy=c.querySelector('.catalog-card-actions>a.product-cta,.kurashi-mobile-button-foot>a.product-cta'),review=c.querySelector('.catalog-card-actions>a:last-child:not(.product-cta),.kurashi-mobile-button-foot>a.kurashi-review-link');return {id:c.dataset.productId,w:b.width,h:b.height,clip:c.scrollWidth>c.clientWidth+3,links:[...c.querySelectorAll('a')].map(a=>a.getAttribute('href')).sort(),images:[...c.querySelectorAll('img')].map(a=>a.getAttribute('src')).sort(),photo:photo&&vis(photo)?[r(photo).top-b.top,r(photo).height,photo.naturalWidth]:null,table:table&&vis(table)?r(table).height:null,slot:slot&&vis(slot)?[r(slot).top-b.top,r(slot).height]:null,buy:buy&&vis(buy)?[r(buy).height,b.bottom-r(buy).bottom,buy.scrollHeight<=buy.clientHeight+2&&buy.scrollWidth<=buy.clientWidth+2]:null,review:review&&vis(review)?[r(review).height,b.bottom-r(review).bottom,review.scrollHeight<=review.clientHeight+2&&review.scrollWidth<=review.clientWidth+2]:null}})})).filter(g=>g.cards.length);
+           return {over:document.documentElement.scrollWidth>innerWidth+2,groups}
+          }'''
+          def visit(ctx,variant):
+           p=ctx.new_page()
+           def route(req):
+            u=urlsplit(req.request.url)
+            if req.request.resource_type=='image' and u.netloc=='thumbnail.image.rakuten.co.jp':return req.continue_()
+            if not req.request.url.startswith(base) or req.request.resource_type in ('image','media','font'):return req.abort()
+            if variant!='live' and req.request.is_navigation_request():return req.fulfill(content_type='text/html; charset=utf-8',path='page.'+variant)
+            return req.continue_()
+           p.route('**/*',route);res=p.goto(url,wait_until='domcontentloaded',timeout=40000);assert res.status==200
+           p.wait_for_timeout(1200)
+           z=p.evaluate(js)
+           if variant!='original' and p.viewport_size['width']<=680:
+            for i,g in enumerate(p.locator('#catalog-list .product-grid').all()):
+             if g.locator(':scope>article.product-card').count()>1:
+              assert g.evaluate('(e)=>getComputedStyle(e).overflowX==="auto" && e.scrollWidth>e.clientWidth+5'),i
+              g.evaluate('(e)=>e.scrollLeft=e.scrollWidth');assert g.evaluate('(e)=>e.scrollLeft>0'),i
+           p.close();return z
+          def spread(vals):return max(vals)-min(vals) if vals else 0
+          with sync_playwright() as pw:
+           b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,m in ((320,True),(390,True),(768,True),(1366,False)):
+            ctx=b.new_context(viewport={'width':w,'height':900},is_mobile=m,has_touch=m)
+            a=visit(ctx,'original');z=visit(ctx,'live' if live else 'revised')
+            assert not z['over'] and len(a['groups'])==len(z['groups'])==16,(w,z['over'],len(z['groups']))
+            assert sum(len(g['cards']) for g in z['groups'])==217
+            assert sum(bool(c['photo']) for g in z['groups'] for c in g['cards'])==156
+            for i,(ag,zg) in enumerate(zip(a['groups'],z['groups'])):
+             assert ag['overflow']==zg['overflow']
+             x=ag['cards'];y=zg['cards'];assert len(x)==len(y)
+             for old,new in zip(x,y):
+              assert old['id']==new['id'] and old['links']==new['links'] and old['images']==new['images'],(w,i,new['id'],'data mismatch')
+              assert abs(old['w']-new['w'])<=2,(w,i,new['id'],'card width')
+              assert not new['clip'] or old['clip'],(w,i,new['id'],'clipping')
+              assert new['slot'] and new['buy'] and new['review'],(w,i,new['id'],'missing internal section',new)
+              assert new['buy'][2] and new['review'][2],(w,i,new['id'],'button clipping')
+              assert new['slot'][0]+new['slot'][1] <= new['h']-new['buy'][1]-new['buy'][0]+2,(w,i,new['id'],'offer overlaps buttons',new['slot'],new['buy'],new['h'])
+              assert abs(new['buy'][0]-54)<=1 and abs(new['review'][0]-44)<=1,(w,i,new['id'],'button sizes')
+              if new['photo']:assert abs(new['photo'][1]-128)<=1,(w,i,new['id'],'photo height')
+             hs=spread([c['h'] for c in y]);pos=spread([c['slot'][0] for c in y]);offer=spread([c['slot'][1] for c in y]);pys=spread([c['photo'][0] for c in y if c['photo']]);oldpys=spread([c['photo'][0] for c in x if c['photo']]);ths=spread([c['table'] for c in y if c['table']]);btn=spread([c['buy'][1] for c in y])
+             print('GROUP','LIVE' if live else 'PREVIEW',w,i,'n',len(y),'height spread',round(hs,1),'slot top spread',round(pos,1),'slot height spread',round(offer,1),'photo top old/new',round(oldpys,1),round(pys,1),'table height spread',round(ths,1),'button bottom spread',round(btn,1),'max height before/after',round(max(c['h'] for c in x)),round(max(c['h'] for c in y)),flush=True)
+             assert hs<=3 and pos<=3 and offer<=4 and pys<=4 and ths<=4 and btn<=3,(w,i,'alignment',hs,pos,offer,pys,ths,btn,[(c['id'],c['buy'],c['review'],c['slot']) for c in y])
+            ctx.close()
+           b.close()
+          print('PASS 217 cards; 156 actual photos; aligned offer position, offer/table heights and purchase/review buttons on 4 widths; exact links and images; no new clipping')
+          
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/kurashi-self-layout.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/kurashi-self-layout\.[a-zA-Z0-9]+$ ]]
+          tar -cf - page.revised page.old.sha page.new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd '/home/rakudadou/www/kurashi/セルフで選ぶ'
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/page.old.sha")"
+          test "$(sha256 -q "$stage/page.revised")" = "$(cat "$stage/page.new.sha")"
+          cp -p index.html "$stage/page.backup"
+          chmod 644 "$stage/page.revised"
+          recover(){ if test "$(sha256 -q index.html)" = "$(cat "$stage/page.new.sha")"; then cp -p "$stage/page.backup" "$stage/page.restore"; mv -f "$stage/page.restore" index.html; fi; }
+          trap recover EXIT
+          mv -f "$stage/page.revised" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/page.new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd '/home/rakudadou/www/kurashi/セルフで選ぶ'
+          if test "$(sha256 -q index.html)" = "$(cat "$stage/page.new.sha")"; then cp -p "$stage/page.backup" "$stage/page.restore"; mv -f "$stage/page.restore" index.html; fi
+          ROLLBACK
+            exit 1
+          fi
+          echo KURASHI_SELF_CATALOG_LAYOUT_LIVE
