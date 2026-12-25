@@ -1,0 +1,57 @@
+name: Inspect rice canonical source mapping
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-rice-canonical-source-20261225.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Inspect rice canonical source mapping'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Read public response headers and route source mapping only
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" 'php -d display_errors=stderr' <<'PHP'
+          <?php
+          $dir='/home/rakudadou/www/hope-blog/玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ';
+          foreach(scandir($dir) as $f){
+           if($f==='.'||$f==='..')continue;$p=$dir.'/'.$f;
+           if(is_file($p)&&preg_match('/^(?:index[.]|[.]htaccess)/',$f))echo 'DIR_FILE '.$f.' SHA '.hash_file('sha256',$p).' SIZE '.filesize($p).PHP_EOL;
+           else echo 'DIR_OTHER '.$f.PHP_EOL;
+          }
+          foreach(array_reverse(explode('|','/home/rakudadou/www|/home/rakudadou/www/hope-blog|/home/rakudadou/www/hope-blog/玄米|/home/rakudadou/www/hope-blog/玄米/おいしい|/home/rakudadou/www/hope-blog/玄米/おいしい/まずい|/home/rakudadou/www/hope-blog/玄米/おいしい/まずい/レンジ|/home/rakudadou/www/hope-blog/玄米/おいしい/まずい/レンジ/簡単|/home/rakudadou/www/hope-blog/玄米/おいしい/まずい/レンジ/簡単/いつでも|/home/rakudadou/www/hope-blog/玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん|/home/rakudadou/www/hope-blog/玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き|/home/rakudadou/www/hope-blog/玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い|'.$dir)) as $parent){
+           $p=$parent.'/.htaccess';if(!is_file($p))continue;
+           echo 'RULE_FILE '.$p.PHP_EOL;
+           foreach(file($p) as $line)if(preg_match('/^\s*(?:RewriteEngine|RewriteBase|RewriteCond|RewriteRule|DirectoryIndex|CacheEnable|CacheDisable|Header\s+(?:set|unset)\s+(?:Cache-Control|Expires)|ExpiresActive|ExpiresDefault|SetEnvIf.*cache)/i',$line))echo trim($line).PHP_EOL;
+          }
+          PHP
+          python3 <<'PY'
+          import urllib.request,urllib.parse,hashlib,re,time
+          root='https://www.rakudadou.jp/hope-blog/玄米/おいしい/まずい/レンジ/簡単/いつでも/ごはん/好き/嫌い/おすすめ/'
+          for domain in ['www.rakudadou.jp','rakudadou.sakura.ne.jp','rakudadou.jp']:
+           for suffix in ['', 'index.html', '?hope_diag='+str(time.time_ns())]:
+            url=root.replace('www.rakudadou.jp',domain)+suffix
+            req=urllib.request.Request(urllib.parse.quote(url,safe=':/?=&%'),headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache','Pragma':'no-cache'})
+            try:
+             with urllib.request.urlopen(req,timeout=12) as r:
+              raw=r.read()
+              headers={k:v for k,v in r.headers.items() if k.lower() in ['date','server','age','cache-control','expires','last-modified','etag','vary','x-cache','x-cache-status','x-proxy-cache','x-sakura-cache','content-location','via']}
+              print('WEB',domain,suffix,'final',urllib.parse.unquote(r.url),'sha',hashlib.sha256(raw).hexdigest(),headers)
+            except Exception as e:print('WEB_ERR',domain,suffix,type(e).__name__,str(e))
+          PY
