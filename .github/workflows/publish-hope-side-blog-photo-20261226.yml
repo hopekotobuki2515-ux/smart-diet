@@ -1,0 +1,119 @@
+name: Publish HOPE blog sidebar photo
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-side-blog-photo-20261226.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Refresh HOPE blog sidebar banner photo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Replace only sidebar blog banner image and verify
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib,re
+          data=Path('original.html').read_bytes()
+          split=b'<template id="hope-v10">'
+          assert data.count(split)==1
+          mobile,desk=data.split(split)
+          pattern=rb'(<a class="hope-side-banner hope-side-blog"[^>]*>\s*<img src=")([^"]+)(" alt=")([^"]*)(")'
+          # Match existing one banner, preserving attributes, text and links.
+          matches=list(re.finditer(pattern,desk))
+          assert len(matches)==1
+          m=matches[0]
+          photo=b'https://www.rakudadou.jp/hope-mobile/assets/hope-home-photo-5281-20261210.jpeg'
+          alt='HOPEの実際のトレーニング施設'.encode()
+          assert m.group(2)!=photo
+          new=m.group(1)+photo+m.group(3)+alt+m.group(5)
+          revised=mobile+split+desk[:m.start()]+new+desk[m.end():]
+          assert revised.replace(new,m.group(0),1)==data
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('Only HOPE blog sidebar image changed; existing title and link preserved',flush=True)
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          with sync_playwright() as p:
+           b=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,h,mobile in ((1366,768,False),(1050,650,False),(390,844,True)):
+            ctx=b.new_context(viewport={'width':w,'height':h},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page();ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) and not any(x in r.request.url for x in ('google-analytics','googletagmanager','a8.net')) else r.abort())
+            if not live:
+             for u in (root,canonical,root+'hope-mobile/'):page.route(u,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=45000);assert resp.status==200
+            if mobile:
+             assert page.locator('.hope-side-blog:visible').count()==0
+             assert 'HOPE' in page.locator('body').inner_text()
+             print('PASS original mobile',w,h,flush=True);ctx.close();continue
+            side=page.locator('#homePage .hope-side-banners');side.wait_for(state='visible')
+            blog=side.locator('.hope-side-blog');assert side.locator('.hope-side-banner').count()==6
+            page.wait_for_function("()=>document.querySelector('.hope-side-blog img').naturalWidth>0")
+            d=blog.evaluate("""a=>{let i=a.querySelector('img'),b=i.getBoundingClientRect();return {src:i.src,alt:i.alt,w:i.naturalWidth,h:i.naturalHeight,rect:[b.width,b.height],title:a.querySelector('strong').textContent,href:a.href,fit:getComputedStyle(i).objectFit}}""")
+            assert d['src'].endswith('/hope-home-photo-5281-20261210.jpeg') and d['w']==1536 and d['h']==1152 and d['title']=='HOPEブログ' and '/hope-blog/' in d['href'] and d['fit']=='cover',d
+            page.evaluate("()=>scrollTo(0,document.querySelector('.hope-after-hero').getBoundingClientRect().top+scrollY+340)")
+            page.wait_for_function("()=>document.querySelector('.hope-side-banners').classList.contains('hope-side-compact-fixed')")
+            assert side.evaluate("(s)=>[...s.querySelectorAll('.hope-side-banner')].every(e=>e.getBoundingClientRect().bottom<=innerHeight+1)")
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+            print('PASS',w,h,d,flush=True);ctx.close()
+           b.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_SIDE_BLOG_PHOTO_LIVE
