@@ -1,0 +1,150 @@
+name: Publish contextual Kurashi links in existing Sakura articles
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-contextual-kurashi-links-sakura-20261226.yml']
+permissions: {}
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Add contextual Kurashi links to Sakura purchase intent articles'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Validate categories, add scoped body text, confirm public links
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          cat > plan.json <<'JSON'
+          {"routes":{"pole":{"url":"https://rakudadou.sakura.ne.jp/kurashi/%E3%82%B9%E3%83%88%E3%83%AC%E3%83%83%E3%83%81%E3%81%A8%E3%82%B3%E3%83%B3%E3%83%87%E3%82%A3%E3%82%B7%E3%83%A7%E3%83%8B%E3%83%B3%E3%82%B0%E7%94%A8%E5%93%81/#kurashi-models","keyword":"ストレッチポール","copy":"購入を検討するなら、太さや高さの違いを確かめてから選びましょう。","link":"暮らしのいいもの案内所でストレッチポールEX・MXを比較する"},"flex":{"url":"https://rakudadou.sakura.ne.jp/kurashi/%E3%82%B9%E3%83%88%E3%83%AC%E3%83%83%E3%83%81%E3%81%A8%E3%82%B3%E3%83%B3%E3%83%87%E3%82%A3%E3%82%B7%E3%83%A7%E3%83%8B%E3%83%B3%E3%82%B0%E7%94%A8%E5%93%81/#products-stretch-conditioning","keyword":"フレックスクッション","copy":"傾斜やサイズ、置き場所も確認したい方は、","link":"暮らしのいいもの案内所のフレックスクッションなどのストレッチ用品"},"stretch":{"url":"https://rakudadou.sakura.ne.jp/kurashi/%E3%82%B9%E3%83%88%E3%83%AC%E3%83%83%E3%83%81%E3%81%A8%E3%82%B3%E3%83%B3%E3%83%87%E3%82%A3%E3%82%B7%E3%83%A7%E3%83%8B%E3%83%B3%E3%82%B0%E7%94%A8%E5%93%81/#products-stretch-conditioning","keyword":"ストレッチ","copy":"道具を使って無理のない姿勢を取りやすくしたい方は、","link":"暮らしのいいもの案内所のストレッチ用品比較"},"strength":{"url":"https://rakudadou.sakura.ne.jp/kurashi/%E7%AD%8B%E5%8A%9B%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0%E7%94%A8%E5%93%81/#products-strength-training","keyword":"ダンベル","copy":"自宅のスペースと目的に合う道具だけを選びたい方は、","link":"暮らしのいいもの案内所の筋トレ用品一覧"},"dumbbell":{"url":"https://rakudadou.sakura.ne.jp/kurashi/%E7%AD%8B%E5%8A%9B%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0%E7%94%A8%E5%93%81/#products-strength-training","keyword":"ダンベル","copy":"重さや重量変更の方法を見比べたい方は、","link":"暮らしのいいもの案内所でダンベルの候補を比較する"},"band":{"url":"https://rakudadou.sakura.ne.jp/kurashi/%E7%AD%8B%E5%8A%9B%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0%E7%94%A8%E5%93%81/#products-strength-training","keyword":"ミニバンド","copy":"素材と強度、使い方が自分に合うかを確認するには、","link":"暮らしのいいもの案内所のミニバンド・筋トレ用品"},"bench":{"url":"https://rakudadou.sakura.ne.jp/kurashi/%E7%AD%8B%E5%8A%9B%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0%E7%94%A8%E5%93%81/#products-strength-training","keyword":"ベンチ","copy":"耐荷重や置き場所、収納寸法を比べたい方は、","link":"暮らしのいいもの案内所のトレーニングベンチ・筋トレ用品"},"squat":{"url":"https://rakudadou.sakura.ne.jp/kurashi/%E7%AD%8B%E5%8A%9B%E3%83%88%E3%83%AC%E3%83%BC%E3%83%8B%E3%83%B3%E3%82%B0%E7%94%A8%E5%93%81/#products-strength-training","keyword":"スクワット","copy":"補助器具の種類や設置条件を見比べる場合は、","link":"暮らしのいいもの案内所のスクワット器具・筋トレ用品"},"aerobic":{"url":"https://rakudadou.sakura.ne.jp/kurashi/%E3%82%BB%E3%83%AB%E3%83%95%E3%81%A7%E9%81%B8%E3%81%B6/#products-aerobic-exercise","keyword":"スライドボード","copy":"自宅で使う有酸素運動器具を比較したい方は、","link":"暮らしのいいもの案内所の有酸素運動用品"},"heating":{"url":"https://rakudadou.sakura.ne.jp/kurashi/%E3%82%BB%E3%83%AB%E3%83%95%E3%81%A7%E9%81%B8%E3%81%B6/#products-air-environment","keyword":"ヒーター","copy":"部屋の条件に合う暖房器具を探したい方は、","link":"暮らしのいいもの案内所の温度・空気環境用品"},"shoe":{"url":"https://rakudadou.sakura.ne.jp/kurashi/%E3%83%A9%E3%83%B3%E3%83%8B%E3%83%B3%E3%82%B0%E3%82%B7%E3%83%A5%E3%83%BC%E3%82%BA/#shoe-use-guide","keyword":"ランニングシューズ","copy":"用途や足幅から候補を絞りたい方は、","link":"暮らしのいいもの案内所の用途別ランニングシューズ比較"},"shoeWide":{"url":"https://rakudadou.sakura.ne.jp/kurashi/%E3%83%A9%E3%83%B3%E3%83%8B%E3%83%B3%E3%82%B0%E3%82%B7%E3%83%A5%E3%83%BC%E3%82%BA/#shoe-use-wide","keyword":"幅広","copy":"横幅で悩む場合はサイズだけでなく幅の選択肢も比較しましょう。","link":"暮らしのいいもの案内所で幅広ランニングシューズを見る"},"protein":{"url":"https://rakudadou.sakura.ne.jp/kurashi/%E3%83%97%E3%83%AD%E3%83%86%E3%82%A4%E3%83%B3%E3%81%A8%E3%82%B5%E3%83%97%E3%83%AA%E3%83%A1%E3%83%B3%E3%83%88/#products-protein-supplements","keyword":"プロテイン","copy":"必要な栄養と一回分の費用を見比べてから選びたい方は、","link":"暮らしのいいもの案内所のプロテイン比較"},"gain":{"url":"https://rakudadou.sakura.ne.jp/kurashi/%E3%83%97%E3%83%AD%E3%83%86%E3%82%A4%E3%83%B3%E3%81%A8%E3%82%B5%E3%83%97%E3%83%AA%E3%83%A1%E3%83%B3%E3%83%88/#products-protein-supplements","keyword":"ウェイトゲイン","copy":"エネルギー量やたんぱく質量を確認して候補を絞るなら、","link":"暮らしのいいもの案内所のウエイトゲイナー・プロテインの比較"},"meal":{"url":"https://rakudadou.sakura.ne.jp/kurashi/%E9%A3%9F%E5%93%81%E3%81%A8%E9%A3%B2%E6%96%99/#products-food-drinks","keyword":"弁当","copy":"食数と保存場所、食べやすさを比較する際は、","link":"暮らしのいいもの案内所の冷凍弁当など食品一覧"},"rice":{"url":"https://rakudadou.sakura.ne.jp/kurashi/%E9%A3%9F%E5%93%81%E3%81%A8%E9%A3%B2%E6%96%99/#products-food-drinks","keyword":"玄米","copy":"炊飯の手間や内容量を比べるときは、","link":"暮らしのいいもの案内所の玄米パックご飯などの食品比較"},"storage":{"url":"https://rakudadou.sakura.ne.jp/kurashi/%E9%A3%9F%E5%93%81%E4%BF%9D%E5%AD%98%E3%81%A8%E4%BD%9C%E3%82%8A%E7%BD%AE%E3%81%8D%E7%94%A8%E5%93%81/#products-food-storage","keyword":"保存","copy":"小分けや密閉、冷凍対応の違いを見比べたい方は、","link":"暮らしのいいもの案内所の食品保存用品一覧"}},"plan":[{"id":18,"title":"愛用して20年！！パーソナルトレーナーが本当に良いと思って使い続けているからこそおすすめできる、LPNストレッチポール！","heading":"寝ころがることから始められるセルフケア","route":"pole"},{"id":23,"title":"スライドボードで自宅ダイエット｜痩せる？痩せない？人目を気にせず運動したい方へ","heading":"運動が苦手でも大丈夫！少しずつ始めるスライドボード","route":"aerobic"},{"id":24,"title":"【保存版】トレーニング用ミニバンドおすすめ7選！素材・強度の違いから自宅エクササイズの方法までプロが解説","heading":"100均のミニバンドと市販品は何が違う？","route":"band"},{"id":42,"title":"自宅筋トレグッズおすすめ10種類｜初心者向けの選び方と失敗しないポイント","heading":"購入前に注意したい安全性と設置条件","route":"strength"},{"id":47,"title":"スライドボードの使い方と筋トレ5種目｜自宅でできる運動・選び方・注意点","heading":"スライドボード使用時の注意点とお手入れ方法","route":"aerobic"},{"id":55,"title":"スライドボードの効果と使い方｜初心者向けトレーニングとおすすめ10選","heading":"スライドボードの滑りが悪いときは？","route":"aerobic"},{"id":59,"title":"冷え性で足元が寒いときの対策｜足元ヒーター・暖房器具の賢い使い方","heading":"足元の冷え対策に使いやすいファンヒーター5選","route":"heating"},{"id":65,"title":"肩こり対策に自宅で肩甲骨はがし！ストレッチポールおすすめランキング10選と失敗しない選び方","heading":"10．長く使い続けることを考えたストレッチポール選び","route":"pole"},{"id":76,"title":"自宅筋トレ初心者の3か月メニュー｜ダンベル5種目と12週間の進め方","heading":"筋トレ初心者向け12週間プログラム","route":"strength"},{"id":78,"title":"ダンベルの選び方｜初心者は何kgから？固定式・可変式の違いも解説","heading":"ダンベルを購入する前のチェックリスト","route":"dumbbell"},{"id":80,"title":"トレーニングベンチおすすめ5選｜初心者・自宅用・折りたたみタイプを比較","heading":"まとめ｜初心者は自宅環境に合うトレーニングベンチを選ぼう","route":"bench"},{"id":81,"title":"BODYMAKER ホームジムDXを実際に使ってレビュー｜1畳で置ける？組み立て・サイズ・できる種目を解説","heading":"購入前の最終チェック｜設置・組み立て・使う種目を確認","route":"strength"},{"id":85,"title":"体が硬い人のストレッチ｜首・肩・股関節から無理なく始める","heading":"8. 体が硬い初心者が続けやすくするコツ","route":"stretch"},{"id":86,"title":"軽いダンベルでも腕は太くなる？石井直方教授らのスロトレ研究と筋トレ9種目","heading":"まとめ｜スロトレは軽いダンベルを活用する筋トレの選択肢","route":"dumbbell"},{"id":87,"title":"フレックスクッションは股関節の位置を整えるのにおすすめ？特徴・使い方・選び方を解説","heading":"購入前のチェックリスト","route":"flex"},{"id":89,"title":"寝ころがって背中がスッキリするストレッチポールを使ったエクササイズ｜肩甲骨はがしの効果は？","heading":"7,なぜ不安定な上に仰向けになってエクササイズを行うのか？","route":"pole"},{"id":92,"title":"宅配冷凍弁当おすすめ10選｜ダイエット中の選び方と比較","heading":"宅配冷凍弁当のデメリット・注意点","route":"meal"},{"id":103,"title":"まごころケア食 健康バランス21食セットとは？内容・特徴・向いている人を解説","heading":"購入前に確認するポイント","route":"meal"},{"id":105,"title":"ニチレイ「きくばりごぜん」の口コミ・評判は？味・量・お試しセットを徹底解説","heading":"きくばりごぜんが向いている人・向いていない人","route":"meal"},{"id":106,"title":"ホームジムマシンの選び方｜マルチトレーニングマシンの種類・設置条件・注意点","heading":"マルチホームジムのよくある質問","route":"strength"},{"id":111,"title":"ランニング初心者のシューズ選び｜マラソン大会前に知っておきたい選び方と注意点","heading":"ランニング初心者は何kmから始めればいい？","route":"shoe"},{"id":112,"title":"ランニングシューズ初心者おすすめ15ブランド｜失敗しない選び方を辛口比較","heading":"目的別｜初心者におすすめのブランド","route":"shoe"},{"id":117,"title":"自宅用ダンベルはどれがいい？腕・背中と脚・狭い部屋の3パターンで選ぶ","heading":"置き場所が狭い","route":"dumbbell"},{"id":118,"title":"フレックスベル可変式ダンベルの違い｜20・32・36・40kgの選び方","heading":"フレックスベルのメリットは3つ","route":"dumbbell"},{"id":120,"title":"自宅筋トレ初心者のダンベル選び｜プレート式の買い方・重量・収納まで解説","heading":"購入前の最終確認｜プレート・バー・六角ダンベル","route":"dumbbell"},{"id":123,"title":"自宅用スクワット器具おすすめ6選｜補助台と専用マシンを比較","heading":"7. スクワット器具を購入する前に知っておきたい安心して選ぶためのポイント","route":"squat"},{"id":125,"title":"肩こりや背中の張り、整体に通わず家でケアできない？20年愛用するストレッチポールの本音レビュー","heading":"9,ストレッチポールに関するよくある質問（Q&A）","route":"pole"},{"id":127,"title":"初心者向け自宅トレーニング用品の選び方｜買ってから後悔しないための基本","heading":"大型器具は設置してからの生活を想像する","route":"strength"},{"id":140,"title":"初心者が失敗しないウエイトゲイナーの選び方","heading":"最後に、買う前の判断基準を整理する","route":"gain"},{"id":141,"title":"ウエイトゲイナーを購入する前に知っておきたい注意点","heading":"購入後の保管や衛生面にも気を配る","route":"protein"},{"id":145,"title":"ウエイトゲイナーを飲むタイミングと適切な量","heading":"作り置きや持ち運びの際に気をつけたいこと","route":"gain"},{"id":146,"title":"プロテインは用途で選ぶ｜増量・減量・たんぱく質補給の違い","heading":"水や牛乳などに溶かした後の栄養にも注意","route":"protein"},{"id":152,"title":"食べても体重が増えない人へ｜ウエイトゲイナーの選び方と飲み方","heading":"失敗しないウエイトゲイナーの選び方","route":"gain"},{"id":153,"title":"玄米と発芽玄米の違い｜味・食感・手軽さで選ぶ方法","heading":"自分に合う玄米を選ぶポイント","route":"rice"},{"id":154,"title":"玄米の保存方法｜袋のままでいい？保存期間と品質管理","heading":"虫やカビ、異臭を見つけたら","route":"storage"},{"id":157,"title":"安い玄米の選び方｜白米との価格差と1食分の費用","heading":"食費全体で考える玄米の選び方","route":"rice"},{"id":158,"title":"寝かせ玄米とは？普通の玄米との違いと作り方の注意点","heading":"栄養表示を比較するポイント","route":"rice"},{"id":164,"title":"ランニングシューズの横幅がきついときは？ サイズを上げる前に試したい3つのこと","heading":"横幅と甲の圧迫は、ひもを結び直して見分ける","route":"shoeWide"},{"id":165,"title":"筋トレ向けプロテインおすすめランキング｜初心者が目的別に選ぶ3商品","heading":"体重を増やしたい人は、ウエイトゲイナーも別枠で比較","route":"protein"},{"id":166,"title":"プロテインドリンクのおすすめ2選｜粉末とどっちが効果的？","heading":"プロテインがあれば食事を減らしてよい？","route":"protein"}]}
+          JSON
+          python3 -m pip install --quiet requests beautifulsoup4
+          cat > validate_routes.py <<'PY'
+          import json,requests
+          from bs4 import BeautifulSoup
+          from urllib.parse import urlsplit
+          from pathlib import Path
+          data=json.loads(Path('plan.json').read_text())
+          valid={}
+          cache={}
+          for key,r in data['routes'].items():
+              try:
+                  u=urlsplit(r['url']);base=r['url'].split('#')[0]
+                  if base not in cache:
+                      res=requests.get(base,timeout=25);res.raise_for_status();cache[base]=BeautifulSoup(res.content,'html.parser')
+                  soup=cache[base];anchor=soup.find(id=u.fragment)
+                  assert anchor is not None
+                  section=anchor.get_text(' ',strip=True)
+                  # Some ID-bearing headings are within a section. In that case verify keyword on page.
+                  assert r['keyword'] in section or r['keyword'] in soup.get_text(' ',strip=True)
+                  valid[key]=r
+                  print('VALID_DEST',key,r['url'],flush=True)
+              except Exception as e:
+                  print('SKIP_DEST',key,str(e),flush=True)
+          assert len(valid)>=12
+          data['routes']=valid
+          Path('validated.json').write_text(json.dumps(data,ensure_ascii=False))
+          
+          PY
+          python3 validate_routes.py
+          cat > patch.php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data root mismatch');
+          $payload=json_decode(file_get_contents('php://stdin'),true,512,JSON_THROW_ON_ERROR);
+          $routes=$payload['routes'];$plan=$payload['plan'];
+          function normtext($s){return trim(preg_replace('/\s+/u',' ',html_entity_decode(strip_tags($s),ENT_QUOTES|ENT_HTML5,'UTF-8')));}
+          function esc($s){return htmlspecialchars($s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try {
+           $rows=loadj('articles.json');$before=$rows;$byid=[];
+           foreach($rows as $idx=>$r){$id=(int)($r['id']??0);if(($r['status']??'')==='public'){if(isset($byid[$id]))throw new RuntimeException('Duplicate public ID');$byid[$id]=$idx;}}
+           $changes=[];$skips=[];
+           foreach($plan as $p){
+              $id=$p['id'];if(!isset($routes[$p['route']])){$skips[]=[$id,'destination not validated'];continue;}
+              if(!isset($byid[$id])){$skips[]=[$id,'not public'];continue;}
+              $i=$byid[$id];$r=$routes[$p['route']];$old=$rows[$i]['body'];
+              if(normtext($rows[$i]['title'])!==normtext($p['title'])){$skips[]=[$id,'title changed'];continue;}
+              if(str_contains($old,'hope-kurashi-context-link')){$skips[]=[$id,'already added'];continue;}
+              preg_match_all('~<h([234])\b[^>]*>(.*?)</h\1\s*>~isu',$old,$matches,PREG_SET_ORDER|PREG_OFFSET_CAPTURE);
+              $hits=[];foreach($matches as $m){if(normtext($m[2][0])===normtext($p['heading']))$hits[]=$m[0][1];}
+              if(count($hits)!==1){$skips[]=[$id,'exact heading not unique'];continue;}
+              $pos=$hits[0];
+              // Plain contextual sentence inside the body, keeping existing advert cards and links.
+              $ending=(str_ends_with($r['copy'],'。'))?'。':'も参考にしてみてください。';
+              $prefix=(str_ends_with($r['copy'],'。'))?$r['copy'].'　':$r['copy'];
+              if($ending==='。'){$prefix=$r['copy'].'　';$ending='なども参考にしてみてください。';}
+              $link='<p class="hope-kurashi-context-link" style="margin:16px 0;line-height:1.8">'.esc($prefix).'<a href="'.esc($r['url']).'" style="color:#9b2828;text-decoration:underline;font-weight:700">'.esc($r['link']).'</a>'.esc($ending).' <small style="color:#76665a">（広告を含む商品案内）</small></p>';
+              $new=substr($old,0,$pos).$link."\n".substr($old,$pos);
+              if(substr_replace($new,'',$pos,strlen($link)+1)!==$old)throw new RuntimeException('Unexpected content change');
+              $rows[$i]['body']=$new;$changes[]=['id'=>$id,'index'=>$i,'url'=>$r['url'],'text'=>$r['link'],'heading'=>$p['heading'],'oldhash'=>hash('sha256',$old),'newhash'=>hash('sha256',$new)];
+           }
+           if(count($changes)<25)throw new RuntimeException('Too few verified article targets: '.json_encode($skips,JSON_UNESCAPED_UNICODE));
+           $db=DATA.'articles.json';$backup=tempnam(DATA,'before-kurashi-context-');if(!$backup||!copy($db,$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',$db))throw new RuntimeException('Backup failed');
+           try{writej('articles.json',$rows);$check=loadj('articles.json');if($check!==$rows)throw new RuntimeException('Readback mismatch');
+           foreach($changes as $c)$check[$c['index']]['body']=$before[$c['index']]['body'];if($check!==$before)throw new RuntimeException('Other fields changed');
+           }catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           echo json_encode(['backup'=>$backup,'changes'=>$changes,'skips'=>$skips],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          
+          PHP
+          cat > rollback.php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data root mismatch');
+          $result=json_decode(file_get_contents('php://stdin'),true,512,JSON_THROW_ON_ERROR);
+          $backup=$result['backup'];if(!str_starts_with($backup,DATA.'before-kurashi-context-')||!is_file($backup))throw new RuntimeException('Backup path');
+          $old=json_decode(file_get_contents($backup),true,512,JSON_THROW_ON_ERROR);
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{$rows=loadj('articles.json');$idx=[];$prev=[];foreach($rows as $i=>$r)$idx[(int)$r['id']]=$i;foreach($old as $i=>$r)$prev[(int)$r['id']]=$r;
+          foreach($result['changes'] as $c){$i=$idx[$c['id']];if(hash('sha256',$rows[$i]['body'])!==$c['newhash'])throw new RuntimeException('Concurrent article update, stopping rollback');$rows[$i]['body']=$prev[$c['id']]['body'];}
+          writej('articles.json',$rows);echo "Rolled back only scoped changes\n";
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          
+          PHP
+          php -l patch.php
+          php -l rollback.php
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - patch.php rollback.php validated.json | connect "tar -xf - -C '$stage'"
+          connect "php '$stage/patch.php' < '$stage/validated.json'" > result.json
+          cat > verify_links.py <<'PY'
+          import json,requests,sys
+          from bs4 import BeautifulSoup
+          from concurrent.futures import ThreadPoolExecutor
+          from urllib.parse import unquote
+          from pathlib import Path
+          r=json.loads(Path('result.json').read_text())
+          def verify(c):
+              u='https://www.rakudadou.jp/hope-blog/blog-entry-'+str(c['id'])+'.html'
+              p=requests.get(u,timeout=25);p.raise_for_status()
+              s=BeautifulSoup(p.content,'html.parser');body=s.find(id='e'+str(c['id']))
+              assert body
+              links=body.select('p.hope-kurashi-context-link a')
+              assert len(links)==1 and unquote(links[0]['href'])==unquote(c['url']) and links[0].get_text(strip=True)==c['text'],(c['id'],[(x.get_text(strip=True),x.get('href'))for x in links])
+              assert links[0].parent.find_next_sibling() is not None,(c['id'],'not within article')
+              return (c['id'],c['url'])
+          with ThreadPoolExecutor(max_workers=5) as pool:
+              for i,u in pool.map(verify,r['changes']):print('PUBLIC_LINK_OK',i,u,flush=True)
+          print('PUBLISHED_COUNT',len(r['changes']),'SKIPS',json.dumps(r['skips'],ensure_ascii=False),flush=True)
+          
+          PY
+          if ! python3 verify_links.py; then
+            connect "php '$stage/rollback.php'" < result.json
+            exit 1
+          fi
+          echo HOPE_CONTEXTUAL_LINKS_LIVE
