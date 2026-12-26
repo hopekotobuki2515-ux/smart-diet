@@ -1,0 +1,134 @@
+name: Publish HOPE wellness body care picture
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-wellness-rest-photo-20261226.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Replace HOPE wellness rest image with body care'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Replace only rest image and verify
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          cat > build.py <<'PY'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from urllib.request import urlopen
+          import hashlib,re,base64
+          data=Path('original.html').read_bytes()
+          split=b'<template id="hope-v10">'
+          assert data.count(split)==1
+          mobile,desk=data.split(split)
+          matches=list(re.finditer(rb'<section class="new-pillars">.*?</section>',desk,re.S))
+          assert len(matches)==1
+          old=matches[0].group(0)
+          assert old.count(b'hope-pillar-photo')==3
+          old_img='<img src="https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/kaatsu14-3f5a0618/lifestyle-bedroom.webp" alt="日差しが差し込む寝室のイメージ" loading="lazy" decoding="async">'.encode()
+          assert old.count(old_img)==1
+          class SelectedImage(HTMLParser):
+            def __init__(self):
+              super().__init__();self.matches=[]
+            def handle_starttag(self,tag,attrs):
+              a=dict(attrs)
+              if tag=='img' and a.get('alt')=='胸を開く姿勢' and a.get('src','').startswith('data:image/webp;base64,'):
+                self.matches.append(a['src'])
+          parser=SelectedImage()
+          with urlopen('https://www.rakudadou.jp/hope-blog/blog-entry-89.html',timeout=30) as response:
+            assert response.status==200
+            parser.feed(response.read().decode('utf-8'))
+          assert parser.matches and len(set(parser.matches))==1
+          src=parser.matches[0]
+          raw=base64.b64decode(src.split(',',1)[1],validate=True)
+          assert raw[:4]==b'RIFF' and raw[8:12]==b'WEBP' and 10000<len(raw)<300000
+          new_img=('<img src="'+src+'" alt="ストレッチポールで身体をいたわるセルフケア" loading="lazy" decoding="async" style="object-fit:contain;background:#fff">').encode()
+          new=old.replace(old_img,new_img,1)
+          revised=mobile+split+desk.replace(old,new,1)
+          assert revised.replace(new,old,1)==data
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('Only rest photo changed, reusing the existing public HOPE self-care photograph',flush=True)
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          with sync_playwright() as p:
+           b=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,h,mobile in ((1366,768,False),(1050,650,False),(634,623,False),(390,844,True),(320,640,True)):
+            ctx=b.new_context(viewport={'width':w,'height':h},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page();ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) and not any(x in r.request.url for x in ('google-analytics','googletagmanager','a8.net')) else r.abort())
+            if not live:
+             for u in (root,canonical,root+'hope-mobile/'):page.route(u,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=45000);assert resp.status==200
+            if mobile:
+             assert page.locator('#hope-wellness-pillar-cards-20261226').count()==0
+             assert 'HOPE' in page.locator('body').inner_text()
+             print('PASS original mobile',w,h,flush=True);ctx.close();continue
+            section=page.locator('#homePage .new-pillars');section.wait_for(state='visible');section.scroll_into_view_if_needed()
+            page.wait_for_function("()=>[...document.querySelectorAll('#homePage .new-pillars .hope-pillar-photo img')].length===3&&[...document.querySelectorAll('#homePage .new-pillars .hope-pillar-photo img')].every(e=>e.naturalWidth>0)")
+            d=section.evaluate("""s=>({title:s.querySelector('h2').textContent,radius:getComputedStyle(s).borderRadius,background:getComputedStyle(s).backgroundColor,cards:[...s.querySelectorAll('.pillar-card')].map(c=>{let r=c.getBoundingClientRect(),i=c.querySelector('img'),b=i.getBoundingClientRect();return {title:c.querySelector('h3').textContent,w:r.width,h:r.height,imgW:b.width,imgH:b.height,src:i.src.startsWith('data:')?'embedded-webp':i.src,alt:i.alt,natural:[i.naturalWidth,i.naturalHeight],bg:getComputedStyle(c).backgroundColor,radius:getComputedStyle(c).borderRadius}}),docW:document.documentElement.scrollWidth})""")
+            assert d['title']=='健康と生活を支える3つの柱' and [c['title'] for c in d['cards']]==['運動','食事','休養'],d
+            assert d['radius']=='12px' and d['background']=='rgb(255, 250, 243)',d
+            cards=d['cards'];assert cards[2]['src']=='embedded-webp' and cards[2]['natural']==[640,480] and cards[2]['alt']=='ストレッチポールで身体をいたわるセルフケア',d
+            assert all(abs(c['h']-cards[0]['h'])<1 and abs(c['imgH']-cards[0]['imgH'])<1 and c['bg']=='rgb(255, 255, 255)' and c['radius']=='10px' for c in cards),d
+            assert d['docW']<=w+1,d
+            print('PASS',w,h,d,flush=True);ctx.close()
+           b.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_REST_CARE_LIVE
