@@ -1,0 +1,59 @@
+name: Inspect published Kurashi link destinations
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-kurashi-link-destinations-20261226.yml']
+permissions: {}
+jobs:
+  inspect:
+    if: github.event.head_commit.message == 'Inspect public Kurashi destinations and article insertion points'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Read only published category and article content
+        run: |
+          python3 -m pip install --quiet requests beautifulsoup4
+          cat > "$RUNNER_TEMP/inspect.py" <<'PY'
+          import requests, json, re
+          from bs4 import BeautifulSoup
+          from urllib.parse import urljoin,urlsplit,unquote
+          from concurrent.futures import ThreadPoolExecutor
+          root='https://rakudadou.sakura.ne.jp/kurashi/'
+          def fetch(u):
+           r=requests.get(u,timeout=20);r.raise_for_status();return BeautifulSoup(r.content,'html.parser')
+          home=fetch(root); links={}
+          for a in home.find_all('a',href=True):
+           u=urljoin(root,a['href']);p=urlsplit(u);t=' '.join(a.stripped_strings)
+           if p.netloc=='rakudadou.sakura.ne.jp' and p.path.startswith('/kurashi/') and t and p.path!='/kurashi/':
+            links[u]=t[:100]
+          print('GUIDE_LINKS',json.dumps(links,ensure_ascii=False),flush=True)
+          pages=sorted(set(u.split('#')[0] for u in links))
+          for u in pages:
+           try:
+            s=fetch(u)
+            sections=[]
+            for el in s.find_all(id=True):
+             id=el['id']
+             if not id or id.startswith(('product-','item-','card-')): continue
+             h=(el if el.name in ['h1','h2','h3'] else el.find(['h1','h2','h3']))
+             if h and h.get_text(strip=True):sections.append((id,h.get_text(' ',strip=True)[:100]))
+            print('DEST',u,json.dumps(sections[:60],ensure_ascii=False),flush=True)
+           except Exception as e:print('DEST_FAIL',u,str(e),flush=True)
+          ids=[18,23,24,27,32,33,35,42,47,55,59,65,76,78,80,81,85,86,87,89,92,97,103,104,105,106,111,112,117,118,120,123,125,127,140,141,145,146,152,153,154,157,158,164,165,166]
+          fc=[24,27,34,35,42,47,55,59,65,76,78,80,81,85,86,87,89,92,97,103,104,105,106,111,112,116,117,120,126,128]
+          def art(pair):
+           site,i=pair
+           u=('https://www.rakudadou.jp/hope-blog/' if site=='sakura' else 'https://hope-fitness.jp/')+'blog-entry-'+str(i)+'.html'
+           try:
+            s=fetch(u);body=s.find(id='e'+str(i));t=s.find('meta',property='og:title')
+            if not body:return ('ART_FAIL',site,i,'no article')
+            heads=[(x.name,x.get_text(' ',strip=True)[:120]) for x in body.find_all(['h2','h3','h4'])]
+            # include only the body links to the guide, not global footer/sidebar
+            links=[(a.get_text(' ',strip=True)[:75],a['href'])for a in body.find_all('a',href=True)if 'rakudadou.sakura.ne.jp/kurashi/' in a['href']]
+            return ('ART',site,i,json.dumps({'title':t.get('content','') if t else '', 'heads':heads[:35],'links':links},ensure_ascii=False))
+           except Exception as e:return ('ART_FAIL',site,i,str(e))
+          with ThreadPoolExecutor(max_workers=5) as pool:
+           for row in pool.map(art,[('sakura',i) for i in ids]+[('fc2',i) for i in fc]):print(*row,flush=True)
+          
+          PY
+          python3 "$RUNNER_TEMP/inspect.py"
