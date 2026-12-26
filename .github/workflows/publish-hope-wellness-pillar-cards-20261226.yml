@@ -1,0 +1,126 @@
+name: Publish HOPE wellness photo cards
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-wellness-pillar-cards-20261226.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Match HOPE wellness pillars to surrounding photo cards'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Restyle only the three wellness cards and verify
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib,re
+          data=Path('original.html').read_bytes()
+          split=b'<template id="hope-v10">'
+          assert data.count(split)==1
+          mobile,desk=data.split(split)
+          pattern=rb'<section class="new-pillars">.*?</section>'
+          hits=list(re.finditer(pattern,desk,re.S))
+          assert len(hits)==1
+          old=hits[0].group(0)
+          assert old.count(b'class="pillar-icon"')==3 and '健康と生活を支える3つの柱'.encode() in old
+          photos=[
+            ('https://www.rakudadou.jp/hope-mobile/assets/hope-home-photo-5281-20261210.jpeg','HOPEの実際のトレーニング施設'),
+            ('https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/kaatsu14-3f5a0618/lifestyle-meal.webp','栄養バランスの取れた食事のイメージ'),
+            ('https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/kaatsu14-3f5a0618/lifestyle-bedroom.webp','日差しが差し込む寝室のイメージ')]
+          icons=list(re.finditer(rb'<div class="pillar-icon">.*?</div>',old,re.S))
+          assert len(icons)==3
+          new=old
+          for m,(src,alt) in zip(icons,photos):
+            img=('<div class="pillar-icon hope-pillar-photo"><img src="'+src+'" alt="'+alt+'" loading="lazy" decoding="async"></div>').encode()
+            assert new.count(m.group(0))==1
+            new=new.replace(m.group(0),img,1)
+          new=new.replace(b'</section>','<small class="hope-pillar-note">食事と休養の画像はイメージです。</small></section>'.encode(),1)
+          css="<style id=\"hope-wellness-pillar-cards-20261226\">\n#homePage .new-pillars{box-sizing:border-box;background:#fffaf3!important;border:1px solid #dcc9b4;border-radius:12px;box-shadow:0 3px 10px #45241413;margin:20px 0;padding:clamp(18px,2.4vw,34px);text-align:center;color:#422c25;font-family:system-ui,-apple-system,\"Noto Sans JP\",\"Yu Gothic\",sans-serif}\n#homePage .new-pillars .en{font-size:11px;font-weight:750;letter-spacing:.13em;color:#8b3033;margin:0 0 7px;line-height:1.4}\n#homePage .new-pillars h2{font-family:inherit;font-size:clamp(18px,2vw,26px);line-height:1.45;color:#35251e;font-weight:800;margin:0 0 8px;letter-spacing:.01em}\n#homePage .new-pillars>p{font-family:inherit;font-size:clamp(12px,1.2vw,15px);line-height:1.65;color:#655044;margin:0 0 16px}\n#homePage .new-pillars .pillar-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(8px,1.2vw,16px);margin:0;padding:0}\n#homePage .new-pillars .pillar-card{box-sizing:border-box;min-width:0;padding:0 0 14px;background:#fff;border:1px solid #e2d4c5;border-radius:10px;overflow:hidden;box-shadow:0 2px 6px #4524140c;display:flex;flex-direction:column;align-items:stretch}\n#homePage .new-pillars .pillar-icon.hope-pillar-photo{display:block;box-sizing:border-box;width:100%;height:auto;aspect-ratio:16/9;border:0;border-radius:0;margin:0;padding:0;background:#eadfce;overflow:hidden}\n#homePage .new-pillars .hope-pillar-photo img{display:block!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:cover;border-radius:0;aspect-ratio:16/9;margin:0;padding:0}\n#homePage .new-pillars .pillar-card h3{font-family:inherit;color:#8b3033;font-weight:800;font-size:clamp(15px,1.6vw,20px);line-height:1.4;margin:12px 8px 5px;padding:0}\n#homePage .new-pillars .pillar-card p{font-family:inherit;font-size:clamp(11px,1.1vw,14px);line-height:1.6;color:#655044;margin:0 6px;padding:0;overflow-wrap:anywhere}\n#homePage .new-pillars>p:last-of-type{margin:15px 0 0;color:#655044;font-weight:600}\n#homePage .new-pillars .hope-pillar-note{display:block;margin-top:6px;color:#776b60;font-size:10px;line-height:1.5;font-weight:400}\n@media(max-width:480px){#homePage .new-pillars{padding:14px}#homePage .new-pillars .pillar-grid{grid-template-columns:1fr}#homePage .new-pillars .pillar-card h3{font-size:18px}#homePage .new-pillars .pillar-card p{font-size:13px}}\n</style>".encode('utf-8')
+          revised=mobile+split+css+desk.replace(old,new,1)
+          assert revised.replace(css,b'',1).replace(new,old,1)==data
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('Scoped wellness section updated; original text and all surrounding content retained',flush=True)
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          with sync_playwright() as p:
+           b=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,h,mobile in ((1366,768,False),(1050,650,False),(634,623,False),(390,844,True),(320,640,True)):
+            ctx=b.new_context(viewport={'width':w,'height':h},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page();ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) and not any(x in r.request.url for x in ('google-analytics','googletagmanager','a8.net')) else r.abort())
+            if not live:
+             for u in (root,canonical,root+'hope-mobile/'):page.route(u,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=45000);assert resp.status==200
+            if mobile:
+             assert page.locator('#hope-wellness-pillar-cards-20261226').count()==0
+             assert 'HOPE' in page.locator('body').inner_text()
+             print('PASS original mobile',w,h,flush=True);ctx.close();continue
+            section=page.locator('#homePage .new-pillars');section.wait_for(state='visible');section.scroll_into_view_if_needed()
+            page.wait_for_function("()=>[...document.querySelectorAll('#homePage .new-pillars .hope-pillar-photo img')].length===3&&[...document.querySelectorAll('#homePage .new-pillars .hope-pillar-photo img')].every(e=>e.naturalWidth>0)")
+            d=section.evaluate("""s=>({title:s.querySelector('h2').textContent,radius:getComputedStyle(s).borderRadius,background:getComputedStyle(s).backgroundColor,cards:[...s.querySelectorAll('.pillar-card')].map(c=>{let r=c.getBoundingClientRect(),i=c.querySelector('img'),b=i.getBoundingClientRect();return {title:c.querySelector('h3').textContent,w:r.width,h:r.height,imgW:b.width,imgH:b.height,src:i.src,bg:getComputedStyle(c).backgroundColor,radius:getComputedStyle(c).borderRadius}}),docW:document.documentElement.scrollWidth})""")
+            assert d['title']=='健康と生活を支える3つの柱' and [c['title'] for c in d['cards']]==['運動','食事','休養'],d
+            assert d['radius']=='12px' and d['background']=='rgb(255, 250, 243)',d
+            cards=d['cards'];assert all(abs(c['h']-cards[0]['h'])<1 and abs(c['imgH']-cards[0]['imgH'])<1 and c['bg']=='rgb(255, 255, 255)' and c['radius']=='10px' for c in cards),d
+            assert d['docW']<=w+1,d
+            print('PASS',w,h,d,flush=True);ctx.close()
+           b.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_WELLNESS_CARDS_LIVE
