@@ -1,0 +1,128 @@
+name: Publish sobayu nutrition article and crosslink
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-sobayu-publish-20261226.yml']
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Publish approved sobayu article and link four existing soba articles'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Publish one approved article, add four reciprocal links, verify public pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          python3 -m pip install --quiet pillow beautifulsoup4 playwright
+          curl --fail --silent --show-error -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/git/blobs/757aa7cbf02ea5dfa256b07a1f5cf20546c9bcee" > photo.json
+          python3 - <<'PY'
+          from pathlib import Path
+          import json,base64,io
+          from PIL import Image,ImageOps
+          p=json.loads(Path('photo.json').read_text());assert p['sha']=='757aa7cbf02ea5dfa256b07a1f5cf20546c9bcee'
+          i=Image.open(io.BytesIO(base64.b64decode(p['content']))).convert('RGB')
+          ImageOps.fit(i,(640,426),method=Image.Resampling.LANCZOS).save('sobayu.jpg',quality=93,optimize=True)
+          assert Image.open('sobayu.jpg').size==(640,426)
+          PY
+          connect 'test -d /home/rakudadou/www/hope-blog/assets/hope-blog-images/soba-20261226 && test ! -e /home/rakudadou/www/hope-blog/assets/hope-blog-images/soba-20261226/sobayu.jpg'
+          scp -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" sobayu.jpg "$SAKURA_USER@$SAKURA_HOST:/home/rakudadou/www/hope-blog/assets/hope-blog-images/soba-20261226/sobayu.jpg"
+          connect 'chmod 644 /home/rakudadou/www/hope-blog/assets/hope-blog-images/soba-20261226/sobayu.jpg'
+          cat > publish.php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data root mismatch');
+          $a=json_decode(<<<'ARTICLE'
+          {"title":"そば湯の栄養はそばより高い？飲む理由とルチン・ミネラルの意外な関係","description":"そば湯にはどんな栄養がある？そば本体との違いを研究データで比較し、茹で汁に移るルチン・ミネラル・たんぱく質、飲み方や塩分の注意点を解説します。","keywords":"そば湯 栄養,そば湯 効果,そば湯 ルチン,そば湯 飲み方,そば湯 何で飲む,そば湯 塩分,そば 栄養","body":"<figure style=\"margin:18px auto 22px;max-width:640px\"><img width=\"640\" height=\"426\" src=\"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/soba-20261226/sobayu.jpg\" alt=\"朱色の湯桶から器に注がれるそば湯のイメージ\" style=\"max-width:100%;width:100%;height:auto;display:block;border-radius:12px\" fetchpriority=\"high\"><figcaption style=\"font-size:.85em;line-height:1.6;margin:6px 0 0;color:#666\">AI生成イメージ（そば湯）</figcaption></figure><p>おそば屋さんでざるそばを食べ終わるころ、朱色の小さな容器に入った白っぽいお湯が運ばれてきます。そば湯です。何となくつゆに加えて飲む方もいれば、食べ終わったからもう帰ろうと、手をつけずに残してしまう方もいるでしょう。そもそも、なぜそばのゆで汁を飲むのでしょうか。実はそば湯は、単なる食後のお湯ではありません。そばをゆでる際、麺に含まれる栄養成分の一部が湯の中に移っています。</p><p>では、そばを食べるよりもそば湯を飲んだ方が栄養価は高いのでしょうか。結論からいうと、そば湯の方がすべての栄養素で優れているとはいえません。しかし、研究ではゆで汁に移ったミネラルやたんぱく質が実際に測定されていて、ある成分については麺に残った量と、ゆで汁に移った量がかなり近かった例もあります。そば湯を飲む風習には、栄養を無駄にしないという意味でも興味深い背景があるのです。</p><h2>そば湯とは？そば屋で最後に出される理由</h2><p>そば湯とは、基本的にはそばをゆでた後のお湯です。そば粉と水を混ぜて作った麺を熱湯でゆでると、でんぷんの一部が湯へ移ったり、打ち粉が混ざったりします。そのため、そば湯は白っぽく濁り、店によってはとろみを感じます。</p><p>そばを食べた後に、残ったつゆをそば湯で割って飲むことは、日本で伝えられてきた食文化の一つです。ただし、すべての店で同じ作り方をしているわけではありません。ゆで汁をそのまま使う店、そば粉を加えてとろみや香りを出す店など、提供方法によって味も成分量も違います。</p><p>ここで覚えておきたいのは、ゆで汁の濃さがいつも一定ではないということです。家庭で一人分だけゆでたお湯と、何度も麺をゆでた店の湯では、含まれる成分が異なることがあります。濃い白濁を見れば多くの成分が移っているように感じますが、色やとろみだけでミネラルやルチンの量を判断することはできません。</p><h2>そば湯にどれくらい栄養が移るのか？研究結果を見てみよう</h2><p>2003年に神戸学院大学などの研究者が発表した論文では、そば粉から作った麺をゆでる前と後、そしてゆで汁について、7種類のミネラルとたんぱく質の量を測定しています。興味深いのは、原材料に含まれていた成分がすべて麺に残るわけではなかったことです。</p><p>実験では、そば粉100gから作った生麺134gが、ゆで上がり239gとなりました。ゆで汁は311gです。調理前の量を100としたとき、ゆで汁で確認された割合は、亜鉛34％、銅31％、マンガン20％、カルシウム26％、マグネシウム20％、カリウム38％、リン18％、たんぱく質22％でした。</p><p>特に注目したいのはカリウムです。ゆでた麺の全量に163mg、ゆで汁全量に151mgが確認され、ほとんど同じ量に近づいていました。つまり、この実験条件では、そばだけを食べる場合と比べて、ゆで汁も活用すればカリウムをさらに摂ることができるということです。</p><div style=\"max-width:100%;overflow-x:auto;margin:18px 0\"><table style=\"border-collapse:collapse;width:100%;font-size:.92em\"><caption style=\"font-weight:bold;text-align:left;margin-bottom:8px\">研究で確認された栄養量（麺239gとそば湯311gの全量比較）</caption><thead><tr><th style=\"padding:8px;border:1px solid #ddd;background:#f7ede3\">成分</th><th style=\"padding:8px;border:1px solid #ddd;background:#f7ede3\">ゆでそば</th><th style=\"padding:8px;border:1px solid #ddd;background:#f7ede3\">そば湯</th></tr></thead><tbody><tr><td style=\"padding:9px;border:1px solid #ddd;background:#faf7f3;font-weight:bold\">カリウム</td><td style=\"padding:9px;border:1px solid #ddd;\">163mg</td><td style=\"padding:9px;border:1px solid #ddd;\">151mg</td></tr><tr><td style=\"padding:9px;border:1px solid #ddd;background:#faf7f3;font-weight:bold\">マグネシウム</td><td style=\"padding:9px;border:1px solid #ddd;\">184mg</td><td style=\"padding:9px;border:1px solid #ddd;\">45mg</td></tr><tr><td style=\"padding:9px;border:1px solid #ddd;background:#faf7f3;font-weight:bold\">リン</td><td style=\"padding:9px;border:1px solid #ddd;\">276mg</td><td style=\"padding:9px;border:1px solid #ddd;\">85mg</td></tr><tr><td style=\"padding:9px;border:1px solid #ddd;background:#faf7f3;font-weight:bold\">たんぱく質</td><td style=\"padding:9px;border:1px solid #ddd;\">6.63g</td><td style=\"padding:9px;border:1px solid #ddd;\">2.35g</td></tr></tbody></table><p style=\"font-size:.85em;color:#666\">出典：Ikedaら（2003）表1をもとに作成。一般のそば湯の成分保証値ではありません。</p></div><p>ただし、これは特定のそば粉と調理条件を用いた研究です。家庭やお店のそば湯にいつでも同じ割合で栄養が入っているという意味ではありません。そば粉の種類、つなぎの割合、ゆでる時間、水の量によっても変わります。さらに、調理前の麺にあった成分のうち測定された麺とゆで汁の合計が100％になるとは限りません。単純に、麺から減った栄養がすべて湯の中に残ったと考えないことも大切です。</p><p><a href=\"https://www1.gifu-u.ac.jp/~kyamane/Fag2003.pdf#page=70\" target=\"_blank\" rel=\"noopener noreferrer\">参考：Ikedaら『Changes in the solubility of the minerals in buckwheat noodles occurring by processing, cooking and enzymatic digestion』Fagopyrum 20（2003）、67–71頁、表1。</a></p><h2>そば本体とそば湯、どっちの方が栄養価が高い？</h2><p>同じ研究で、ゆで上がった麺全量とゆで汁全量に含まれていた値を比較すると、たんぱく質は麺6.63g、ゆで汁2.35g、マグネシウムは麺184mg、ゆで汁45mg、リンは麺276mg、ゆで汁85mgでした。いずれもこの条件では麺の方が多く含む結果でした。カリウムだけを見て、そば湯の方が栄養豊富だと結論づけることはできません。しかも麺と汁の重量は異なるため、100g当たりに換算すればまた違う比較になります。</p><p>文部科学省の日本食品標準成分表によると、一般的なゆでそば100gにはエネルギー130kcal、炭水化物26.0g、たんぱく質4.8g、脂質1.0g、食物繊維2.9gが含まれます。ミネラルではカリウム34mg、マグネシウム27mg、リン80mg、鉄0.8mg、亜鉛0.4mg。ビタミンB1は0.05mg、B2は0.02mg、葉酸は8μgです。炭水化物は活動のエネルギー源、たんぱく質は筋肉などの材料、食物繊維は腸の働きに関わります。そばは主食として様々な栄養を摂れる一方、そば湯は水分が中心です。</p><p>数値の違いを一つの結論にまとめるなら、『麺を食べずにそば湯を飲む方がいい』ではなく、『麺を食べたうえで、そば湯も楽しめば、湯に移った成分まで無駄にしにくい』ということです。それぞれのよさを生かすのが自然な食べ方ではないでしょうか。</p><p><a href=\"https://fooddb.mext.go.jp/details/details.pl?ITEM_NO=01_01128_7\" target=\"_blank\" rel=\"noopener noreferrer\">参考：文部科学省「日本食品標準成分表（八訂）増補2023年・そば／ゆで」。</a></p><h2>そば湯にはルチンが入っているの？</h2><p>そばに特徴的な成分としてよく聞くルチンは、ポリフェノールの一種です。そば湯にもルチンが含まれると言われることがありますが、実際にはどれくらい入っているのでしょうか。</p><p>1960年に発表された古沢康雄氏と原田知枝氏による研究では、長野県のそば店から集めたそば湯を分析しています。濃度が高いと思われる時間帯に採取した試料で、1リットル当たり平均約2mgのルチンが確認されています。この研究結果の範囲では、そば湯にもルチンが含まれていたことになります。ただし、仮に200mL飲むとすればその平均値からの計算では約0.4mgであり、飲めば多量に摂れるとは限りません。</p><p>また、そばには普通そばやダッタンそばなどの違いもあり、原材料の成分量や加工時の変化は同じではありません。そば湯一杯に特定の健康効果がある、血圧が下がる、痩せるといったことまで、この分析から証明されたわけではないのです。栄養を補う食文化として楽しみながら、日々の食事全体を整えることを大切にしたいところです。</p><p><a href=\"https://www.jstage.jst.go.jp/article/jsnfs1949/13/3/13_3_153/_pdf/-char/en#page=3\" target=\"_blank\" rel=\"noopener noreferrer\">参考：古沢康雄・原田知枝「そばの栄養価に関する研究（第7報）そば種実のルチンについて（その1）」『栄養と食糧』13巻3号（1960年）。</a></p><h2>そば湯の飲み方と、飲むときの注意点</h2><p>食後のそば湯は、そのまま少量飲んで香りを楽しむのも、そばつゆを少し加えるのもよいでしょう。つゆにねぎやわさびが残っていれば、薬味の風味を一緒に味わうこともできます。少しとろみのあるお湯は、寒い日に温かい飲み物としてほっとする時間にもなります。</p><p>ただし、つゆを薄めたからといって、元のつゆに含まれていた塩分がなくなるわけではありません。食事の際に塩分を気にしているなら、残ったつゆ全部にそば湯を注いで飲み干す必要はなく、少量のつゆで味を調えたり、そのまま飲んだりするのがおすすめです。乾麺には食塩を加えているものもありますので、自宅で作るときは原材料表示や調理の案内を確認しましょう。</p><p>そばアレルギーのある方はそば湯も避けてください。先ほどの研究でも、ゆで汁にたんぱく質が移ることが確認されています。アレルギーのある方は目に見える麺だけを取り除いても安全とはいえません。そばとほかの麺を同じ釜や器具で調理するお店では、共用の調理設備についても事前に確認しましょう。</p><p><a href=\"https://www.caa.go.jp/policies/policy/food_labeling/other/review_meeting_004/pdf/syokuhin1295.pdf#page=11\" target=\"_blank\" rel=\"noopener noreferrer\">参考：消費者庁「食物アレルギー表示に関する資料」。</a></p><h2>自宅でもそば湯を楽しめる？</h2><p>自宅で年越しそばを作るときも、製品の説明に従ってゆでたそばの湯を、食べる直前に少量取り分けて味わうことはできます。塩分の多い麺など、ゆで汁を使用することが適さない商品もあるため、袋の表示を確認してください。ゆで汁は作りたてを楽しみ、長時間室温に置かないようにしましょう。</p><p>そば湯から栄養を摂ろうとして無理にたくさん飲む必要はありません。普段の食事でも、そばに卵や豆腐、野菜などを組み合わせると、主食だけでは不足しやすい栄養も補いやすくなります。そばとそば湯を味わうことが、食事そのものに関心を持つきっかけになれば素敵ですね。</p><h2>まとめ｜最後の一杯にも、そばの魅力が残っている</h2><p>そば湯には、麺をゆでるときに移ったミネラルやたんぱく質、少量のルチンが含まれることが研究で確認されています。栄養価がそば本体より高いと一律にはいえませんが、麺だけを食べる場合に比べて、湯に移った成分も楽しめるというのがそば湯の魅力です。</p><p>食材を大切にして、ゆで汁まで味わう。そんな昔からの工夫には、現代の栄養学から見ても興味深いところがあります。今年の年越しそばは、そばを食べ終えた後の一杯まで、じっくり楽しんでみてはいかがでしょうか。</p><section style=\"margin:2em 0;padding:18px;border-radius:12px;background:#f8f4ef\"><h2>あわせて読みたい</h2><ul><li><a href=\"https://www.rakudadou.jp/hope-blog/blog-entry-169.html\">年越しそばの由来</a></li><li><a href=\"https://www.rakudadou.jp/hope-blog/blog-entry-170.html\">年越しそばのお取り寄せランキング10選</a></li><li><a href=\"https://www.rakudadou.jp/hope-blog/blog-entry-171.html\">日本のそばの名店5選</a></li><li><a href=\"https://www.rakudadou.jp/hope-blog/blog-entry-172.html\">そば打ちセットおすすめランキング10選</a></li></ul></section>","image":"https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/soba-20261226/sobayu.jpg"}
+          ARTICLE
+          ,true,512,JSON_THROW_ON_ERROR);
+          $titles=json_decode(<<<'TITLES'
+          {"169":"年越しそばはなぜそば？うどん・ラーメンでもいいの？由来と食べる時間","170":"年越しそばのお取り寄せおすすめランキング10選｜受賞品から選ぶ","171":"日本のそばの名店5選｜一度は訪れたい、全国の人気手打ちそば店","172":"そば打ちセットおすすめランキング10選｜初心者から本格派まで"}
+          TITLES
+          ,true,512,JSON_THROW_ON_ERROR);
+          $marker='<li><a href="https://www.rakudadou.jp/hope-blog/blog-entry-167.html">七草粥はいつ食べる？1月7日に食べる理由と意味・由来・歴史</a></li>';
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $rows=loadj('articles.json');$before=$rows;$keys=[];$max=0;
+           foreach($rows as $i=>$r){
+            $id=(int)($r['id']??0);$max=max($max,$id);
+            if(($r['title']??'')===$a['title'])throw new RuntimeException('Duplicate title');
+            if(isset($titles[$id])&&($r['title']??'')===$titles[$id]&&($r['status']??'')==='public'){
+             if(isset($keys[$id]))throw new RuntimeException('Duplicate old article');$keys[$id]=$i;
+            }
+           }
+           if(count($keys)!==4||!is_file('/home/rakudadou/www/hope-blog/assets/hope-blog-images/soba-20261226/sobayu.jpg'))throw new RuntimeException('Article or image missing');
+           $id=$max+1;$url='https://www.rakudadou.jp/hope-blog/blog-entry-'.$id.'.html';
+           $add='<li><a href="'.$url.'">'.htmlspecialchars($a['title'],ENT_QUOTES,'UTF-8').'</a></li>';
+           foreach($keys as $old=>$i){
+            $body=$rows[$i]['body'];if(substr_count($body,$marker)!==1||str_contains($body,$url))throw new RuntimeException('Related section mismatch');
+            $new=str_replace($marker,$add.$marker,$body);
+            if(str_replace($add,'',$new)!==$body)throw new RuntimeException('Other body change');
+            if(in_array($old,[170,172],true)&&substr_count($new,'https://rpx.a8.net/svt/ejp?')!==10)throw new RuntimeException('A8 links missing');
+            $rows[$i]['body']=$new;
+           }
+           $rows[]=['id'=>$id,'eyecatch'=>'','eyecatch_alt'=>'','title'=>$a['title'],'date'=>(new DateTimeImmutable('now',new DateTimeZone('Asia/Tokyo')))->format('Y-m-d H:i:s'),'category'=>24,'status'=>'public','body'=>$a['body'],'more'=>'','excerpt'=>$a['description'],'keywords'=>$a['keywords'],'description'=>$a['description'],'image'=>$a['image'],'comments'=>[],'allow_comments'=>true,'convert_breaks'=>false,'titlelist_description'=>$a['description']];
+           $db=DATA.'articles.json';$backup=tempnam(DATA,'before-sobayu-20261226-');if(!$backup||!copy($db,$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',$db))throw new RuntimeException('Backup failed');
+           try{writej('articles.json',$rows);$check=loadj('articles.json');if($check!==$rows)throw new RuntimeException('Readback mismatch');array_pop($check);foreach($keys as $old=>$i)$check[$i]['body']=$before[$i]['body'];if($check!==$before)throw new RuntimeException('Unrelated article changed');}catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           echo json_encode(['id'=>$id,'url'=>$url],JSON_UNESCAPED_SLASHES)."\n";
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          
+          PHP
+          php -l publish.php
+          connect 'php -d display_errors=stderr' < publish.php > published.json
+          cat published.json
+          python3 - <<'PY'
+          import json,time
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          from bs4 import BeautifulSoup
+          from playwright.sync_api import sync_playwright
+          meta=json.loads(Path('published.json').read_text());uid=meta['id'];url=meta['url']
+          root='https://www.rakudadou.jp/hope-blog/'
+          def get(u):
+           with urlopen(Request(u,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=25) as r:
+            assert r.status==200;return r.read()
+          s=BeautifulSoup(get(url+'?v='+str(time.time_ns())),'html.parser')
+          assert '163mg' in s.get_text() and '151mg' in s.get_text() and 'たんぱく質' in s.get_text()
+          assert s.select_one('img[src*="soba-20261226/sobayu.jpg"]')
+          assert get(root+'assets/hope-blog-images/soba-20261226/sobayu.jpg')==Path('sobayu.jpg').read_bytes()
+          for old in (169,170,171,172):
+           prev=root+'blog-entry-'+str(old)+'.html'
+           assert s.select_one('a[href="'+prev+'"]')
+           other=BeautifulSoup(get(prev+'?v='+str(time.time_ns())),'html.parser')
+           assert other.select_one('a[href="'+url+'"]')
+           if old in (170,172):assert len(other.select('a[href^="https://rpx.a8.net/svt/ejp?"]'))==10
+           print('PASS mutual links',old,uid,flush=True)
+          with sync_playwright() as p:
+           b=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w in (320,390,1366):
+            page=b.new_page(viewport={'width':w,'height':850})
+            page.route('**/*',lambda route:route.abort() if 'a8.net' in route.request.url or 'google-analytics' in route.request.url or 'googletagmanager' in route.request.url else route.continue_())
+            page.goto(url+'?v='+str(time.time_ns()),wait_until='domcontentloaded')
+            i=page.locator('img[src*="soba-20261226/sobayu.jpg"]').first;i.wait_for(state='visible');i.evaluate('(e)=>e.decode()')
+            d=i.evaluate('(e)=>({w:e.naturalWidth,h:e.naturalHeight,l:e.getBoundingClientRect().left,r:e.getBoundingClientRect().right})')
+            assert d['w']==640 and d['h']==426 and d['l']>=-1 and d['r']<=w+1,d
+            t=page.locator('table').filter(has_text='カリウム').first
+            assert t.count()==1
+            print('PASS responsive',w,flush=True);page.close()
+           b.close()
+          print('SOBAYU_LIVE',url,flush=True)
+          
+          PY
