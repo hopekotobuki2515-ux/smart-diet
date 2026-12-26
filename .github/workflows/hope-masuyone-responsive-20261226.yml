@@ -1,0 +1,208 @@
+name: Publish HOPE Masuyone year-end feature
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-masuyone-responsive-20261226.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Publish Masuyone crab feature across both responsive layouts'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Update only the seasonal feature and its product anchor
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > home.original
+          connect "cat '/home/rakudadou/www/kurashi/自宅筋トレ器具・プロテイン・掃除用品/index.html'" > guide.original
+          curl --fail --silent --show-error -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/git/blobs/cefdc1370f3aaf07472777d720eb003857a5a683" > photo.json
+          python3 -m pip install --quiet pillow playwright beautifulsoup4
+          cat > build.py <<'PY'
+          from pathlib import Path
+          from PIL import Image,ImageOps
+          from bs4 import BeautifulSoup
+          import io,base64,json,hashlib,re
+          from urllib.parse import quote
+          home=Path('home.original').read_bytes().decode('utf-8')
+          guide=Path('guide.original').read_bytes().decode('utf-8')
+          target='https://rakudadou.sakura.ne.jp/kurashi/'+quote('自宅筋トレ器具・プロテイン・掃除用品')+'/'
+          oldlink=target+'#kurashi-year-end-gourmet'
+          newlink=target+'#kurashi-masuyone-crab'
+          photo='https://www.rakudadou.jp/hope-mobile/year-end-masuyone-crab-20261226.webp'
+          pairs=[
+            ('https://www.rakudadou.jp/hope-mobile/year-end-gourmet-20261222.webp',photo,3),
+            ('お肉、かに、おせち、スイーツを並べた年末年始の食卓のイメージ','年末年始のかに料理のAIイメージ（実際の商品写真ではありません）',2),
+            ('せっかくの年末年始。お肉・かに・おせち・スイーツなど、ちょっと贅沢なご褒美を。','せっかくの年末年始。越前かに問屋 ますよねのかに・海鮮で、ちょっと贅沢なご褒美を。価格・お届け日は商品ページでご確認ください。',2),
+            ('年末年始限定特集','年末年始特集｜広告',2),
+            ('ご褒美グルメ特集を見る','ますよねのかにを見る',2),
+            ('年末年始のごちそうのAIイメージ','かに料理のイメージ｜年末年始特集（AI）',1),
+            ('季節の特集 ・ AIイメージ','季節の特集・広告（AIイメージ）',1),
+            ('年末年始 ご褒美グルメ特集','越前かに問屋 ますよね',1),
+            (oldlink,newlink,3)
+          ]
+          repl={a:b for a,b,n in pairs}
+          for a,b,n in pairs:
+            assert home.count(a)==n,(a,home.count(a),n)
+          hits=list(re.finditer('|'.join(re.escape(a) for a,b,n in sorted(pairs,key=lambda v:-len(v[0]))),home))
+          assert len(hits)==sum(n for a,b,n in pairs)
+          parts=[]; restored=[]; pos=0
+          for match in hits:
+            untouched=home[pos:match.start()]
+            parts.extend([untouched,repl[match.group(0)]])
+            restored.extend([untouched,match.group(0)])
+            pos=match.end()
+          parts.append(home[pos:]); restored.append(home[pos:])
+          revised=''.join(parts)
+          assert ''.join(restored)==home
+          soup=BeautifulSoup(revised,'html.parser')
+          assert 1<=len(soup.select('.hope-year-end-gourmet'))<=2
+          assert len(soup.select('#hope-seasonal-feature-banner'))==1
+          for panel in soup.select('.hope-year-end-gourmet'):
+            assert panel.select_one('a')['href']==newlink
+            assert panel.select_one('img')['src']==photo
+            assert 'おせち' not in panel.get_text()
+            assert '実際の商品写真ではありません' in panel.get_text()
+          card=soup.select_one('#hope-seasonal-feature-banner')
+          assert card['href']==newlink and card.select_one('img')['src']==photo
+          assert len(soup.select('.hope-side-banner'))==6
+          pat=r'(<article\b[^>]*class="kg26-card"[^>]*>)(\s*<div class="kg26-card-top">\s*<span class="kg26-tag">海鮮・お取り寄せ</span>\s*<h3>越前かに問屋 ますよね</h3>)'
+          hits=list(re.finditer(pat,guide))
+          assert len(hits)==1 and 'id=' not in hits[0].group(1)
+          start=hits[0].start(1)
+          opening=hits[0].group(1)
+          newopening=opening[:-1]+' id="kurashi-masuyone-crab" style="scroll-margin-top:100px">'
+          guide_new=guide[:start]+newopening+guide[start+len(opening):]
+          assert guide_new.replace(newopening,opening,1)==guide
+          g=BeautifulSoup(guide_new,'html.parser')
+          assert len(g.select('#kurashi-year-end-gourmet .kg26-card'))==6
+          exact=g.select_one('#kurashi-masuyone-crab')
+          assert exact.select_one('h3').get_text(strip=True)=='越前かに問屋 ますよね'
+          assert '5ZU2A' in exact.select_one('.kg26-cta a')['href']
+          assert '5YZ75' in exact.select_one('.kg26-ad a')['href']
+          blob=json.loads(Path('photo.json').read_text())
+          assert blob['sha']=='cefdc1370f3aaf07472777d720eb003857a5a683'
+          img=Image.open(io.BytesIO(base64.b64decode(blob['content'])))
+          img=ImageOps.fit(img.convert('RGB'),(900,600),method=Image.Resampling.LANCZOS)
+          img.save('year-end-masuyone-crab-20261226.webp',format='WEBP',quality=86,method=6)
+          for name,new in [('home',revised),('guide',guide_new)]:
+            old=Path(name+'.original').read_bytes()
+            Path(name+'.revised').write_bytes(new.encode('utf-8'))
+            Path(name+'.old.sha').write_text(hashlib.sha256(old).hexdigest()+'\n')
+            Path(name+'.new.sha').write_text(hashlib.sha256(new.encode('utf-8')).hexdigest()+'\n')
+          print('PASS replacing only the existing three home promotions and the Masuyone card anchor',flush=True)
+          PY
+          python3 build.py
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import quote
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          target='https://rakudadou.sakura.ne.jp/kurashi/'+quote('自宅筋トレ器具・プロテイン・掃除用品')+'/'
+          anchor=target+'#kurashi-masuyone-crab'
+          photo=root+'hope-mobile/year-end-masuyone-crab-20261226.webp'
+          with sync_playwright() as p:
+            browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+            for w in (1366,390,320):
+              ua='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36' if w>700 else 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+              c=browser.new_context(viewport={'width':w,'height':875},is_mobile=w<700,has_touch=w<700,user_agent=ua)
+              pg=c.new_page()
+              pg.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) or r.request.url.startswith('https://rakudadou.sakura.ne.jp/kurashi/') else r.abort())
+              if not live:
+                pg.route(root,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='home.revised'))
+                pg.route(photo,lambda r:r.fulfill(content_type='image/webp',path='year-end-masuyone-crab-20261226.webp'))
+                pg.route(target,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='guide.revised'))
+              resp=pg.goto(root,wait_until='domcontentloaded',timeout=40000)
+              assert resp.status==200
+              a=pg.locator('.hope-year-end-gourmet a:visible')
+              a.wait_for(state='visible',timeout=16000)
+              assert a.count()==1 and a.get_attribute('href')==anchor,(w,a.count(),a.get_attribute('href'))
+              assert 'ますよね' in a.inner_text()
+              im=pg.locator('.hope-year-end-gourmet img:visible')
+              im.evaluate('el=>el.decode()')
+              assert im.evaluate('el=>el.naturalWidth')==900
+              box=a.bounding_box()
+              assert box['x']>=-1 and box['x']+box['width']<=w+1 and box['height']>=44,(w,box)
+              if w>700:
+                b=pg.locator('#hope-seasonal-feature-banner:visible')
+                assert b.count()==1 and b.get_attribute('href')==anchor and pg.locator('.hope-side-banner:visible').count()==6
+                assert 'ますよね' in b.inner_text()
+                b.locator('img').evaluate('el=>el.decode()')
+              assert pg.locator('a[href*="/hope-mobile/kindle/"]:visible').count()>=1
+              if live:
+                a.click(timeout=15000)
+                pg.wait_for_url(anchor,wait_until='domcontentloaded',timeout=40000)
+              else:
+                pg.goto(anchor,wait_until='domcontentloaded',timeout=35000)
+              card=pg.locator('#kurashi-masuyone-crab')
+              assert card.count()==1 and card.locator('h3').inner_text()=='越前かに問屋 ますよね'
+              assert pg.locator('#kurashi-year-end-gourmet .kg26-card').count()==6
+              assert '5ZU2A' in card.locator('.kg26-cta a').get_attribute('href')
+              print('PASS', 'LIVE' if live else 'PREVIEW',w,'HOPE to exact Masuyone card',flush=True)
+              c.close()
+            browser.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - home.revised guide.revised home.old.sha home.new.sha guide.old.sha guide.new.sha year-end-masuyone-crab-20261226.webp | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          home=/home/rakudadou/www/hope-mobile/index.html
+          guide='/home/rakudadou/www/kurashi/自宅筋トレ器具・プロテイン・掃除用品/index.html'
+          img=/home/rakudadou/www/hope-mobile/year-end-masuyone-crab-20261226.webp
+          test -f "$home" && test ! -L "$home"
+          test -f "$guide" && test ! -L "$guide"
+          test ! -e "$img" && test ! -L "$img"
+          test "$(sha256 -q "$home")" = "$(cat "$stage/home.old.sha")"
+          test "$(sha256 -q "$guide")" = "$(cat "$stage/guide.old.sha")"
+          test "$(sha256 -q "$stage/home.revised")" = "$(cat "$stage/home.new.sha")"
+          test "$(sha256 -q "$stage/guide.revised")" = "$(cat "$stage/guide.new.sha")"
+          cp -p "$home" "$stage/home.backup"
+          cp -p "$guide" "$stage/guide.backup"
+          chmod 644 "$stage/home.revised" "$stage/guide.revised" "$stage/year-end-masuyone-crab-20261226.webp"
+          recover(){
+            cp -p "$stage/home.backup" "$stage/home.restore"; mv -f "$stage/home.restore" "$home"
+            cp -p "$stage/guide.backup" "$stage/guide.restore"; mv -f "$stage/guide.restore" "$guide"
+            [ ! -f "$img" ] || mv "$img" "$stage/failed-image.webp"
+          }
+          trap recover EXIT
+          mv "$stage/year-end-masuyone-crab-20261226.webp" "$img"
+          mv -f "$stage/guide.revised" "$guide"
+          mv -f "$stage/home.revised" "$home"
+          test "$(sha256 -q "$home")" = "$(cat "$stage/home.new.sha")"
+          test "$(sha256 -q "$guide")" = "$(cat "$stage/guide.new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          home=/home/rakudadou/www/hope-mobile/index.html
+          guide='/home/rakudadou/www/kurashi/自宅筋トレ器具・プロテイン・掃除用品/index.html'
+          test "$(sha256 -q "$home")" = "$(cat "$stage/home.new.sha")"
+          test "$(sha256 -q "$guide")" = "$(cat "$stage/guide.new.sha")"
+          cp -p "$stage/home.backup" "$stage/home.restore"; mv -f "$stage/home.restore" "$home"
+          cp -p "$stage/guide.backup" "$stage/guide.restore"; mv -f "$stage/guide.restore" "$guide"
+          mv /home/rakudadou/www/hope-mobile/year-end-masuyone-crab-20261226.webp "$stage/failed-image.webp"
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_MASUYONE_FEATURE_LIVE
