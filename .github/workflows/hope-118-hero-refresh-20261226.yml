@@ -1,0 +1,126 @@
+name: Refresh FLEXBELL article 118 hero image
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-118-hero-refresh-20261226.yml']
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Refresh only FLEXBELL article 118 hero image'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Prepare and verify one image then patch only the matching article
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          curl --fail --silent --show-error -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/git/blobs/178fb34d234488afd8048785422222f1066a0515" > photo.json
+          python3 -m pip install --quiet pillow playwright beautifulsoup4
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64,io,json
+          from PIL import Image,ImageOps
+          b=json.loads(Path('photo.json').read_text())
+          assert b['sha']=='178fb34d234488afd8048785422222f1066a0515'
+          img=Image.open(io.BytesIO(base64.b64decode(b['content']))).convert('RGB')
+          assert img.size==(1536,1024),img.size
+          img=ImageOps.fit(img,(640,426),method=Image.Resampling.LANCZOS)
+          img.save('hero.jpg',quality=92,optimize=True)
+          assert Image.open('hero.jpg').size==(640,426)
+          print('PASS 640 x 426 photorealistic original')
+          PY
+          cat > verify.py <<'PY'
+          from urllib.request import Request,urlopen
+          from pathlib import Path
+          from bs4 import BeautifulSoup
+          import sys,time
+          root='https://www.rakudadou.jp/hope-blog/'
+          old=root+'assets/hope-blog-images/flexbell-118-20261224/hero.jpg'
+          new=root+'assets/hope-blog-images/flexbell-118-20261226/hero.jpg'
+          pairs=[(old,new),('家庭で行うダンベルトレーニングのイメージ','フレックスベル32kgタイプの形状を参考にした可変式ダンベルのAIイメージ'),('AI生成のトレーニングイメージ（FLEXBELL製品の写真ではありません）','FLEXBELL 32kgタイプを参考にしたAI生成イメージ（実際の商品写真ではありません）')]
+          def get(url):
+           with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}),timeout=25) as r:
+            assert r.status==200;return r.read(),r.headers.get_content_type()
+          b,m=get(new);assert b==Path('hero.jpg').read_bytes() and m=='image/jpeg'
+          page=get(root+'blog-entry-118.html?herov3='+str(time.time_ns()))[0].decode()
+          scope=page.split('class="blog_entry_text">',1)[1].split('<div class="blog_entry_more">',1)[0]
+          assert scope.count('https://link.amazon/B0gCVM8Sd')==3
+          assert 'products-strength-training' in scope
+          for a,b in pairs:
+           target=a if sys.argv[1]=='before' else b
+           assert scope.count(target)==1,(target,scope.count(target))
+          if sys.argv[1]=='before': Path('scope.original').write_text(scope)
+          else:
+           for a,b in pairs: scope=scope.replace(b,a)
+           assert scope==Path('scope.original').read_text(),'unrelated public article changes'
+          print('PASS public article '+sys.argv[1],flush=True)
+          PY
+          connect 'test -d /home/rakudadou/www/hope-blog/assets/hope-blog-images/flexbell-118-20261224 && mkdir -m 755 /home/rakudadou/www/hope-blog/assets/hope-blog-images/flexbell-118-20261226'
+          scp -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" hero.jpg "$SAKURA_USER@$SAKURA_HOST:/home/rakudadou/www/hope-blog/assets/hope-blog-images/flexbell-118-20261226/hero.jpg"
+          connect 'chmod 644 /home/rakudadou/www/hope-blog/assets/hope-blog-images/flexbell-118-20261226/hero.jpg'
+          python3 verify.py before
+          cat > patch.php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data root mismatch');
+          $lock=fopen(DATA.'write.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('Lock failed');
+          try{
+           $rows=loadj('articles.json');$before=$rows;$keys=[];
+           foreach($rows as $key=>$row)if((int)($row['id']??0)===118&&($row['status']??'')==='public'&&($row['title']??'')==='フレックスベル可変式ダンベルの違い｜20・32・36・40kgの選び方')$keys[]=$key;
+           if(count($keys)!==1)throw new RuntimeException('Target mismatch');
+           $k=$keys[0];$body=$rows[$k]['body'];$new=$body;
+           $pairs=[
+            'https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/flexbell-118-20261224/hero.jpg'=>'https://www.rakudadou.jp/hope-blog/assets/hope-blog-images/flexbell-118-20261226/hero.jpg',
+            '家庭で行うダンベルトレーニングのイメージ'=>'フレックスベル32kgタイプの形状を参考にした可変式ダンベルのAIイメージ',
+            'AI生成のトレーニングイメージ（FLEXBELL製品の写真ではありません）'=>'FLEXBELL 32kgタイプを参考にしたAI生成イメージ（実際の商品写真ではありません）'
+           ];
+           foreach($pairs as $a=>$b){
+            if(substr_count($new,$a)!==1||str_contains($new,$b))throw new RuntimeException('Target source mismatch');
+            $new=str_replace($a,$b,$new);
+           }
+           if(strtr($new,array_flip($pairs))!==$body||substr_count($new,'https://link.amazon/B0gCVM8Sd')!==3)throw new RuntimeException('Unrelated body change');
+           $rows[$k]['body']=$new;
+           $db=DATA.'articles.json';$backup=tempnam(DATA,'before-hope-118-hero-');if(!$backup||!copy($db,$backup)||!chmod($backup,0600)||hash_file('sha256',$backup)!==hash_file('sha256',$db))throw new RuntimeException('Backup failed');
+           try{writej('articles.json',$rows);$check=loadj('articles.json');if($check!==$rows)throw new RuntimeException('Readback mismatch');$check[$k]['body']=$body;if($check!==$before)throw new RuntimeException('Other article data changed');}catch(Throwable $e){writej('articles.json',$before);throw $e;}
+           echo "PASS hero image, alt, caption only; body links and other articles retained\n";
+          }finally{flock($lock,LOCK_UN);fclose($lock);}
+          PHP
+          php -l patch.php
+          connect 'php -d display_errors=stderr' < patch.php
+          python3 verify.py after
+          python3 - <<'PY'
+          from playwright.sync_api import sync_playwright
+          import time
+          with sync_playwright() as p:
+           browser=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w in (1366,390,320):
+            page=browser.new_page(viewport={'width':w,'height':850})
+            page.goto('https://www.rakudadou.jp/hope-blog/blog-entry-118.html?hero='+str(time.time_ns()),wait_until='domcontentloaded')
+            img=page.locator('img[src*="flexbell-118-20261226/hero.jpg"]')
+            img.wait_for(state='visible')
+            img.evaluate('(e)=>e.decode()')
+            d=img.evaluate('(e)=>({w:e.naturalWidth,h:e.naturalHeight,left:e.getBoundingClientRect().left,right:e.getBoundingClientRect().right,viewport:innerWidth})')
+            assert d['w']==640 and d['h']==426 and d['left']>=-1 and d['right']<=w+1,d
+            assert page.locator('a[href="https://link.amazon/B0gCVM8Sd"]').count()==3
+            print('PASS browser title image',w,d,flush=True)
+            page.close()
+           browser.close()
+          PY
+          echo HOPE_118_HERO_LIVE
