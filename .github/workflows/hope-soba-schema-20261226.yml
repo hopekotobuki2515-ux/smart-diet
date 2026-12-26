@@ -1,0 +1,53 @@
+name: Inspect public article schema for soba publishing
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hope-soba-schema-20261226.yml']
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hope-blog-sakura
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: github.event.head_commit.message == 'Inspect public article schema for four approved soba articles'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Read only public article metadata and published affiliate link patterns
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          cat > inspect.php <<'PHP'
+          <?php
+          $_SERVER['SCRIPT_NAME']='/hope-blog/index.php';
+          require '/home/rakudadou/www/hope-blog/common.php';
+          if(realpath(DATA)!=='/home/rakudadou/hope-blog-private/data')throw new RuntimeException('Data root mismatch');
+          $rows=loadj('articles.json');
+          $max=0;foreach($rows as $row)$max=max($max,(int)($row['id']??0));
+          echo "max_id=".$max."\n";
+          foreach($rows as $row){
+           if(!in_array((int)($row['id']??0),[167,168],true)||($row['status']??'')!=='public')continue;
+           $out=[];foreach($row as $k=>$v){$out[$k]=in_array($k,['body','more'],true)?['type'=>gettype($v),'length'=>strlen((string)$v)]:$v;}
+           echo json_encode($out,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)."\n";
+           if((int)$row['id']===168){
+           preg_match_all('~href=["\x27]([^"\x27]+)["\x27]~i',$row['body'],$m);
+           foreach($m[1] as $url)if(str_contains($url,'px.a8.net')||str_contains($url,'rakuten.co.jp')||str_contains($url,'afl.rakuten.co.jp'))echo "PUBLIC_LINK ".$url."\n";
+           }
+          }
+          
+          PHP
+          php -l inspect.php
+          connect 'php -d display_errors=stderr' < inspect.php
