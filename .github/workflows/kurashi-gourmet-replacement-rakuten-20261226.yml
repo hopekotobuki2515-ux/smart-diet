@@ -1,0 +1,190 @@
+name: Replace two year-end gourmet offers with verified Rakuten ads
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/kurashi-gourmet-replacement-rakuten-20261226.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    if: github.event.head_commit.message == 'Replace two year-end gourmet offers with verified Rakuten ads'
+    steps:
+      - name: Add only two selected replacement cards and verify published result
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect "cat '/home/rakudadou/www/kurashi/自宅筋トレ器具・プロテイン・掃除用品/index.html'" > page.original
+          python3 -m pip install --quiet beautifulsoup4 playwright
+          cat > products.json <<'JSON'
+          [{"name":"鰻楽の国産うなぎ蒲焼","category":"年越しうなぎ","lead":"少し贅沢な一膳で、新しい年を迎えよう。","desc":"宮崎・鹿児島産のうなぎ蒲焼の切身。5枚・10枚・20枚から人数に合わせて選べる冷凍タイプです。","note":"楽天市場の鰻楽公式店。年内配送の可否、在庫、送料は購入時に確認してください。","cta":"楽天市場で価格・配送を確認","href":"https://rpx.a8.net/svt/ejp?a8mat=3H9TGE+FVK5IQ+2HOM+BWGDT&rakuten=y&a8ejpredirect=https%3A%2F%2Fhb.afl.rakuten.co.jp%2Fhgc%2Fg00re0u4.2bo11c40.g00re0u4.2bo12753%2Fa21041079265_3H9TGE_FVK5IQ_2HOM_BWGDT%3Fpc%3Dhttps%253A%252F%252Fitem.rakuten.co.jp%252Fmanraku%252F10000049%252F%26m%3Dhttp%253A%252F%252Fm.rakuten.co.jp%252Fmanraku%252Fi%252F10000053%252F%26rafcid%3Dwsc_i_is_a9f492a7-8ef9-40e2-ab89-4bc43a1ee283","html":"<table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\" border:1px solid #ccc; width:163px;\"><tbody><tr style=\"border-style:none;\"><td style=\"vertical-align:top; border-style:none; padding:10px 10px 0pt; width:108px;\"><a href=\"https://rpx.a8.net/svt/ejp?a8mat=3H9TGE+FVK5IQ+2HOM+BWGDT&rakuten=y&a8ejpredirect=https%3A%2F%2Fhb.afl.rakuten.co.jp%2Fhgc%2Fg00re0u4.2bo11c40.g00re0u4.2bo12753%2Fa21041079265_3H9TGE_FVK5IQ_2HOM_BWGDT%3Fpc%3Dhttps%253A%252F%252Fitem.rakuten.co.jp%252Fmanraku%252F10000049%252F%26m%3Dhttp%253A%252F%252Fm.rakuten.co.jp%252Fmanraku%252Fi%252F10000053%252F%26rafcid%3Dwsc_i_is_a9f492a7-8ef9-40e2-ab89-4bc43a1ee283\" rel=\"nofollow\"><img style=\"max-width: initial;\" border=\"0\" alt=\"\" src=\"https://thumbnail.image.rakuten.co.jp/@0_mall/manraku/cabinet/14350329/imgrc0135103123.jpg?_ex=128x128\"></a></td></tr><tr style=\"border-style:none;\"><td style=\"font-size:12px; vertical-align:middle; border-style:none; padding:10px;\"><p style=\"padding:0; margin:0;\"><a href=\"https://rpx.a8.net/svt/ejp?a8mat=3H9TGE+FVK5IQ+2HOM+BWGDT&rakuten=y&a8ejpredirect=https%3A%2F%2Fhb.afl.rakuten.co.jp%2Fhgc%2Fg00re0u4.2bo11c40.g00re0u4.2bo12753%2Fa21041079265_3H9TGE_FVK5IQ_2HOM_BWGDT%3Fpc%3Dhttps%253A%252F%252Fitem.rakuten.co.jp%252Fmanraku%252F10000049%252F%26m%3Dhttp%253A%252F%252Fm.rakuten.co.jp%252Fmanraku%252Fi%252F10000053%252F%26rafcid%3Dwsc_i_is_a9f492a7-8ef9-40e2-ab89-4bc43a1ee283\" rel=\"nofollow\">【鰻楽公式】お歳暮 ギフト 国産 うなぎ 蒲焼 切身 選べる5枚・10枚・20枚（250g・500g・1kg）宮崎・鹿児島産 送料無料 お年賀 冬ギフト 年越しうなぎ 大容量 高級 グルメ お取り寄せ 贈り物 お祝い 内祝い 冷凍</a></p><p style=\"color:#666; margin-top:5px; line-height:1.5;\">価格:<span style=\"font-size:14px; color:#C00; font-weight:bold;\">2980円〜</span><br><span style=\"font-size:10px; font-weight:normal;\">(2026/12/26 10:12時点)</span><br><span style=\"font-weight:bold;\">感想(905件)</span></p></td></tr></tbody></table> <img border=\"0\" width=\"1\" height=\"1\" src=\"https://www15.a8.net/0.gif?a8mat=3H9TGE+FVK5IQ+2HOM+BWGDT\" alt=\"\">"},{"name":"博多芳々亭の国産牛もつ鍋","category":"家族で囲む鍋料理","lead":"寒い夜には、あたたかい鍋を囲んで。","desc":"国産牛もつ300g（2〜3人前）のお取り寄せセット。野菜やお好みの具材を加えて、家族でゆっくり楽しむ食卓に。","note":"商品ページには12月28日23:59まで年内発送受付との表示（12月26日確認）。年内到着の保証ではありません。最新の配送・クーポン条件を確認してください。","cta":"楽天市場で価格・配送を確認","href":"https://rpx.a8.net/svt/ejp?a8mat=3H9TGE+FVK5IQ+2HOM+BWGDT&rakuten=y&a8ejpredirect=https%3A%2F%2Fhb.afl.rakuten.co.jp%2Fhgc%2Fg00st6x4.2bo11347.g00st6x4.2bo12658%2Fa21041079265_3H9TGE_FVK5IQ_2HOM_BWGDT%3Fpc%3Dhttps%253A%252F%252Fitem.rakuten.co.jp%252Fyoshiyoshitei%252Fmn23%252F%26m%3Dhttp%253A%252F%252Fm.rakuten.co.jp%252Fyoshiyoshitei%252Fi%252F10000052%252F%26rafcid%3Dwsc_i_is_a9f492a7-8ef9-40e2-ab89-4bc43a1ee283","html":"<table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\" border:1px solid #ccc; width:163px;\"><tbody><tr style=\"border-style:none;\"><td style=\"vertical-align:top; border-style:none; padding:10px 10px 0pt; width:108px;\"><a href=\"https://rpx.a8.net/svt/ejp?a8mat=3H9TGE+FVK5IQ+2HOM+BWGDT&rakuten=y&a8ejpredirect=https%3A%2F%2Fhb.afl.rakuten.co.jp%2Fhgc%2Fg00st6x4.2bo11347.g00st6x4.2bo12658%2Fa21041079265_3H9TGE_FVK5IQ_2HOM_BWGDT%3Fpc%3Dhttps%253A%252F%252Fitem.rakuten.co.jp%252Fyoshiyoshitei%252Fmn23%252F%26m%3Dhttp%253A%252F%252Fm.rakuten.co.jp%252Fyoshiyoshitei%252Fi%252F10000052%252F%26rafcid%3Dwsc_i_is_a9f492a7-8ef9-40e2-ab89-4bc43a1ee283\" rel=\"nofollow\"><img style=\"max-width: initial;\" border=\"0\" alt=\"\" src=\"https://thumbnail.image.rakuten.co.jp/@0_mall/yoshiyoshitei/cabinet/main/mn23_main.jpg?_ex=128x128\"></a></td></tr><tr style=\"border-style:none;\"><td style=\"font-size:12px; vertical-align:middle; border-style:none; padding:10px;\"><p style=\"padding:0; margin:0;\"><a href=\"https://rpx.a8.net/svt/ejp?a8mat=3H9TGE+FVK5IQ+2HOM+BWGDT&rakuten=y&a8ejpredirect=https%3A%2F%2Fhb.afl.rakuten.co.jp%2Fhgc%2Fg00st6x4.2bo11347.g00st6x4.2bo12658%2Fa21041079265_3H9TGE_FVK5IQ_2HOM_BWGDT%3Fpc%3Dhttps%253A%252F%252Fitem.rakuten.co.jp%252Fyoshiyoshitei%252Fmn23%252F%26m%3Dhttp%253A%252F%252Fm.rakuten.co.jp%252Fyoshiyoshitei%252Fi%252F10000052%252F%26rafcid%3Dwsc_i_is_a9f492a7-8ef9-40e2-ab89-4bc43a1ee283\" rel=\"nofollow\">【年内発送受付中／12/28 23:59迄】【3個購入で1個タダ&rArr;5,700円OFFクーポン】【全国の百貨店お墨付】博多芳々亭 もつ鍋 300g(2～3人前) 国産牛 お取り寄せ モツ鍋 もつなべ もつ鍋セット 鍋セット ホルモン グルメ ギフト 内祝い 御祝 お歳暮 年末年始 正月 お年賀</a></p><p style=\"color:#666; margin-top:5px; line-height:1.5;\">価格:<span style=\"font-size:14px; color:#C00; font-weight:bold;\">5700円</span><br><span style=\"font-size:10px; font-weight:normal;\">(2026/12/26 10:12時点)</span><br><span style=\"font-weight:bold;\">感想(248件)</span></p></td></tr></tbody></table> <img border=\"0\" width=\"1\" height=\"1\" src=\"https://www15.a8.net/0.gif?a8mat=3H9TGE+FVK5IQ+2HOM+BWGDT\" alt=\"\">"}]
+          JSON
+          cat > patch.py <<'PY'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from bs4 import BeautifulSoup
+          from collections import Counter
+          import re,hashlib
+          src=Path('page.original').read_bytes()
+          s=src.decode('utf-8')
+          class Node:
+           def __init__(self,t,attrs,start,open_end,parent):
+            self.t=t; self.attrs=dict(attrs); self.start=start; self.open_end=open_end; self.end=open_end; self.parent=parent; self.children=[]
+           def raw(self):return s[self.start:self.end]
+          class Parse(HTMLParser):
+           void={'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
+           def __init__(self):
+            super().__init__(convert_charrefs=False);self.offsets=[0]+[m.end() for m in re.finditer('\n',s)];self.stack=[];self.nodes=[];self.feed(s)
+           def pos(self):
+            a,b=self.getpos();return self.offsets[a-1]+b
+           def handle_starttag(self,t,attrs):
+            at=self.pos();p=self.stack[-1] if self.stack else None;n=Node(t,attrs,at,at+len(self.get_starttag_text()),p);self.nodes.append(n)
+            if p:p.children.append(n)
+            if t not in self.void:self.stack.append(n)
+           def handle_startendtag(self,t,attrs):
+            self.handle_starttag(t,attrs)
+            if t not in self.void:self.stack.pop()
+           def handle_endtag(self,t):
+            at=self.pos();end=s.find('>',at)+1
+            for i in range(len(self.stack)-1,-1,-1):
+             if self.stack[i].t==t:
+              n=self.stack[i];n.end=end;del self.stack[i:];break
+          p=Parse()
+          sec=[n for n in p.nodes if n.attrs.get('id')=='kurashi-year-end-gourmet']
+          assert len(sec)==1
+          sec=sec[0]
+          import json
+          items=json.loads(Path('products.json').read_text(encoding='utf-8'))
+          old=BeautifulSoup(s,'html.parser');osec=old.select_one('#kurashi-year-end-gourmet')
+          assert osec and '年末年始のご褒美グルメ4件' in s and not any('1ZWM' in a.get('href','') for a in osec.select('a[href]'))
+          cards=[n for n in p.nodes if n.t=='article' and 'kg26-card' in n.attrs.get('class','').split() and sec.start<n.start<sec.end]
+          assert len(cards)==4
+          assert all(c.parent is cards[0].parent for c in cards)
+          oldheads=[BeautifulSoup(c.raw(),'html.parser').find(['h2','h3','h4']).get_text(' ',strip=True) for c in cards]
+          assert oldheads==['米沢牛専門店 さかの','越前かに問屋 ますよね','MAMEIL（マメイル）','野菜をMOTTO'],oldheads
+          template=cards[0].raw()
+          def clone(prod):
+           soup=BeautifulSoup(template,'html.parser');card=soup.article
+           card['class']=card.get('class',[])+['kg26-rakuten-new']
+           replace={
+             'すき焼き・しゃぶしゃぶ':prod['category'],
+             '米沢牛専門店 さかの':prod['name'],
+             '一年頑張った自分に、すき焼きのご褒美。':prod['lead'],
+             'モモ、肩ロース、ロースなど、部位や人数から選べる米沢牛専門店。家族と囲む特別な食卓に。':prod['desc'],
+             '年内発送の注文受付は12月25日正午までとの案内（12月22日確認）。お届け日は注文前に確認を。':prod['note']
+           }
+           ad=card.find(attrs={'aria-label':'米沢牛専門店 さかのの公式広告'})
+           assert ad is not None
+           ad['aria-label']=prod['name']+'の楽天公式広告';ad.clear();ad.append('__A8_ASSET_EXACT__')
+           for key,value in replace.items():
+            hits=[x for x in card.find_all(string=True) if str(x).strip()==key and x.parent.name!='a']
+            assert hits,(key,'missing template copy')
+            for x in hits:x.replace_with(value)
+           cta=[a for a in card.select('a[href]') if a.get_text(' ',strip=True)=='米沢牛専門店 さかの']
+           assert len(cta)==1
+           cta[0]['href']=prod['href'];cta[0].clear();cta[0].append(prod['cta'])
+           for img in list(card.select('img[src*="242M"]')):img.decompose()
+           for k in ('id',):
+            if card.has_attr(k):del card[k]
+           rendered=str(card).replace('__A8_ASSET_EXACT__',prod['html'])
+           assert prod['html'] in rendered and '242M' not in rendered and '1ZWM' not in rendered
+           assert prod['name'] in rendered
+           return rendered
+          added=[clone(x) for x in items]
+          new=s
+          for (n,html) in sorted(zip(cards[:2],added),key=lambda x:x[0].end,reverse=True):
+           new=new[:n.end]+'\n'+html+new[n.end:]
+          new=new.replace('年末年始のご褒美グルメ4件','年末年始のご褒美グルメ6件',1)
+          css='<style id="kg26-rakuten-replacement-style">.kg26-rakuten-new [aria-label$="楽天公式広告"]{display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:flex-start!important;max-width:100%!important;height:auto!important;min-height:0!important;overflow-wrap:anywhere}.kg26-rakuten-new [aria-label$="楽天公式広告"]>table{box-sizing:border-box!important;width:100%!important;max-width:240px!important;table-layout:fixed!important;margin:0 auto!important}.kg26-rakuten-new [aria-label$="楽天公式広告"] img[src*="thumbnail.image.rakuten.co.jp"]{display:block!important;width:128px!important;height:128px!important;object-fit:contain!important;margin:0 auto!important;max-width:100%!important}.kg26-rakuten-new [aria-label$="楽天公式広告"] table td{overflow-wrap:anywhere!important;width:auto!important}.kg26-rakuten-new [aria-label$="楽天公式広告"] img[width="1"]{width:1px!important;height:1px!important}</style>'
+          assert new.count('</head>')==1
+          new=new.replace('</head>',css+'</head>',1)
+          newsoup=BeautifulSoup(new,'html.parser');nsec=newsoup.select_one('#kurashi-year-end-gourmet')
+          assert len(nsec.select('article.kg26-card'))==6 and len(nsec.select('.kg26-rakuten-new'))==2
+          assert not any('1ZWM' in a.get('href','') for a in nsec.select('a[href]'))
+          for c in cards:assert c.raw() in new
+          def cnt(t):return Counter(str(x) for x in t.select('a,img,table'))
+          assert not (cnt(old)-cnt(newsoup)), 'Existing links/images removed'
+          for prod in items:assert prod['html'] in new
+          newbytes=new.encode('utf-8');Path('page.revised').write_bytes(newbytes)
+          Path('page.old.sha').write_text(hashlib.sha256(src).hexdigest()+'\n');Path('page.new.sha').write_text(hashlib.sha256(newbytes).hexdigest()+'\n')
+          print('PASS added two verified ads; four previous cards exact',flush=True)
+          PY
+          python3 patch.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/kurashi-gourmet-replacement.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/kurashi-gourmet-replacement\.[a-zA-Z0-9]+$ ]]
+          tar -cf - page.revised page.old.sha page.new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd '/home/rakudadou/www/kurashi/自宅筋トレ器具・プロテイン・掃除用品'
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/page.old.sha")"
+          test "$(sha256 -q "$stage/page.revised")" = "$(cat "$stage/page.new.sha")"
+          cp -p index.html "$stage/page.backup"
+          chmod 644 "$stage/page.revised"
+          recover(){ if test "$(sha256 -q index.html)" = "$(cat "$stage/page.new.sha")"; then cp -p "$stage/page.backup" "$stage/page.restore"; mv -f "$stage/page.restore" index.html; fi; }
+          trap recover EXIT
+          mv -f "$stage/page.revised" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/page.new.sha")"
+          trap - EXIT
+          REMOTE
+          cat > verify.py <<'PY'
+          from urllib.request import urlopen,Request
+          from urllib.parse import quote
+          from pathlib import Path
+          from bs4 import BeautifulSoup
+          from playwright.sync_api import sync_playwright
+          import hashlib
+          url='https://rakudadou.sakura.ne.jp/kurashi/'+quote('自宅筋トレ器具・プロテイン・掃除用品',safe='')+'/?v=20261226-replacement'
+          raw=urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=30).read()
+          assert hashlib.sha256(raw).hexdigest()==Path('page.new.sha').read_text().strip()
+          html=BeautifulSoup(raw,'html.parser');sec=html.select_one('#kurashi-year-end-gourmet')
+          assert sec and not any('1ZWM' in x.get('href','') for x in sec.select('a[href]'))
+          for name in ['かに本舗','匠本舗の料亭おせち']:assert not any(h.get_text(' ',strip=True)==name for h in sec.select('h2,h3,h4,h5'))
+          assert len(sec.select('article.kg26-card'))==6 and len(sec.select('.kg26-rakuten-new'))==2
+          for name in ['鰻楽の国産うなぎ蒲焼','博多芳々亭の国産牛もつ鍋']:assert any(h.get_text(' ',strip=True)==name for h in sec.select('h2,h3,h4,h5'))
+          print('PASS live exact SHA; original two absent and replacements present',flush=True)
+          with sync_playwright() as pw:
+           b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w in (390,1366):
+            page=b.new_page(viewport={'width':w,'height':900})
+            def route(r):
+             if not r.request.url.startswith('https://rakudadou.sakura.ne.jp/kurashi/') or r.request.resource_type in ('image','font','media'):return r.abort()
+             return r.continue_()
+            page.route('**/*',route)
+            assert page.goto(url,wait_until='domcontentloaded',timeout=30000).status==200
+            z=page.locator('#kurashi-year-end-gourmet')
+            assert z.is_visible()
+            assert z.locator('a[href*="1ZWM"]').count()==0
+            assert z.locator('article.kg26-card').count()==6
+            assert z.locator('.kg26-rakuten-new img[src*="128x128"]').count()==2
+            for card in z.locator('.kg26-rakuten-new').all():
+             assert card.is_visible() and card.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+            print('PASS viewport',w,'seasonal section visible',flush=True)
+            page.close()
+           b.close()
+          PY
+          if ! python3 verify.py; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd '/home/rakudadou/www/kurashi/自宅筋トレ器具・プロテイン・掃除用品'
+          if test "$(sha256 -q index.html)" = "$(cat "$stage/page.new.sha")"; then cp -p "$stage/page.backup" "$stage/page.restore"; mv -f "$stage/page.restore" index.html; fi
+          ROLLBACK
+            exit 1
+          fi
+          echo TWO_REPLACEMENTS_LIVE
