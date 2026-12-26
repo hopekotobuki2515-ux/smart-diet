@@ -1,0 +1,123 @@
+name: Publish HOPE featured item image balance
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-featured-item-image-20261226.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Balance HOPE featured item slider image'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Style only featured item image, verify and deploy with rollback
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          data=Path('original.html').read_bytes()
+          split=b'<template id="hope-v10">'
+          assert data.count(split)==1
+          mobile,desk=data.split(split)
+          assert b'id="homeSlider"' in desk and b'lpn18-c665eee0.png' in desk and b'hope-featured-art-20261226' not in desk
+          css=b'''<style id="hope-featured-art-20261226">
+          #homePage #homeSlider .slide[data-slide="3"] img.item-art{
+            object-view-box:inset(18% 0 14% 0);
+            object-fit:cover!important;
+            object-position:center;
+            background-color:#eadcc9;
+          }
+          @supports not (object-view-box:inset(18% 0 14% 0)){
+            #homePage #homeSlider .slide[data-slide="3"] img.item-art{object-fit:contain!important}
+          }
+          </style>'''
+          revised=mobile+split+css+desk
+          assert revised.replace(css,b'',1)==data
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('Only featured image styling added: original image, links, sticky menus and mobile template preserved',flush=True)
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          with sync_playwright() as p:
+           b=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,h,mobile in ((1366,768,False),(1050,650,False),(634,623,False),(390,844,True),(320,640,True)):
+            ctx=b.new_context(viewport={'width':w,'height':h},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page();ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) and not any(x in r.request.url for x in ('google-analytics','googletagmanager','a8.net')) else r.abort())
+            if not live:
+             for u in (root,canonical,root+'hope-mobile/'):page.route(u,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=45000);assert resp.status==200
+            if mobile:
+             assert page.locator('#hope-featured-art-20261226').count()==0
+             assert 'HOPE' in page.locator('body').inner_text()
+             print('PASS original mobile',w,h,flush=True);ctx.close();continue
+            s=page.locator('#homeSlider')
+            s.wait_for(state='visible')
+            s.get_by_role('button',name='イチ押しアイテムへ').click()
+            page.wait_for_function("()=>document.querySelector('#homeSlider .slide[data-slide=\"3\"]').getAttribute('aria-hidden')==='false'")
+            page.wait_for_function("()=>document.querySelector('#homeSlider .slide[data-slide=\"3\"] img').naturalWidth>0")
+            d=s.evaluate("""s=>{let i=s.querySelector('.slide[data-slide="3"] img'),other=s.querySelector('.slide[data-slide="0"] img'),r=e=>{let b=e.getBoundingClientRect();return [b.width,b.height]};return {target:r(i),other:r(other),src:i.src,href:i.closest('article').querySelector('a').href,fit:getComputedStyle(i).objectFit,crop:getComputedStyle(i).objectViewBox,otherFit:getComputedStyle(other).objectFit,otherCrop:getComputedStyle(other).objectViewBox,headings:[...s.querySelectorAll('.slide h3')].map(x=>x.textContent),docW:document.documentElement.scrollWidth}}""")
+            assert d['src'].endswith('/lpn18-c665eee0.png') and d['href'].endswith('/blog-entry-18.html'),d
+            assert d['fit']=='cover' and d['crop']!='none' and d['otherFit']=='cover' and d['otherCrop']=='none',d
+            assert all(abs(x-y)<=1 for x,y in zip(d['target'],d['other'])) and d['docW']<=w+1,d
+            assert set(d['headings'])=={'新着ブログ','プロフィール','ダイエット','イチ押しアイテム'},d
+            print('PASS',w,h,d,flush=True);ctx.close()
+           b.close()
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_FEATURED_IMAGE_LIVE
