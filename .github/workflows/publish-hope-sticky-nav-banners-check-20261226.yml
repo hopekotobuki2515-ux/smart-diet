@@ -1,0 +1,128 @@
+name: Publish sticky HOPE desktop navigation and six banners
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-hope-sticky-nav-banners-check-20261226.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Keep HOPE desktop menu and six compact banners with visible nav count'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Build scoped desktop-only sticky navigation, verify and deploy with rollback
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect 'cat /home/rakudadou/www/hope-mobile/index.html' > original.html
+          cat > build.py <<'PY'
+          from pathlib import Path
+          import hashlib
+          data=Path('original.html').read_bytes()
+          split=b'<template id="hope-v10">'
+          assert data.count(split)==1
+          mobile,desk=data.split(split)
+          css="<style id=\"hope-sticky-navigation-20261226\">\n@media(min-width:701px){\n#homePage .hope-home-nav-slot{position:sticky!important;top:var(--hope-sticky-head-h,67px);z-index:45;box-shadow:0 4px 12px #49302014}\n#homePage .hope-side-banners.hope-side-compact-fixed{position:sticky!important;top:var(--hope-sticky-side-top,132px);align-self:start;z-index:20;box-sizing:border-box;max-height:calc(100dvh - var(--hope-sticky-side-top,132px) - 8px);padding:3px;gap:6px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;--hope-compact-bh:clamp(49px,calc((100dvh - var(--hope-sticky-side-top,132px) - 90px)/6),84px)}\n#homePage .hope-side-banners.hope-side-compact-fixed .hope-side-title{padding:6px 4px;font-size:12px;line-height:1.25;flex:none}\n#homePage .hope-side-banners.hope-side-compact-fixed .hope-side-banner{display:grid!important;grid-template-columns:clamp(34px,4vw,56px) minmax(0,1fr);align-items:center;box-sizing:border-box;height:var(--hope-compact-bh);min-height:0;flex:none;border-radius:8px;overflow:hidden}\n#homePage .hope-side-banners.hope-side-compact-fixed .hope-side-banner>img{width:100%!important;height:100%!important;max-height:100%!important;aspect-ratio:auto!important;object-fit:cover;padding:0!important;background:#eee3d3}\n#homePage .hope-side-banners.hope-side-compact-fixed .hope-side-kindle>img{object-fit:contain}\n#homePage .hope-side-banners.hope-side-compact-fixed .hope-side-copy{display:flex!important;min-width:0;min-height:0;padding:4px 5px;gap:0;text-align:left;align-items:flex-start;justify-content:center;line-height:1.22;overflow:hidden}\n#homePage .hope-side-banners.hope-side-compact-fixed .hope-side-copy strong{font-size:clamp(11px,1vw,13.4px);line-height:1.25;text-align:left;overflow-wrap:anywhere;color:#4c3128}\n#homePage .hope-side-banners.hope-side-compact-fixed .hope-side-copy small,#homePage .hope-side-banners.hope-side-compact-fixed .hope-side-copy span{display:none!important}\n#homePage .hope-side-banners.hope-side-compact-fixed .hope-side-banner:hover{transform:none;border-color:#8b3033}\n#homePage .hope-side-banners.hope-side-compact-fixed .hope-side-banner:focus-visible{outline-offset:0}\n}\n</style>".encode('utf-8')
+          js="(()=>{const home=document.getElementById('homePage'),nav=home?.querySelector('.hope-home-nav-slot'),group=home?.querySelector('.hope-after-hero'),side=group?.querySelector('.hope-side-banners'),head=document.querySelector('header:has(.head)');if(!home||!nav||!group||!side||!head)return;let raf=0,compact=false;const mq=matchMedia('(min-width:701px)');function update(){raf=0;if(!mq.matches||!home.getClientRects().length){side.classList.remove('hope-side-compact-fixed');compact=false;return}const h=Math.ceil(head.getBoundingClientRect().height),n=Math.ceil(nav.getBoundingClientRect().height),top=h+n+12;home.style.setProperty('--hope-sticky-head-h',h+'px');home.style.setProperty('--hope-sticky-side-top',top+'px');const next=group.getBoundingClientRect().top<=top;if(next!==compact){compact=next;side.classList.toggle('hope-side-compact-fixed',compact);if(!compact)side.scrollTop=0}}function queue(){if(!raf)raf=requestAnimationFrame(update)}addEventListener('scroll',queue,{passive:true});addEventListener('resize',queue,{passive:true});addEventListener('hashchange',queue);addEventListener('pageshow',queue);mq.addEventListener('change',queue);new ResizeObserver(queue).observe(head);new ResizeObserver(queue).observe(nav);queue()})();".encode('utf-8')
+          hook=b"new ResizeObserver(areas).observe(document.querySelector('main'));"
+          assert desk.count(hook)==1 and b'hope-home-nav-slot' in desk and b'hope-side-banners' in desk and b'hope-sticky-navigation-20261226' not in desk
+          revised=mobile+split+css+desk.replace(hook,js+hook,1)
+          assert revised.replace(css,b'',1).replace(js,b'',1)==data
+          Path('revised.html').write_bytes(revised)
+          Path('orig.sha').write_text(hashlib.sha256(data).hexdigest()+'\n')
+          Path('new.sha').write_text(hashlib.sha256(revised).hexdigest()+'\n')
+          print('Mobile template and all original content preserved',flush=True)
+          
+          PY
+          python3 build.py
+          python3 -m pip install --quiet playwright
+          cat > check.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import sys
+          live='--live' in sys.argv
+          root='https://www.rakudadou.jp/'
+          canonical=root+'%E5%AE%87%E9%83%A8%E5%B8%82/%E3%83%91%E3%83%BC%E3%82%BD%E3%83%8A%E3%83%AB%E3%82%B8%E3%83%A0/'
+          def metrics(p):
+           return p.evaluate("""()=>{let get=s=>document.querySelector(s),r=e=>{let b=e.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height,b:b.bottom,r:b.right}},nav=get('#homePage .hope-home-nav-slot'),side=get('#homePage .hope-side-banners'),header=get('header:has(.head)'),group=get('#homePage .hope-after-hero'),main=get('#homePage .hope-main-column');return {nav:r(nav),side:r(side),head:r(header),group:r(group),main:r(main),compact:side.classList.contains('hope-side-compact-fixed'),cards:[...side.querySelectorAll('.hope-side-banner')].map(e=>({rect:r(e),href:e.href,title:e.querySelector('strong').textContent,display:getComputedStyle(e).display})),navCount:[...nav.querySelectorAll('nav a')].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden').length,viewport:{w:innerWidth,h:innerHeight},docW:document.documentElement.scrollWidth,scrollY:scrollY,style:{nav:getComputedStyle(nav).position,side:getComputedStyle(side).position}}}""")
+          with sync_playwright() as p:
+           b=p.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w,h,mobile in ((1920,1080,False),(1366,768,False),(1050,650,False),(760,900,False),(390,844,True),(320,640,True)):
+            ctx=b.new_context(viewport={'width':w,'height':h},is_mobile=mobile,has_touch=mobile,user_agent=('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1' if mobile else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'))
+            page=ctx.new_page();ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(root) and not any(x in r.request.url for x in ('google-analytics','googletagmanager','a8.net')) else r.abort())
+            if not live:
+             for u in (root,canonical,root+'hope-mobile/'):page.route(u,lambda r:r.fulfill(content_type='text/html; charset=utf-8',path='revised.html'))
+            resp=page.goto(root,wait_until='domcontentloaded',timeout=45000);assert resp.status==200
+            if mobile:
+             assert page.locator('#hope-sticky-navigation-20261226').count()==0
+             assert page.locator('.hope-side-banners:visible').count()==0
+             assert page.locator('.hope-quick-pair:visible').count()==1
+             print('PASS',w,h,'native mobile unchanged',flush=True);ctx.close();continue
+            page.locator('#homePage .hope-side-banner').first.wait_for(state='visible')
+            page.evaluate('scrollTo(0,0)');page.wait_for_function("()=>!document.querySelector('.hope-side-banners').classList.contains('hope-side-compact-fixed')")
+            top=metrics(page);assert top['navCount']==7 and len(top['cards'])==6 and top['side']['h']>800,(w,top)
+            assert top['style']['nav']=='sticky' and top['style']['side']=='static',(w,top['style'])
+            before=[a['href'] for a in top['cards']]
+            page.evaluate("()=>scrollTo(0,document.querySelector('.hope-after-hero').getBoundingClientRect().top+scrollY+340)")
+            page.wait_for_function("()=>document.querySelector('.hope-side-banners').classList.contains('hope-side-compact-fixed')")
+            d=metrics(page)
+            assert d['style']['side']=='sticky' and abs(d['nav']['y']-d['head']['b'])<=3,(w,d)
+            assert d['side']['y']>=d['nav']['b']-1 and d['side']['x']+d['side']['w']<d['main']['x']+1,(w,d)
+            assert all(c['rect']['y']>=d['nav']['b'] and c['rect']['b']<=h+1 for c in d['cards']),(w,d)
+            assert [a['href'] for a in d['cards']]==before and d['navCount']==7
+            assert d['docW']<=w+1,(w,d['docW'])
+            page.evaluate("()=>scrollTo(0,Math.round(document.documentElement.scrollHeight*.7))")
+            page.wait_for_function("()=>document.querySelector('.hope-side-banners').classList.contains('hope-side-compact-fixed')")
+            d=metrics(page);assert abs(d['nav']['y']-d['head']['b'])<=3 and all(c['rect']['y']>=d['nav']['b'] and c['rect']['b']<=h+1 for c in d['cards']),(w,d)
+            page.evaluate('scrollTo(0,0)');page.wait_for_function("()=>!document.querySelector('.hope-side-banners').classList.contains('hope-side-compact-fixed')")
+            assert metrics(page)['side']['h']>800
+            print('PASS',w,h,'7 menu buttons + six compact sticky cards, links preserved, normal size restored',flush=True);ctx.close()
+           b.close()
+          
+          PY
+          python3 check.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/hope-publish.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/hope-publish\.[a-zA-Z0-9]+$ ]]
+          tar -cf - revised.html orig.sha new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/orig.sha")"
+          test "$(sha256 -q "$stage/revised.html")" = "$(cat "$stage/new.sha")"
+          cp -p index.html "$stage/index.backup"
+          chmod 644 "$stage/revised.html"
+          recover(){
+            cp -p "$stage/index.backup" "$stage/index.restore"
+            mv -f "$stage/index.restore" index.html
+          }
+          trap recover EXIT
+          mv -f "$stage/revised.html" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          trap - EXIT
+          REMOTE
+          if ! python3 check.py --live; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd /home/rakudadou/www/hope-mobile
+          test "$(sha256 -q index.html)" = "$(cat "$stage/new.sha")"
+          cp -p "$stage/index.backup" "$stage/index.restore"
+          mv -f "$stage/index.restore" index.html
+          ROLLBACK
+            exit 1
+          fi
+          echo HOPE_STICKY_NAV_LIVE
