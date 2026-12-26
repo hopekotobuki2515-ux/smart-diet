@@ -1,0 +1,166 @@
+name: Pause two discontinued year-end advertisements
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/kurashi-pause-two-ads-20261226.yml']
+permissions: {}
+concurrency:
+  group: hope-sakura-production
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    if: github.event.head_commit.message == 'Pause two discontinued year-end advertisements'
+    steps:
+      - name: Remove only two paused advertiser cards and verify published result
+        env:
+          SSH_KEY: ${{ secrets.SAKURA_SSH_KEY }}
+          SAKURA_HOST: ${{ vars.SAKURA_HOST }}
+          SAKURA_USER: ${{ vars.SAKURA_USER }}
+        run: |
+          set -euo pipefail
+          test "$SAKURA_HOST" = rakudadou.sakura.ne.jp
+          test "$SAKURA_USER" = rakudadou
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%b\n' "$SSH_KEY" | tr -d '\r' > hope_key
+          ssh-keygen -y -f hope_key >/dev/null
+          ssh-keyscan -T 10 -H "$SAKURA_HOST" > hope_hosts
+          connect(){ ssh -i hope_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hope_hosts" -o ConnectTimeout=15 "$SAKURA_USER@$SAKURA_HOST" "$@"; }
+          connect "cat '/home/rakudadou/www/kurashi/自宅筋トレ器具・プロテイン・掃除用品/index.html'" > page.original
+          python3 -m pip install --quiet beautifulsoup4 playwright
+          cat > patch.py <<'PY'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from bs4 import BeautifulSoup
+          from collections import Counter
+          import re,hashlib
+          src=Path('page.original').read_bytes()
+          s=src.decode('utf-8')
+          class Node:
+           def __init__(self,t,attrs,start,open_end,parent):
+            self.t=t; self.attrs=dict(attrs); self.start=start; self.open_end=open_end; self.end=open_end; self.parent=parent; self.children=[]
+           def raw(self):return s[self.start:self.end]
+          class Parse(HTMLParser):
+           void={'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
+           def __init__(self):
+            super().__init__(convert_charrefs=False);self.offsets=[0]+[m.end() for m in re.finditer('\n',s)];self.stack=[];self.nodes=[];self.feed(s)
+           def pos(self):
+            a,b=self.getpos();return self.offsets[a-1]+b
+           def handle_starttag(self,t,attrs):
+            at=self.pos();p=self.stack[-1] if self.stack else None;n=Node(t,attrs,at,at+len(self.get_starttag_text()),p);self.nodes.append(n)
+            if p:p.children.append(n)
+            if t not in self.void:self.stack.append(n)
+           def handle_startendtag(self,t,attrs):
+            self.handle_starttag(t,attrs)
+            if t not in self.void:self.stack.pop()
+           def handle_endtag(self,t):
+            at=self.pos();end=s.find('>',at)+1
+            for i in range(len(self.stack)-1,-1,-1):
+             if self.stack[i].t==t:
+              n=self.stack[i];n.end=end;del self.stack[i:];break
+          p=Parse()
+          sec=[n for n in p.nodes if n.attrs.get('id')=='kurashi-year-end-gourmet']
+          assert len(sec)==1
+          sec=sec[0]
+          targets=[('かに本舗','4BIWSF+CEJ596+1ZWM+5YJRM'),('匠本舗の料亭おせち','4BIWSF+FMMO7U+1ZWM+BZGEQ')]
+          cards=[]
+          for name,code in targets:
+           anchors=[n for n in p.nodes if n.t=='a' and code in n.attrs.get('href','') and sec.start<n.start<sec.end]
+           assert len(anchors)>=1,(name,len(anchors))
+           candidates=[]
+           for a in anchors:
+            n=a.parent
+            while n is not None and n is not sec:
+             if n.t in ('article','div','li') and n.end>n.open_end:
+              tree=BeautifulSoup(n.raw(),'html.parser')
+              headings=[h.get_text(' ',strip=True) for h in tree.select('h2,h3,h4,h5')]
+              if headings==[name]:
+               candidates.append(n);break
+             n=n.parent
+           assert candidates and all(c is candidates[0] for c in candidates),(name,'ambiguous card')
+           card=candidates[0]; assert 0<card.end-card.start<18000
+           cards.append(card)
+           print('Verified target:',name,'card tag',card.t, 'class',card.attrs.get('class',''),flush=True)
+          assert cards[0].parent is cards[1].parent
+          assert cards[0].end<=cards[1].start or cards[1].end<=cards[0].start
+          remaining=s
+          for n in sorted(cards,key=lambda x:x.start,reverse=True):
+           remaining=remaining[:n.start]+remaining[n.end:]
+          # Change the accessible count only, without editing other product content.
+          remaining=remaining.replace('年末年始のご褒美グルメ6件','年末年始のご褒美グルメ4件',1)
+          old=BeautifulSoup(s,'html.parser');new=BeautifulSoup(remaining,'html.parser')
+          def cnt(t):return Counter(str(x) for x in t.select('a,img,table'))
+          removed=Counter()
+          for n in cards:removed.update(cnt(BeautifulSoup(n.raw(),'html.parser')))
+          assert cnt(old)-removed==cnt(new),'Other links/images/tables changed'
+          osec=old.select_one('#kurashi-year-end-gourmet');nsec=new.select_one('#kurashi-year-end-gourmet')
+          def heads(t):return Counter(h.get_text(' ',strip=True) for h in t.select('h2,h3,h4,h5'))
+          assert heads(osec)-Counter(name for name,_ in targets)==heads(nsec)
+          assert all(code not in remaining for _,code in targets),'Duplicate paused ad remains'
+          assert not any('1ZWM' in x.get('href','') for x in nsec.select('a[href]'))
+          assert len(remaining)<len(s)
+          newbytes=remaining.encode('utf-8');Path('page.revised').write_bytes(newbytes)
+          Path('page.old.sha').write_text(hashlib.sha256(src).hexdigest()+'\n');Path('page.new.sha').write_text(hashlib.sha256(newbytes).hexdigest()+'\n')
+          print('PASS two cards only; remaining links/images/tables unchanged',flush=True)
+          PY
+          python3 patch.py
+          stage=$(connect 'umask 077; mktemp -d /home/rakudadou/kurashi-gourmet-pause.XXXXXXXX')
+          [[ "$stage" =~ ^/home/rakudadou/kurashi-gourmet-pause\.[a-zA-Z0-9]+$ ]]
+          tar -cf - page.revised page.old.sha page.new.sha | connect "tar -xf - -C '$stage'"
+          connect "sh -s -- '$stage'" <<'REMOTE'
+          set -eu
+          stage=$1
+          cd '/home/rakudadou/www/kurashi/自宅筋トレ器具・プロテイン・掃除用品'
+          test -f index.html && test ! -L index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/page.old.sha")"
+          test "$(sha256 -q "$stage/page.revised")" = "$(cat "$stage/page.new.sha")"
+          cp -p index.html "$stage/page.backup"
+          chmod 644 "$stage/page.revised"
+          recover(){ if test "$(sha256 -q index.html)" = "$(cat "$stage/page.new.sha")"; then cp -p "$stage/page.backup" "$stage/page.restore"; mv -f "$stage/page.restore" index.html; fi; }
+          trap recover EXIT
+          mv -f "$stage/page.revised" index.html
+          test "$(sha256 -q index.html)" = "$(cat "$stage/page.new.sha")"
+          trap - EXIT
+          REMOTE
+          cat > verify.py <<'PY'
+          from urllib.request import urlopen,Request
+          from urllib.parse import quote
+          from pathlib import Path
+          from bs4 import BeautifulSoup
+          from playwright.sync_api import sync_playwright
+          import hashlib
+          url='https://rakudadou.sakura.ne.jp/kurashi/'+quote('自宅筋トレ器具・プロテイン・掃除用品',safe='')+'/?v=20261226-pause'
+          raw=urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=30).read()
+          assert hashlib.sha256(raw).hexdigest()==Path('page.new.sha').read_text().strip()
+          html=BeautifulSoup(raw,'html.parser');sec=html.select_one('#kurashi-year-end-gourmet')
+          assert sec and not any('1ZWM' in x.get('href','') for x in sec.select('a[href]'))
+          for name in ['かに本舗','匠本舗の料亭おせち']:assert not any(h.get_text(' ',strip=True)==name for h in sec.select('h2,h3,h4,h5'))
+          print('PASS live exact SHA and target ads absent',flush=True)
+          with sync_playwright() as pw:
+           b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+           for w in (390,1366):
+            page=b.new_page(viewport={'width':w,'height':900})
+            def route(r):
+             if not r.request.url.startswith('https://rakudadou.sakura.ne.jp/kurashi/') or r.request.resource_type in ('image','font','media'):return r.abort()
+             return r.continue_()
+            page.route('**/*',route)
+            assert page.goto(url,wait_until='domcontentloaded',timeout=30000).status==200
+            z=page.locator('#kurashi-year-end-gourmet')
+            assert z.is_visible()
+            assert z.locator('a[href*="1ZWM"]').count()==0
+            print('PASS viewport',w,'seasonal section visible',flush=True)
+            page.close()
+           b.close()
+          PY
+          if ! python3 verify.py; then
+            connect "sh -s -- '$stage'" <<'ROLLBACK'
+          set -eu
+          stage=$1
+          cd '/home/rakudadou/www/kurashi/自宅筋トレ器具・プロテイン・掃除用品'
+          if test "$(sha256 -q index.html)" = "$(cat "$stage/page.new.sha")"; then cp -p "$stage/page.backup" "$stage/page.restore"; mv -f "$stage/page.restore" index.html; fi
+          ROLLBACK
+            exit 1
+          fi
+          echo TWO_ADS_PAUSED_LIVE
