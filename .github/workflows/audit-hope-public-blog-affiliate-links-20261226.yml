@@ -1,0 +1,135 @@
+name: Audit public HOPE blog affiliate link coverage
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audit-hope-public-blog-affiliate-links-20261226.yml']
+permissions: {}
+jobs:
+  audit:
+    if: github.event.head_commit.message == 'Audit published blog affiliate link coverage'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Scan public article HTML without opening any affiliate links
+        run: |
+          python3 -m pip install --quiet requests beautifulsoup4
+          cat > "$RUNNER_TEMP/audit.py" <<'PY'
+          import concurrent.futures as cf, requests, re, json, time, collections
+          from urllib.parse import urlsplit, parse_qs, urljoin, unquote
+          from bs4 import BeautifulSoup
+          from xml.etree import ElementTree as ET
+          sites={'sakura':'https://www.rakudadou.jp/hope-blog/sitemaps.xml','fc2':'https://hope-fitness.jp/sitemaps.xml'}
+          HEAD={'User-Agent':'HOPE-site-owner-link-audit/1.0 (read-only public HTML)'}
+          def get(u):
+              r=requests.get(u,headers=HEAD,timeout=(8,16));r.raise_for_status();return r
+          def sitemap(u, depth=0):
+              doc=ET.fromstring(get(u).content)
+              urls=[x.text.strip() for x in doc.findall('.//{*}loc') if x.text]
+              if doc.tag.endswith('sitemapindex') and depth<2:
+                  out=[]
+                  for item in urls: out+=sitemap(item,depth+1)
+                  return out
+              return urls
+          def kind(h):
+              try:
+                  u=urlsplit(h); host=(u.hostname or '').lower();q=parse_qs(u.query)
+              except: return ''
+              if (host=='amazon.co.jp' or host.endswith('.amazon.co.jp')) and q.get('tag'):return 'amazon_tagged'
+              if host in ('amzn.to','amzn.asia'):return 'amazon_short'
+              if host=='amazon.co.jp' or host.endswith('.amazon.co.jp'):return 'amazon_untagged'
+              if host=='px.a8.net' and ('a8mat' in q or '/svt/' in u.path):return 'a8'
+              if host=='afl.rakuten.co.jp' or host.endswith('.afl.rakuten.co.jp'):return 'rakuten_direct'
+              if host=='rpx.a8.net' or host.endswith('.rpx.a8.net'):return 'a8'
+              if host in ('rakuten.co.jp','www.rakuten.co.jp','item.rakuten.co.jp','search.rakuten.co.jp'):return 'rakuten_untagged'
+              if host=='af.moshimo.com' or host.endswith('.af.moshimo.com'):return 'moshimo'
+              if host=='ck.jp.ap.valuecommerce.com' or host.endswith('.valuecommerce.com'):return 'valuecommerce'
+              if host=='rakudadou.sakura.ne.jp' and u.path.startswith('/kurashi/'):return 'kurashi'
+              return ''
+          def classify_title(t):
+              return bool(re.search(r'おすすめ|ランキング|比較|選び方|レビュー|使い方|購入|どっち|違い|人気|コスパ|商品|プロテイン|シューズ|ダンベル|器具|サプリ|ストレッチポール|フレックスクッション|用品|お取り寄せ|セット|ウェア',t))
+          def parse(site, u):
+              try:
+                  r=get(u); soup=BeautifulSoup(r.content,'html.parser')
+                  entryid=re.search(r'blog-entry-(\d+)\.html',urlsplit(r.url).path)
+                  if not entryid: entryid=re.search(r'blog-entry-(\d+)\.html',urlsplit(u).path)
+                  body=None; sel=''
+                  if entryid:
+                      eid=entryid.group(1)
+                      body=soup.find(id='e'+eid)
+                      if body:sel='#e'+eid
+                  else:eid=''
+                  if not body:
+                      for cand in ['.entry_body','.entry-body','.entry-content','.entry_content','.article-body','.article_body','.entry_text','.entry-text','.entryBlock','.entry_box','.entry-content-inner','article','.entry','main','#main']:
+                          choices=soup.select(cand)
+                          if len(choices)==1:
+                              body=choices[0];sel=cand;break
+                          elif len(choices)>1:
+                              # choose relevant article by matching canonical article heading
+                              for c in choices:
+                                  if eid and (c.get('id') in ('e'+eid,'entry'+eid,'entry-'+eid)):
+                                      body=c;sel=cand;break
+                              if body:break
+                  if not body:body=soup;sel='page'
+                  title=soup.find('meta',property='og:title')
+                  title=title.get('content','') if title else ''
+                  if not title:
+                      h=body.find(['h1','h2','h3'])
+                      title=h.get_text(' ',strip=True) if h else soup.title.get_text(' ',strip=True) if soup.title else ''
+                  title=re.sub(r'\s*[-|｜]\s*加圧トレーニング専門ブログ.*$','',title).strip()
+                  # Reduce body to primary text; exclude category/nav/related/pagination.
+                  for elem in list(body.select('nav,footer,aside,.related,.related-entries,.related-posts,.relate_list,.entry-footer,.entry_footer,.pager,.pagination,.breadcrumb,.comment,.comments,#comments,.trackback,.social,.share')):
+                      elem.decompose()
+                  links=collections.defaultdict(set)
+                  for a in body.find_all('a',href=True):
+                      link=urljoin(r.url,a['href']);typ=kind(link)
+                      if typ:links[typ].add(link)
+                  # HTML tracking tags are not counted as purchase paths.
+                  pixels=sum('a8.net' in (i.get('src') or '').lower() and ('/0.gif' in (i.get('src') or '') or (i.get('width')=='1' and i.get('height')=='1')) for i in body.find_all('img'))
+                  counts={k:len(v) for k,v in links.items()}
+                  aff=sum(counts.get(k,0) for k in ('amazon_tagged','amazon_short','a8','rakuten_direct','moshimo','valuecommerce'))
+                  publicid=eid or str(body.get('id',''))
+                  return {'site':site,'id':publicid,'url':r.url,'title':title[:170],'scope':sel,'counts':counts,'aff':aff,'a8pixels':pixels,'intent':classify_title(title)}
+              except Exception as e:return {'site':site,'url':u,'error':str(e)[:180]}
+          jobs=[]
+          for site,sm in sites.items():
+              urls=list(dict.fromkeys(sitemap(sm)))
+              numbered=[u for u in urls if re.search(r'/blog-entry-\d+\.html$',urlsplit(u).path)]
+              extras=[u for u in urls if site=='sakura' and u not in numbered and urlsplit(u).path.startswith('/hope-blog/') and '%' in urlsplit(u).path]
+              print('SITEMAP',site,'total',len(urls),'numbered',len(numbered),'Japanese slug candidates',len(extras),flush=True)
+              jobs.extend((site,u) for u in numbered+extras)
+          rows=[]
+          with cf.ThreadPoolExecutor(max_workers=5) as pool:
+              for row in pool.map(lambda pair:parse(*pair),jobs):rows.append(row)
+              # only requests for public article HTML; no tracking URL requests
+          for site in sites:
+              group=[r for r in rows if r['site']==site]
+              failures=[r for r in group if 'error'in r]
+              success=[r for r in group if 'error'not in r]
+              # Dedup IDs for alternate URLs.
+              unique={}
+              for r in success:
+                  key=r['id'] if r['id'] else r['url']
+                  if key not in unique or (r['scope']!='page' and unique[key]['scope']=='page'): unique[key]=r
+              good=list(unique.values())
+              scoped=[r for r in good if r['scope']!='page']
+              # Report body-only counts for confidently parsed articles; global-only fallback separate.
+              intent=[r for r in scoped if r['intent']]
+              stats={'article_count':len(good),'scoped_count':len(scoped),'page_only':len(good)-len(scoped),'failures':len(failures),'scope_counts':dict(collections.Counter(r['scope']for r in good)),
+                 'affiliate_articles':sum(r['aff']>0 for r in scoped),'zero_affiliate':sum(r['aff']==0 for r in scoped),
+                 'all_unique_placement_counts':{k:sum(r['counts'].get(k,0)for r in scoped) for k in sorted({k for r in scoped for k in r['counts']})},
+                 'a8_articles':sum(r['counts'].get('a8',0)>0 for r in scoped),
+                 'amazon_articles':sum(r['counts'].get('amazon_tagged',0)+r['counts'].get('amazon_short',0)>0 for r in scoped),
+                 'rakuten_direct_articles':sum(r['counts'].get('rakuten_direct',0)>0 for r in scoped),
+                 'intent_candidates':len(intent),'intent_zero':sum(r['aff']==0 for r in intent),'intent_one':sum(r['aff']==1 for r in intent),
+                 'intent_zero_or_one':sum(r['aff']<=1 for r in intent),'zero_affiliate_but_kurashi':sum(r['aff']==0 and r['counts'].get('kurashi',0)>0 for r in scoped)}
+              print('SUMMARY',site,json.dumps(stats,ensure_ascii=False),flush=True)
+              for r in intent:
+                  if r['aff']<=1:print('INTENT_LOW',site,json.dumps({k:r[k]for k in ['id','title','aff','counts','url','scope']},ensure_ascii=False),flush=True)
+              for r in scoped:
+                  if r['id'] in ({'23','39','85','117','118','123','125','127','133','137','139','145','146','154','164','165','166','167','168','169','170','171','172','173'} if site=='sakura' else {'14','17','27','34','35','54','71','79','81','86','87','88','97','103','111','112','116','117','120','126','129','132','133','209'}):
+                      print('PRIORITY',site,json.dumps({k:r[k]for k in ['id','title','aff','counts','url','scope']},ensure_ascii=False),flush=True)
+              for r in failures: print('FAILURE',site,r['url'],r['error'],flush=True)
+          print('PUBLIC_BLOG_AUDIT_DONE')
+          
+          PY
+          python3 "$RUNNER_TEMP/audit.py"
