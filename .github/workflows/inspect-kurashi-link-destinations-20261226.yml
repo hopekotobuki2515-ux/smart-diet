@@ -13,7 +13,7 @@ jobs:
       - name: Read only published category and article content
         run: |
           python3 -m pip install --quiet requests beautifulsoup4
-          cat > "$RUNNER_TEMP/inspect.py" <<'PY'
+          cat > "$RUNNER_TEMP/kurashi_routes_audit.py" <<'PY'
           import requests, json, re
           from bs4 import BeautifulSoup
           from urllib.parse import urljoin,urlsplit,unquote
@@ -56,4 +56,4 @@ jobs:
            for row in pool.map(art,[('sakura',i) for i in ids]+[('fc2',i) for i in fc]):print(*row,flush=True)
           
           PY
-          python3 "$RUNNER_TEMP/inspect.py"
+          python3 "$RUNNER_TEMP/kurashi_routes_audit.py"
